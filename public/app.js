@@ -68,6 +68,7 @@ const chkSectors = document.getElementById('chkSectors');
 const chkAlerts = document.getElementById('chkAlerts');
 const chkPreviewAlert = document.getElementById('chkPreviewAlert');
 const redlineInput = document.getElementById('redlineInput');
+const coolantWarnInput = document.getElementById('coolantWarnInput');
 const coolantAlertInput = document.getElementById('coolantAlertInput');
 
 const exportRangeSelect = document.getElementById('exportRangeSelect');
@@ -127,8 +128,9 @@ const config = {
   showSectors: savedPrefs.showSectors ?? true,
   showAlerts: true,
   previewAlert: false,
+  previewAlertProgress: 0,
   redlineRpm: savedPrefs.redlineRpm ?? 6350,
-  coolantWarnC: 100,
+  coolantWarnC: savedPrefs.coolantWarnC ?? 98,
   coolantAlertC: savedPrefs.coolantAlertC ?? 105,
 };
 
@@ -155,6 +157,7 @@ function savePrefs() {
         thermalMap: config.thermalMap,
         showSectors: config.showSectors,
         redlineRpm: config.redlineRpm,
+        coolantWarnC: config.coolantWarnC,
         coolantAlertC: config.coolantAlertC,
       })
     );
@@ -686,7 +689,30 @@ bindToggle(chkTelemetry, 'showTelemetry', false);
 bindToggle(chkThermalMap, 'thermalMap');
 bindToggle(chkSectors, 'showSectors');
 bindToggle(chkAlerts, 'showAlerts', false);
-bindToggle(chkPreviewAlert, 'previewAlert', false);
+
+let previewAlertRaf = null;
+function animatePreviewAlert(target) {
+  if (previewAlertRaf) cancelAnimationFrame(previewAlertRaf);
+  const startVal = config.previewAlertProgress ?? 0;
+  const durationMs = target > startVal ? 450 : 550;
+  const t0 = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / durationMs);
+    config.previewAlertProgress = startVal + (target - startVal) * p;
+    renderCurrentFrame();
+    if (p < 1) {
+      previewAlertRaf = requestAnimationFrame(step);
+    } else {
+      previewAlertRaf = null;
+    }
+  };
+  previewAlertRaf = requestAnimationFrame(step);
+}
+
+chkPreviewAlert.addEventListener('change', () => {
+  config.previewAlert = chkPreviewAlert.checked;
+  animatePreviewAlert(chkPreviewAlert.checked ? 1 : 0);
+});
 
 function setSyncOffset(sec) {
   const clamped = Math.max(-2.0, Math.min(2.0, Math.round(sec * 1000) / 1000));
@@ -705,6 +731,11 @@ document.querySelectorAll('[data-nudge]').forEach((btn) => {
 
 redlineInput.addEventListener('input', () => {
   config.redlineRpm = parseInt(redlineInput.value, 10) || 6350;
+  savePrefs();
+  renderCurrentFrame();
+});
+coolantWarnInput.addEventListener('input', () => {
+  config.coolantWarnC = parseInt(coolantWarnInput.value, 10) || 98;
   savePrefs();
   renderCurrentFrame();
 });
@@ -757,6 +788,7 @@ async function init() {
   chkThermalMap.checked = config.thermalMap;
   chkSectors.checked = config.showSectors;
   redlineInput.value = String(config.redlineRpm);
+  coolantWarnInput.value = String(config.coolantWarnC);
   coolantAlertInput.value = String(config.coolantAlertC);
 
   syncRangeCss(opacitySlider);

@@ -207,13 +207,17 @@
                 <button type="button" class="btn btn-ghost" data-nudge="0.05">+50ms</button>
               </div>
 
-              <div class="field-pair">
+              <div class="field-trio">
                 <label class="field">
-                  <span>紅線閃爍 RPM</span>
+                  <span>紅線 RPM</span>
                   <input type="number" id="redlineInput" min="4500" max="7500" step="50" value="6350" />
                 </label>
                 <label class="field">
-                  <span>水溫警報 °C</span>
+                  <span>水溫黃警 °C</span>
+                  <input type="number" id="coolantWarnInput" min="75" max="115" step="1" value="98" />
+                </label>
+                <label class="field">
+                  <span>水溫紅警 °C</span>
                   <input type="number" id="coolantAlertInput" min="85" max="125" step="1" value="105" />
                 </label>
               </div>

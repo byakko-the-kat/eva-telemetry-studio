@@ -216,16 +216,18 @@ export class TelemetryEngine {
       Math.min(100.0, 48.0 + (rpm / 6800) * 34.0 + (engineLoad / 100) * 18.0)
     );
 
-    // Collect rolling 5.0s trace history, 1.4s G-tail, 4.0s GPS comet trail, and 2.5s Peak-G point
+    // Collect rolling 5.0s trace history, 1.4s G-tail, 4.0s GPS comet trail, 2.5s Peak-G, and 0.9s coolant alert window
     const traceHistory = [];
     const gTail = [];
     const mapTrail = [];
+    const coolantWindow = [];
     let peakG = { gLat, gLon, gTotal, ageSec: 0 };
 
     const traceStartUtc = utcSec - 5.0;
     const mapTrailStartUtc = utcSec - 4.0;
     const peakStartUtc = utcSec - 2.5;
     const gTailStartUtc = utcSec - 1.4;
+    const coolantWinStartUtc = utcSec - 0.9;
     const startIdx = this.findIndexAtUtc(traceStartUtc);
 
     for (let i = Math.max(0, startIdx); i <= hiIdx; i++) {
@@ -249,12 +251,17 @@ export class TelemetryEngine {
       if (pt.utcSec >= gTailStartUtc) {
         gTail.push({ ageSec, gLat: pt.gLat, gLon: pt.gLon });
       }
+      if (pt.utcSec >= coolantWinStartUtc) {
+        coolantWindow.push({ ageSec, coolantC: pt.coolantC });
+      }
     }
     const curLat = lerp(s0.lat, s1.lat, f);
     const curLon = lerp(s0.lon, s1.lon, f);
+    const curCoolantC = Math.round(lerp(s0.coolantC, s1.coolantC, f));
     traceHistory.push({ ageSec: 0, throttlePct, brakePct });
     mapTrail.push({ ageSec: 0, lat: curLat, lon: curLon });
     gTail.push({ ageSec: 0, gLat, gLon });
+    coolantWindow.push({ ageSec: 0, coolantC: curCoolantC });
 
     return {
       videoTimeSec,
@@ -278,7 +285,7 @@ export class TelemetryEngine {
       gLat,
       gTotal,
       peakG,
-      coolantC: Math.round(lerp(s0.coolantC, s1.coolantC, f)),
+      coolantC: curCoolantC,
       intakeC: Math.round(lerp(s0.intakeC, s1.intakeC, f)),
       engineLoad: Math.round(engineLoad),
       syncPct,
@@ -292,6 +299,7 @@ export class TelemetryEngine {
       traceHistory,
       gTail,
       mapTrail,
+      coolantWindow,
     };
   }
 }

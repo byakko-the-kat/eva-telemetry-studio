@@ -31,6 +31,8 @@ function parseArgs(argv) {
     backdrop: 'none',
     gSwayIntensity: 100,
     visorCurve: 55,
+    coolantWarnC: 98,
+    coolantAlertC: 105,
     combatFx: true,
     out: 'EVA_CLI_Export.mp4',
   };
@@ -44,6 +46,8 @@ function parseArgs(argv) {
     else if (k === '--backdrop') args.backdrop = argv[++i];
     else if (k === '--sway') args.gSwayIntensity = parseFloat(argv[++i]);
     else if (k === '--curve') args.visorCurve = parseFloat(argv[++i]);
+    else if (k === '--coolant-warn') args.coolantWarnC = parseFloat(argv[++i]);
+    else if (k === '--coolant-alert') args.coolantAlertC = parseFloat(argv[++i]);
     else if (k === '--pilot') args.pilotLabel = argv[++i];
     else if (k === '--codec') args.codec = argv[++i];
     else if (k === '--fps') args.fpsMode = argv[++i];
@@ -165,8 +169,8 @@ async function main() {
         showTelemetry: true,
         showAlerts: true,
         redlineRpm: 6350,
-        coolantWarnC: 100,
-        coolantAlertC: 105,
+        coolantWarnC: opts.coolantWarnC,
+        coolantAlertC: opts.coolantAlertC,
       },
     });
   });

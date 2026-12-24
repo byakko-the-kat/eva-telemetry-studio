@@ -126,6 +126,41 @@ function clamp01(v) {
   return Math.max(0, Math.min(1, v));
 }
 
+function parseHexRgb(hex) {
+  if (!hex || hex[0] !== '#') return [104, 220, 255];
+  const s = hex.length === 4
+    ? hex[1] + hex[1] + hex[2] + hex[2] + hex[3] + hex[3]
+    : hex.slice(1, 7);
+  return [
+    parseInt(s.slice(0, 2), 16) || 0,
+    parseInt(s.slice(2, 4), 16) || 0,
+    parseInt(s.slice(4, 6), 16) || 0,
+  ];
+}
+
+function lerpHex(hexA, hexB, t) {
+  const k = clamp01(t);
+  const a = parseHexRgb(hexA);
+  const b = parseHexRgb(hexB);
+  const r = Math.round(a[0] + (b[0] - a[0]) * k);
+  const g = Math.round(a[1] + (b[1] - a[1]) * k);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * k);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
+// Exact vector silhouette traced from the official Evangelion NERV half fig-leaf emblem
+const NERV_LEAF_POLY = [
+  [-14.5, -19.6], [-13.0, -21.3], [-12.4, -19.3], [-9.6, -15.6], [-7.6, -13.8],
+  [-6.0, -13.7], [-5.0, -14.1], [-3.4, -15.9], [-2.4, -22.6], [-1.1, -24.6],
+  [1.1, -25.5], [3.4, -25.6], [4.0, -26.4], [5.5, -25.9], [6.8, -26.6],
+  [8.7, -26.1], [9.6, -26.7], [13.8, -25.8], [13.8, -24.1], [12.6, -22.5],
+  [14.1, -21.6], [16.2, -21.6], [16.6, -20.8], [19.5, -20.1], [24.4, -14.1],
+  [23.6, -12.8], [22.6, -12.6], [21.4, -11.2], [20.4, -11.1], [19.3, -10.2],
+  [16.3, -10.2], [15.3, -9.6], [12.8, -10.7], [11.8, -10.0], [13.2, -9.4],
+  [13.8, -8.5], [14.8, -8.5], [16.1, -7.5], [17.4, -7.3], [18.8, -5.4],
+  [18.4, -4.2], [19.6, -2.2], [20.4, 1.9], [21.6, 3.6], [21.8, 18.4],
+];
+
 /**
  * Shared concave helmet-visor / cockpit canopy projection parameters.
  * Used 1:1 by Browser WebGL (VisorWarpGL), HUD Renderer (preScale), and FFmpeg lenscorrection.
@@ -394,39 +429,48 @@ export class EvaHudRenderer {
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
 
+    // 1. Official NERV serrated half fig leaf (above-right of the 45° diagonal)
+    ctx.save();
     ctx.fillStyle = color;
     ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
-    ctx.shadowBlur = 8;
+    ctx.shadowBlur = 7;
     ctx.beginPath();
-    ctx.moveTo(-4, -15);
-    ctx.bezierCurveTo(6, -24, 23, -20, 22, -7);
-    ctx.bezierCurveTo(32, -5, 34, 7, 21, 11);
-    ctx.bezierCurveTo(26, 19, 19, 27, 11, 22);
-    ctx.lineTo(15, 29);
-    ctx.lineTo(-10, -2);
-    ctx.bezierCurveTo(-12, -9, -9, -13, -4, -15);
+    NERV_LEAF_POLY.forEach(([px, py], idx) => {
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
 
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
-    ctx.lineWidth = 3.2;
+    // 2. Crisp serif NE / RV clipped cleanly along the exact 45° leaf diagonal
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(-14, -4);
-    ctx.lineTo(18, 30);
-    ctx.stroke();
+    ctx.moveTo(-16.0, -21.2);
+    ctx.lineTo(22.6, 19.2);
+    ctx.lineTo(22.6, 32);
+    ctx.lineTo(-34, 32);
+    ctx.lineTo(-34, -21.2);
+    ctx.closePath();
+    ctx.clip();
 
-    ctx.shadowBlur = 0;
-    ctx.font = `900 17px ${BASE_THEME.typography.kanjiFont}`;
-    ctx.lineWidth = 3;
-    ctx.textAlign = 'right';
+    const serifFont = `"FOT-Matisse Pro", "Times New Roman", "Songti TC", Georgia, serif`;
+    ctx.font = `900 17.5px ${serifFont}`;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.strokeText('NE', -2, 8);
-    ctx.strokeText('RV', 6, 24);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
+    ctx.lineWidth = 3.0;
+    ctx.strokeText('NE', -23.5, -1.5);
+    ctx.strokeText('RV', -6.8, 13.5);
+
     ctx.shadowColor = color;
     ctx.shadowBlur = 6;
     ctx.fillStyle = color;
-    ctx.fillText('NE', -2, 8);
-    ctx.fillText('RV', 6, 24);
+    ctx.fillText('NE', -23.5, -1.5);
+    ctx.fillText('RV', -6.8, 13.5);
+    ctx.restore();
+
     ctx.restore();
   }
 
@@ -592,9 +636,9 @@ export class EvaHudRenderer {
   }
 
   /**
-   * FULL THROTTLE COMBAT FX: Outer-rim radial speed lines + LCL edge aura + outward chevrons
+   * FULL THROTTLE COMBAT FX: Outer-rim radial speed lines + LCL edge aura + outward chevrons (parallax-coupled!)
    */
-  renderFullThrottleFx(ctx, frame, theme, intensity) {
+  renderFullThrottleFx(ctx, frame, theme, intensity, motion, pDepth) {
     if (intensity <= 0.02) return;
     const pal = theme.palette;
     const cx = 960;
@@ -619,65 +663,67 @@ export class EvaHudRenderer {
     ctx.fillStyle = rightGrad;
     ctx.fillRect(1920 - edgeW, -140, edgeW + 160, 1360);
 
-    const rayCount = 44;
-    const speedFactor = clamp01((frame.speedKph - 55) / 115);
-    const lineAlphaBase = (0.28 + 0.42 * speedFactor) * intensity;
+    this.withParallaxLayer(ctx, motion, pDepth.reticle, () => {
+      const rayCount = 44;
+      const speedFactor = clamp01((frame.speedKph - 55) / 115);
+      const lineAlphaBase = (0.28 + 0.42 * speedFactor) * intensity;
 
-    for (let i = 0; i < rayCount; i++) {
-      const baseAngle = (i / rayCount) * Math.PI * 2 + detNoise(i * 13.7) * 0.05;
-      const sideBias = Math.abs(Math.cos(baseAngle));
-      if (sideBias < 0.32) continue;
+      for (let i = 0; i < rayCount; i++) {
+        const baseAngle = (i / rayCount) * Math.PI * 2 + detNoise(i * 13.7) * 0.05;
+        const sideBias = Math.abs(Math.cos(baseAngle));
+        if (sideBias < 0.32) continue;
 
-      const phase = (t * (2.6 + (i % 5) * 0.45) + i * 0.37) % 1;
-      const rStart = 760 + phase * 220;
-      const rLen = (110 + (i % 4) * 55) * (0.55 + 0.65 * speedFactor);
-      const rEnd = rStart + rLen;
+        const phase = (t * (2.6 + (i % 5) * 0.45) + i * 0.37) % 1;
+        const rStart = 760 + phase * 220;
+        const rLen = (110 + (i % 4) * 55) * (0.55 + 0.65 * speedFactor);
+        const rEnd = rStart + rLen;
 
-      const x0 = cx + Math.cos(baseAngle) * rStart;
-      const y0 = cy + Math.sin(baseAngle) * rStart * 0.64;
-      const x1 = cx + Math.cos(baseAngle) * rEnd;
-      const y1 = cy + Math.sin(baseAngle) * rEnd * 0.64;
+        const x0 = cx + Math.cos(baseAngle) * rStart;
+        const y0 = cy + Math.sin(baseAngle) * rStart * 0.64;
+        const x1 = cx + Math.cos(baseAngle) * rEnd;
+        const y1 = cy + Math.sin(baseAngle) * rEnd * 0.64;
 
-      ctx.strokeStyle = i % 2 === 0 ? pal.primaryBright : pal.primary;
-      ctx.globalAlpha = lineAlphaBase * Math.sin(phase * Math.PI) * sideBias;
-      ctx.lineWidth = i % 3 === 0 ? 3.2 : 1.8;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-    }
+        ctx.strokeStyle = i % 2 === 0 ? pal.primaryBright : pal.primary;
+        ctx.globalAlpha = lineAlphaBase * Math.sin(phase * Math.PI) * sideBias;
+        ctx.lineWidth = i % 3 === 0 ? 3.2 : 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      }
 
-    const chevPhase = (t * 4.5) % 1;
-    ctx.strokeStyle = pal.primaryBright;
-    ctx.shadowColor = pal.primary;
-    ctx.shadowBlur = 10;
-    ctx.lineWidth = 2.6;
-    for (let k = 0; k < 3; k++) {
-      const a = Math.sin(((chevPhase + k / 3) % 1) * Math.PI) * 0.65 * intensity;
-      ctx.globalAlpha = a;
-      const lx = 78 - ((chevPhase + k / 3) % 1) * 42;
-      const rx = 1842 + ((chevPhase + k / 3) % 1) * 42;
-      ctx.beginPath();
-      ctx.moveTo(lx + 12, 522);
-      ctx.lineTo(lx, 540);
-      ctx.lineTo(lx + 12, 558);
-      ctx.stroke();
+      const chevPhase = (t * 4.5) % 1;
+      ctx.strokeStyle = pal.primaryBright;
+      ctx.shadowColor = pal.primary;
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 2.6;
+      for (let k = 0; k < 3; k++) {
+        const a = Math.sin(((chevPhase + k / 3) % 1) * Math.PI) * 0.65 * intensity;
+        ctx.globalAlpha = a;
+        const lx = 78 - ((chevPhase + k / 3) % 1) * 42;
+        const rx = 1842 + ((chevPhase + k / 3) % 1) * 42;
+        ctx.beginPath();
+        ctx.moveTo(lx + 12, 522);
+        ctx.lineTo(lx, 540);
+        ctx.lineTo(lx + 12, 558);
+        ctx.stroke();
 
-      ctx.beginPath();
-      ctx.moveTo(rx - 12, 522);
-      ctx.lineTo(rx, 540);
-      ctx.lineTo(rx - 12, 558);
-      ctx.stroke();
-    }
+        ctx.beginPath();
+        ctx.moveTo(rx - 12, 522);
+        ctx.lineTo(rx, 540);
+        ctx.lineTo(rx - 12, 558);
+        ctx.stroke();
+      }
+    });
 
     ctx.restore();
   }
 
   /**
    * HIGH-G APEX CORNERING CENTRIFUGAL FX (|gLat| >= 0.72G):
-   * Illuminates the outward centrifugal side of the visor (left rim in right-handers, right rim in left-handers)!
+   * Arc & APEX readout sway dynamically with cockpit parallax (zero static UI!).
    */
-  renderCorneringApexFx(ctx, frame, theme, intensity) {
+  renderCorneringApexFx(ctx, frame, theme, intensity, motion, pDepth) {
     if (intensity <= 0.02) return;
     const pal = theme.palette;
     const typ = theme.typography;
@@ -685,72 +731,76 @@ export class EvaHudRenderer {
     const col = Math.abs(frame.gLat) >= 1.05 ? pal.accentWarm : pal.primary;
 
     ctx.save();
-    // Directional centrifugal edge wash on outward side
-    const edgeW = 220;
+    const edgeW = 240;
     if (isRightTurn) {
-      const g = ctx.createLinearGradient(-160, 540, edgeW, 540);
+      const g = ctx.createLinearGradient(-220, 540, edgeW, 540);
       g.addColorStop(0, col);
-      g.addColorStop(0.5, col);
+      g.addColorStop(0.55, col);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalAlpha = 0.24 * intensity;
       ctx.fillStyle = g;
-      ctx.fillRect(-160, 140, edgeW + 160, 800);
-
-      // Glowing outer centrifugal arc on left rim
-      ctx.globalAlpha = 0.85 * intensity;
-      ctx.strokeStyle = col;
-      ctx.shadowColor = col;
-      ctx.shadowBlur = 14;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(360, 540, 344, Math.PI * 0.85, Math.PI * 1.15);
-      ctx.stroke();
-
-      this.drawHudText(ctx, `APEX ${Math.abs(frame.gLat).toFixed(2)}G`, 54, 488, {
-        font: typ.numericFont,
-        size: 20,
-        scaleX: 0.96,
-        color: '#FFFFFF',
-        glow: col,
-        glowBlur: 10,
-        weight: '700',
-      });
+      ctx.fillRect(-220, 120, edgeW + 220, 840);
     } else {
-      const g = ctx.createLinearGradient(2080, 540, 1920 - edgeW, 540);
+      const g = ctx.createLinearGradient(2140, 540, 1920 - edgeW, 540);
       g.addColorStop(0, col);
-      g.addColorStop(0.5, col);
+      g.addColorStop(0.55, col);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalAlpha = 0.24 * intensity;
       ctx.fillStyle = g;
-      ctx.fillRect(1920 - edgeW, 140, edgeW + 160, 800);
-
-      ctx.globalAlpha = 0.85 * intensity;
-      ctx.strokeStyle = col;
-      ctx.shadowColor = col;
-      ctx.shadowBlur = 14;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(1560, 540, 344, -Math.PI * 0.15, Math.PI * 0.15);
-      ctx.stroke();
-
-      this.drawHudText(ctx, `APEX ${Math.abs(frame.gLat).toFixed(2)}G`, 1866, 488, {
-        font: typ.numericFont,
-        size: 20,
-        scaleX: 0.96,
-        color: '#FFFFFF',
-        glow: col,
-        glowBlur: 10,
-        align: 'right',
-        weight: '700',
-      });
+      ctx.fillRect(1920 - edgeW, 120, edgeW + 220, 840);
     }
+
+    // Parallax-coupled centrifugal visor arc + APEX G readout (sways with cockpit inertia!)
+    this.withParallaxLayer(ctx, motion, pDepth.mid * 0.9, () => {
+      const insetX = Math.round((this._visorT || 0) * 28);
+      if (isRightTurn) {
+        ctx.globalAlpha = 0.88 * intensity;
+        ctx.strokeStyle = col;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(360 + insetX, 540, 344, Math.PI * 0.85, Math.PI * 1.15);
+        ctx.stroke();
+
+        this.drawHudText(ctx, `APEX ${Math.abs(frame.gLat).toFixed(2)}G`, 66 + insetX, 488, {
+          font: typ.numericFont,
+          size: 21,
+          scaleX: 0.96,
+          color: '#FFFFFF',
+          glow: col,
+          glowBlur: 10,
+          weight: '700',
+        });
+      } else {
+        ctx.globalAlpha = 0.88 * intensity;
+        ctx.strokeStyle = col;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(1560 - insetX, 540, 344, -Math.PI * 0.15, Math.PI * 0.15);
+        ctx.stroke();
+
+        this.drawHudText(ctx, `APEX ${Math.abs(frame.gLat).toFixed(2)}G`, 1854 - insetX, 488, {
+          font: typ.numericFont,
+          size: 21,
+          scaleX: 0.96,
+          color: '#FFFFFF',
+          glow: col,
+          glowBlur: 10,
+          align: 'right',
+          weight: '700',
+        });
+      }
+    });
     ctx.restore();
   }
 
   /**
-   * HARD BRAKING COMBAT FX
+   * HARD BRAKING COMBAT FX (all dynamic bars, chevrons, and DECEL warning sway with cockpit inertia!)
    */
-  renderHardBrakingFx(ctx, frame, theme, intensity, flashOn) {
+  renderHardBrakingFx(ctx, frame, theme, intensity, flashOn, motion, pDepth) {
     if (intensity <= 0.02) return;
     const pal = theme.palette;
     const typ = theme.typography;
@@ -758,73 +808,94 @@ export class EvaHudRenderer {
 
     ctx.save();
 
-    const rad = ctx.createRadialGradient(960, 520, 560, 960, 540, 1240);
+    const rad = ctx.createRadialGradient(960, 520, 560, 960, 540, 1280);
     rad.addColorStop(0, 'rgba(255, 16, 24, 0)');
     rad.addColorStop(0.55, `rgba(255, 18, 28, ${(0.09 * intensity).toFixed(3)})`);
     rad.addColorStop(1, `rgba(210, 8, 18, ${(0.36 * intensity).toFixed(3)})`);
     ctx.fillStyle = rad;
-    ctx.fillRect(-200, -160, 2320, 1400);
+    ctx.fillRect(-240, -200, 2400, 1480);
 
-    const stripH = 8;
-    const stripPadY = Math.round((this._visorT || 0) * 34);
-    const topStripY = -stripPadY;
-    const botStripY = 1080 - stripH + stripPadY;
-    const scrollOff = (t * 90) % 28;
-    ctx.save();
-    ctx.globalAlpha = Math.min(0.92, intensity * 1.15);
-    ctx.beginPath();
-    ctx.rect(-120, topStripY, 2160, stripH);
-    ctx.rect(-120, botStripY, 2160, stripH);
-    ctx.clip();
-    ctx.fillStyle = pal.danger;
-    ctx.fillRect(-120, topStripY - 4, 2160, 1080 + stripPadY * 2 + 8);
-    ctx.strokeStyle = '#0A0202';
-    ctx.lineWidth = 11;
-    for (let sx = -160 + scrollOff; sx < 2080; sx += 28) {
-      ctx.beginPath();
-      ctx.moveTo(sx, topStripY);
-      ctx.lineTo(sx - 12, topStripY + stripH + 2);
-      ctx.moveTo(sx, botStripY - 2);
-      ctx.lineTo(sx - 12, botStripY + stripH + 2);
-      ctx.stroke();
-    }
-    ctx.restore();
+    // Parallax-coupled hazard rims & braking chevrons
+    this.withParallaxLayer(ctx, motion, pDepth.reticle, () => {
+      const stripH = 8;
+      const stripPadY = Math.round((this._visorT || 0) * 34);
+      const topStripY = -stripPadY;
+      const botStripY = 1080 - stripH + stripPadY;
+      const scrollTop = (t * 92) % 28;
+      const scrollBot = (-(t * 92) % 28 + 28) % 28;
 
-    const phase = (t * 5.2) % 1;
-    ctx.strokeStyle = pal.danger;
-    ctx.shadowColor = pal.danger;
-    ctx.shadowBlur = 12;
-    ctx.lineWidth = 3.2;
-    for (let k = 0; k < 3; k++) {
-      const p = (phase + k / 3) % 1;
-      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.85 * intensity;
-      const lx = 26 + p * 56;
-      const rx = 1894 - p * 56;
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.92, intensity * 1.15);
       ctx.beginPath();
-      ctx.moveTo(lx - 14, 516);
-      ctx.lineTo(lx, 540);
-      ctx.lineTo(lx - 14, 564);
-      ctx.stroke();
+      ctx.rect(-160, topStripY, 2240, stripH);
+      ctx.clip();
+      ctx.fillStyle = pal.danger;
+      ctx.fillRect(-160, topStripY - 2, 2240, stripH + 4);
+      ctx.strokeStyle = '#0A0202';
+      ctx.lineWidth = 11;
+      for (let sx = -200 + scrollTop; sx < 2120; sx += 28) {
+        ctx.beginPath();
+        ctx.moveTo(sx, topStripY);
+        ctx.lineTo(sx - 12, topStripY + stripH + 2);
+        ctx.stroke();
+      }
+      ctx.restore();
 
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.92, intensity * 1.15);
       ctx.beginPath();
-      ctx.moveTo(rx + 14, 516);
-      ctx.lineTo(rx, 540);
-      ctx.lineTo(rx + 14, 564);
-      ctx.stroke();
-    }
+      ctx.rect(-160, botStripY, 2240, stripH);
+      ctx.clip();
+      ctx.fillStyle = pal.danger;
+      ctx.fillRect(-160, botStripY - 2, 2240, stripH + 4);
+      ctx.strokeStyle = '#0A0202';
+      ctx.lineWidth = 11;
+      for (let sx = -200 + scrollBot; sx < 2120; sx += 28) {
+        ctx.beginPath();
+        ctx.moveTo(sx, botStripY - 2);
+        ctx.lineTo(sx - 12, botStripY + stripH + 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const phase = (t * 5.2) % 1;
+      ctx.strokeStyle = pal.danger;
+      ctx.shadowColor = pal.danger;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 3.2;
+      for (let k = 0; k < 3; k++) {
+        const p = (phase + k / 3) % 1;
+        ctx.globalAlpha = Math.sin(p * Math.PI) * 0.85 * intensity;
+        const lx = 26 + p * 56;
+        const rx = 1894 - p * 56;
+        ctx.beginPath();
+        ctx.moveTo(lx - 14, 516);
+        ctx.lineTo(lx, 540);
+        ctx.lineTo(lx - 14, 564);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(rx + 14, 516);
+        ctx.lineTo(rx, 540);
+        ctx.lineTo(rx + 14, 564);
+        ctx.stroke();
+      }
+    });
 
     if (intensity > 0.25) {
-      ctx.globalAlpha = Math.min(1, intensity * 1.2);
-      const decelText = `<< 緊急制動 // DECEL ${frame.gLon.toFixed(2)}G >>`;
-      this.drawHudText(ctx, decelText, 960, 44, {
-        font: typ.kanjiFont,
-        size: 20,
-        scaleX: 0.9,
-        color: flashOn ? '#FFFFFF' : '#FF5A60',
-        glow: pal.danger,
-        glowBlur: 14,
-        align: 'center',
-        weight: '900',
+      this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
+        ctx.globalAlpha = Math.min(1, intensity * 1.2);
+        const decelText = `<< 緊急制動 // DECEL ${frame.gLon.toFixed(2)}G >>`;
+        this.drawHudText(ctx, decelText, 960, 44, {
+          font: typ.kanjiFont,
+          size: 20,
+          scaleX: 0.9,
+          color: flashOn ? '#FFFFFF' : '#FF5A60',
+          glow: pal.danger,
+          glowBlur: 14,
+          align: 'center',
+          weight: '900',
+        });
       });
     }
 
@@ -914,13 +985,16 @@ export class EvaHudRenderer {
     const pDepth = theme.motion.parallax;
 
     const redlineRpm = config.redlineRpm ?? 6350;
-    const coolantWarnC = config.coolantWarnC ?? 100;
+    const coolantWarnC = config.coolantWarnC ?? 98;
     const coolantAlertC = config.coolantAlertC ?? 105;
 
     const isOverRev = frame.rpm >= redlineRpm;
     const isFullThrottle = frame.throttlePct >= 88;
     const isHardBraking = frame.brakePct >= 35 || frame.gLon <= -0.52;
-    const isCoolantEmergency = frame.coolantC >= coolantAlertC || Boolean(config.previewAlert);
+    const emergencyEnv = this.computeEmergencyEnvelope(frame, coolantAlertC, config);
+    const isPreviewEmergency =
+      frame.coolantC < coolantAlertC &&
+      (Boolean(config.previewAlert) || (config.previewAlertProgress ?? 0) > 0.005);
     const flashOn = Math.floor(frame.videoTimeSec * 4.8) % 2 === 0;
 
     const fxEnabled = config.combatFx ?? theme.chrome.combatFx ?? true;
@@ -953,18 +1027,20 @@ export class EvaHudRenderer {
       statusColor = theme.palette.primaryBright;
     }
 
-    // Screen-space Combat & Apex FX
+    // Parallax-coupled Combat & Apex FX (ZERO static UI!)
     if (thrIntensity > 0.02 && brkIntensity < 0.25) {
-      this.renderFullThrottleFx(ctx, frame, theme, thrIntensity);
+      this.renderFullThrottleFx(ctx, frame, theme, thrIntensity, motion, pDepth);
     }
     if (apexIntensity > 0.02) {
-      this.renderCorneringApexFx(ctx, frame, theme, apexIntensity);
+      this.renderCorneringApexFx(ctx, frame, theme, apexIntensity, motion, pDepth);
     }
     if (brkIntensity > 0.02) {
-      this.renderHardBrakingFx(ctx, frame, theme, brkIntensity, flashOn);
+      this.renderHardBrakingFx(ctx, frame, theme, brkIntensity, flashOn, motion, pDepth);
     }
     if (bootT < 1.25) {
-      this.renderBootSequenceBanner(ctx, bootT, theme);
+      this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
+        this.renderBootSequenceBanner(ctx, bootT, theme);
+      });
     }
 
     // PLANE 0 (Far Optical Depth): Peripheral Entry-Plug Visor Reticle
@@ -998,8 +1074,16 @@ export class EvaHudRenderer {
         if (config.showMap !== false) {
           this.renderTopRightMapTiming(ctx, frame, track, theme, config, backdropMode, alphaMid);
         }
-        if (isCoolantEmergency && config.showAlerts !== false) {
-          this.renderEmergencyBanner(ctx, frame, theme, coolantAlertC, flashOn, Boolean(config.previewAlert));
+        if (emergencyEnv > 0.005 && config.showAlerts !== false) {
+          this.renderEmergencyBanner(
+            ctx,
+            frame,
+            theme,
+            coolantAlertC,
+            flashOn,
+            isPreviewEmergency,
+            emergencyEnv
+          );
         }
       });
     }
@@ -1110,8 +1194,20 @@ export class EvaHudRenderer {
       glowStrength: gs,
     });
 
+    const warnC = st.coolantWarnC;
+    const alertC = Math.max(warnC + 1, st.coolantAlertC);
     const coolState =
-      frame.coolantC >= st.coolantAlertC ? 'danger' : frame.coolantC >= st.coolantWarnC ? 'warn' : 'ok';
+      frame.coolantC >= alertC ? 'danger' : frame.coolantC >= warnC ? 'warn' : 'ok';
+    // Smooth green -> yellow/amber -> crimson color ramp around configurable thresholds
+    const warnBlend = clamp01((frame.coolantC - (warnC - 2.5)) / 3.0);
+    const alertBlend = clamp01((frame.coolantC - Math.max(warnC + 0.5, alertC - 2.5)) / 2.5);
+    const coolColor =
+      alertBlend > 0
+        ? lerpHex(pal.magiWarn, pal.danger, alertBlend)
+        : warnBlend > 0
+          ? lerpHex(pal.magiOk, pal.magiWarn, warnBlend)
+          : pal.magiOk;
+
     const intakeState = frame.intakeC >= 55 ? 'danger' : frame.intakeC >= 46 ? 'warn' : 'ok';
     const loadState = frame.engineLoad >= 98 ? 'warn' : 'ok';
 
@@ -1121,6 +1217,9 @@ export class EvaHudRenderer {
         label: '冷卻水溫',
         val: `${frame.coolantC}°C`,
         state: coolState,
+        customCol: coolColor,
+        warnBlend,
+        alertBlend,
         verdict: coolState === 'danger' ? '過熱' : coolState === 'warn' ? '警戒' : '承認',
       },
       {
@@ -1146,7 +1245,9 @@ export class EvaHudRenderer {
 
     nodes.forEach((n, idx) => {
       const nx = x + 16 + idx * (nodeW + gap);
-      const col = n.state === 'danger' ? pal.danger : n.state === 'warn' ? pal.magiWarn : pal.magiOk;
+      const col =
+        n.customCol ||
+        (n.state === 'danger' ? pal.danger : n.state === 'warn' ? pal.magiWarn : pal.magiOk);
       const cut = 14;
 
       ctx.save();
@@ -1164,9 +1265,11 @@ export class EvaHudRenderer {
       ctx.fillStyle =
         n.state === 'danger'
           ? 'rgba(255, 30, 38, 0.26)'
-          : st.backdropMode === 'none'
-            ? 'rgba(3, 8, 16, 0.26)'
-            : 'rgba(62, 232, 150, 0.07)';
+          : n.state === 'warn' || (n.warnBlend && n.warnBlend > 0.35)
+            ? `rgba(255, 168, 28, ${(0.08 + 0.14 * (n.warnBlend ?? 1)).toFixed(3)})`
+            : st.backdropMode === 'none'
+              ? 'rgba(3, 8, 16, 0.26)'
+              : 'rgba(62, 232, 150, 0.07)';
       ctx.fill();
       ctx.strokeStyle = col;
       ctx.lineWidth = 2.0;
@@ -2224,30 +2327,138 @@ export class EvaHudRenderer {
     ctx.restore();
   }
 
-  renderEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview) {
-    const bw = 472;
-    const bh = 98;
-    const bx = (1920 - bw) / 2;
-    const by = 46;
+  /**
+   * Deterministic holographic enter (0.45s) & exit (0.55s) envelope for EMERGENCY banner.
+   * Safe for parallel out-of-order Skia worker threads AND smooth live preview toggles!
+   */
+  computeEmergencyEnvelope(frame, alertC, config) {
+    let realEnv = 0;
+    const win = frame.coolantWindow;
+    if (win && win.length > 0) {
+      const isHotNow = frame.coolantC >= alertC;
+      if (isHotNow) {
+        // How long has it continuously been >= alertC?
+        let lastCoolAge = null;
+        for (let i = win.length - 1; i >= 0; i--) {
+          if (win[i].coolantC < alertC) {
+            lastCoolAge = win[i].ageSec;
+            break;
+          }
+        }
+        const activeDur = lastCoolAge === null ? 1.0 : lastCoolAge;
+        realEnv = clamp01(activeDur / 0.45);
+      } else {
+        // Recently dropped below alertC -> smooth holographic collapse over 0.55s
+        let lastHotAge = null;
+        for (let i = win.length - 1; i >= 0; i--) {
+          if (win[i].coolantC >= alertC) {
+            lastHotAge = win[i].ageSec;
+            break;
+          }
+        }
+        if (lastHotAge !== null && lastHotAge < 0.55) {
+          realEnv = clamp01(1 - lastHotAge / 0.55);
+        }
+      }
+    } else if (frame.coolantC >= alertC) {
+      realEnv = 1;
+    }
+
+    const previewEnv =
+      typeof config.previewAlertProgress === 'number'
+        ? clamp01(config.previewAlertProgress)
+        : config.previewAlert
+          ? 1
+          : 0;
+
+    return Math.max(realEnv, previewEnv);
+  }
+
+  renderEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview, envelope = 1) {
+    const env = clamp01(envelope);
+    if (env <= 0.005) return;
+
+    // Auto-center cleanly inside the exact live gap between MAGI and Tactical Map (zero overlap!)
+    const vt = this._visorT || 0;
+    const magiRight = Math.round(82 + vt * 52) + 602;
+    const mapLeft = Math.round(1920 - 656 - (76 + vt * 66));
+    const gapCx = (magiRight + mapLeft) / 2;
+
+    const bw = 396;
+    const bh = 86;
+    const bx = Math.round(gapCx - bw / 2);
+    const by = Math.round(48 - vt * 10);
+    const cy = by + bh / 2;
     const typ = theme.typography;
+    const t = frame.videoTimeSec;
+
+    // Holographic shutter unfold / collapse easing
+    const easeOut = 1 - Math.pow(1 - env, 3);
+    const scaleY = 0.08 + 0.92 * easeOut;
+    const scaleX = 0.78 + 0.22 * easeOut;
+    const alpha = Math.min(1, env * 1.45);
 
     ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Ignition / collapse horizontal red-white laser scanline during transition
+    if (env < 0.92) {
+      const beamAlpha = Math.sin(env * Math.PI) * 0.95;
+      ctx.save();
+      ctx.globalAlpha = beamAlpha;
+      ctx.strokeStyle = '#FF3840';
+      ctx.shadowColor = '#FF1E26';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 3;
+      const beamW = bw * (1.12 - 0.12 * easeOut);
+      ctx.beginPath();
+      ctx.moveTo(gapCx - beamW / 2, cy);
+      ctx.lineTo(gapCx + beamW / 2, cy);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.translate(gapCx, cy);
+    ctx.scale(scaleX, scaleY);
+    ctx.translate(-gapCx, -cy);
+
     ctx.fillStyle = flashOn ? 'rgba(138, 8, 12, 0.88)' : 'rgba(20, 4, 6, 0.84)';
     ctx.fillRect(bx, by, bw, bh);
 
+    // Counter-scrolling top (rightward) & bottom (leftward) EVA hazard stripes!
+    const stripH = 8;
+    const pitch = 20;
+    const scrollTop = (t * 88) % pitch;
+    const scrollBot = (-(t * 88) % pitch + pitch) % pitch;
+
     ctx.save();
     ctx.beginPath();
-    ctx.rect(bx, by, bw, 9);
-    ctx.rect(bx, by + bh - 9, bw, 9);
+    ctx.rect(bx, by, bw, stripH);
     ctx.clip();
     ctx.fillStyle = '#FF1E26';
-    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillRect(bx, by, bw, stripH);
     ctx.strokeStyle = '#110202';
-    ctx.lineWidth = 9;
-    for (let sx = bx - 20; sx < bx + bw + 40; sx += 22) {
+    ctx.lineWidth = 8.5;
+    for (let sx = bx - pitch * 2 + scrollTop; sx < bx + bw + pitch * 2; sx += pitch) {
       ctx.beginPath();
-      ctx.moveTo(sx, by);
-      ctx.lineTo(sx - 16, by + bh);
+      ctx.moveTo(sx, by - 1);
+      ctx.lineTo(sx - 10, by + stripH + 1);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(bx, by + bh - stripH, bw, stripH);
+    ctx.clip();
+    ctx.fillStyle = '#FF1E26';
+    ctx.fillRect(bx, by + bh - stripH, bw, stripH);
+    ctx.strokeStyle = '#110202';
+    ctx.lineWidth = 8.5;
+    for (let sx = bx - pitch * 2 + scrollBot; sx < bx + bw + pitch * 2; sx += pitch) {
+      ctx.beginPath();
+      ctx.moveTo(sx, by + bh - stripH - 1);
+      ctx.lineTo(sx - 10, by + bh + 1);
       ctx.stroke();
     }
     ctx.restore();
@@ -2256,35 +2467,41 @@ export class EvaHudRenderer {
     ctx.lineWidth = 2;
     ctx.strokeRect(bx, by, bw, bh);
 
-    this.drawHudText(ctx, theme.copy.emergencyTitle, bx + 18, by + 65, {
+    this.drawHudText(ctx, theme.copy.emergencyTitle, bx + 13, by + 56, {
       font: typ.kanjiFont,
-      size: 42,
+      size: 35,
       scaleX: 0.82,
       color: '#FFFFFF',
       glow: '#FF1E26',
-      glowBlur: 16,
+      glowBlur: 15,
       weight: '900',
     });
 
     const displayTemp = isPreview ? Math.max(frame.coolantC, alertTemp + 3) : frame.coolantC;
-    this.drawHudText(ctx, isPreview ? 'EMERGENCY // 模擬警報' : 'MAGI WARNING // EMERGENCY', bx + 178, by + 33, {
-      font: typ.numericFont,
-      size: 14,
-      scaleX: 1,
-      color: '#FFDD44',
-      weight: '700',
-    });
-    this.drawHudText(ctx, theme.copy.emergencySub, bx + 178, by + 57, {
+    this.drawHudText(
+      ctx,
+      isPreview ? 'EMERGENCY // 模擬警報' : 'MAGI WARNING // EMERGENCY',
+      bx + 146,
+      by + 31,
+      {
+        font: typ.numericFont,
+        size: 13,
+        scaleX: 0.98,
+        color: '#FFDD44',
+        weight: '700',
+      }
+    );
+    this.drawHudText(ctx, theme.copy.emergencySub, bx + 146, by + 53, {
       font: typ.kanjiFont,
-      size: 15,
-      scaleX: 0.84,
+      size: 13.5,
+      scaleX: 0.82,
       color: '#FFFFFF',
       weight: '800',
     });
-    this.drawHudText(ctx, `${displayTemp}°C`, bx + bw - 16, by + 69, {
+    this.drawHudText(ctx, `${displayTemp}°C`, bx + bw - 12, by + 58, {
       font: typ.numericFont,
-      size: 42,
-      scaleX: 0.94,
+      size: 35,
+      scaleX: 0.92,
       color: '#FFFFFF',
       glow: '#FF1E26',
       glowBlur: 14,
