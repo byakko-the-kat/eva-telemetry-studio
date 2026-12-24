@@ -1,7 +1,7 @@
 import { TelemetryEngine, formatLapTime } from '/shared/telemetry-engine.js';
 import { EvaHudRenderer, BASE_THEME, resolveTheme } from '/shared/hud-renderer.js';
 
-const STORAGE_KEY = 'eva_telemetry_studio_prefs_v1';
+const STORAGE_KEY = 'eva_telemetry_studio_prefs_v2';
 
 const videoEl = document.getElementById('videoEl');
 const hudCanvas = document.getElementById('hudCanvas');
@@ -11,6 +11,10 @@ const topbarUnitChip = document.getElementById('topbarUnitChip');
 const projectSelect = document.getElementById('projectSelect');
 const syncBadge = document.getElementById('syncBadge');
 const syncDetail = document.getElementById('syncDetail');
+const topbarQueuePill = document.getElementById('topbarQueuePill');
+const topbarQueueText = document.getElementById('topbarQueueText');
+const tabQueueCount = document.getElementById('tabQueueCount');
+
 const playBtn = document.getElementById('playBtn');
 const stepBackBtn = document.getElementById('stepBackBtn');
 const stepFwdBtn = document.getElementById('stepFwdBtn');
@@ -36,6 +40,10 @@ const chkGSway = document.getElementById('chkGSway');
 const gSwaySlider = document.getElementById('gSwaySlider');
 const gSwayVal = document.getElementById('gSwayVal');
 const chkCombatFx = document.getElementById('chkCombatFx');
+const chkApexFx = document.getElementById('chkApexFx');
+const chkShiftFx = document.getElementById('chkShiftFx');
+const chkLapHoldFx = document.getElementById('chkLapHoldFx');
+const chkBootIntro = document.getElementById('chkBootIntro');
 const chkReticle = document.getElementById('chkReticle');
 
 const syncSlider = document.getElementById('syncSlider');
@@ -45,6 +53,8 @@ const resetSyncBtn = document.getElementById('resetSyncBtn');
 const chkMagi = document.getElementById('chkMagi');
 const chkMap = document.getElementById('chkMap');
 const chkTelemetry = document.getElementById('chkTelemetry');
+const chkThermalMap = document.getElementById('chkThermalMap');
+const chkSectors = document.getElementById('chkSectors');
 const chkAlerts = document.getElementById('chkAlerts');
 const chkPreviewAlert = document.getElementById('chkPreviewAlert');
 const redlineInput = document.getElementById('redlineInput');
@@ -55,6 +65,8 @@ const codecSelect = document.getElementById('codecSelect');
 const fpsModeSelect = document.getElementById('fpsModeSelect');
 const outputNameInput = document.getElementById('outputNameInput');
 const enqueueBtn = document.getElementById('enqueueBtn');
+const footerSummary = document.getElementById('footerSummary');
+const footerToast = document.getElementById('footerToast');
 const queueSummary = document.getElementById('queueSummary');
 const clearQueueBtn = document.getElementById('clearQueueBtn');
 const queueList = document.getElementById('queueList');
@@ -67,9 +79,14 @@ let activeProjectId = '';
 let inPointSec = 0;
 let outPointSec = 0;
 
+// Migrate v1 saved prefs seamlessly if present
 const savedPrefs = (() => {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    return JSON.parse(
+      localStorage.getItem(STORAGE_KEY) ||
+        localStorage.getItem('eva_telemetry_studio_prefs_v1') ||
+        '{}'
+    );
   } catch {
     return {};
   }
@@ -85,11 +102,17 @@ const config = {
   gSwayEnabled: savedPrefs.gSwayEnabled ?? true,
   gSwayIntensity: savedPrefs.gSwayIntensity ?? 100,
   combatFx: savedPrefs.combatFx ?? true,
+  apexFx: savedPrefs.apexFx ?? true,
+  shiftFx: savedPrefs.shiftFx ?? true,
+  lapHoldFx: savedPrefs.lapHoldFx ?? true,
+  bootIntro: savedPrefs.bootIntro ?? true,
   showReticle: savedPrefs.showReticle ?? true,
   syncOffsetSec: 0,
   showMagi: true,
   showMap: true,
   showTelemetry: true,
+  thermalMap: savedPrefs.thermalMap ?? true,
+  showSectors: savedPrefs.showSectors ?? true,
   showAlerts: true,
   previewAlert: false,
   redlineRpm: savedPrefs.redlineRpm ?? 6350,
@@ -110,7 +133,13 @@ function savePrefs() {
         gSwayEnabled: config.gSwayEnabled,
         gSwayIntensity: config.gSwayIntensity,
         combatFx: config.combatFx,
+        apexFx: config.apexFx,
+        shiftFx: config.shiftFx,
+        lapHoldFx: config.lapHoldFx,
+        bootIntro: config.bootIntro,
         showReticle: config.showReticle,
+        thermalMap: config.thermalMap,
+        showSectors: config.showSectors,
         redlineRpm: config.redlineRpm,
         coolantAlertC: config.coolantAlertC,
       })
@@ -138,8 +167,40 @@ function fmtMMSS(sec) {
 }
 
 function updateRangeDisplay() {
-  rangeReadout.textContent = `IN ${fmtMMSS(inPointSec)} — OUT ${fmtMMSS(outPointSec)}`;
+  rangeReadout.textContent = `${fmtMMSS(inPointSec)} → ${fmtMMSS(outPointSec)}`;
+  updateFooterSummary();
 }
+
+function updateFooterSummary() {
+  const rangeTxt =
+    exportRangeSelect.value === 'best-lap'
+      ? '最佳單圈'
+      : exportRangeSelect.value === 'custom'
+        ? `${fmtMMSS(inPointSec)}→${fmtMMSS(outPointSec)}`
+        : '完整影片';
+  const codecTxt = codecSelect.value === 'hevc' ? 'HEVC' : 'H.264';
+  const fpsTxt = fpsModeSelect.value === '30' ? '30fps' : '59.94fps';
+  footerSummary.textContent = `${rangeTxt} · ${codecTxt} ${fpsTxt}`;
+}
+
+// Tab switching
+function activateTab(tabName) {
+  document.querySelectorAll('.dock-tab').forEach((btn) => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  document.querySelectorAll('.tab-pane').forEach((pane) => {
+    const active = pane.dataset.pane === tabName;
+    pane.classList.toggle('active', active);
+    pane.hidden = !active;
+  });
+}
+
+document.querySelectorAll('.dock-tab').forEach((btn) => {
+  btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+});
+topbarQueuePill.addEventListener('click', () => activateTab('queue'));
 
 function renderCurrentFrame(videoTime = videoEl.currentTime) {
   if (!engine || !currentPayload) return;
@@ -225,7 +286,7 @@ function renderLapPills() {
     btn.addEventListener('click', () => {
       videoEl.currentTime = startVid;
       inPointSec = Math.max(0, startVid - 1.5);
-      outPointSec = Math.min(currentPayload.video.durationSec, endVid + 2.0);
+      outPointSec = Math.min(currentPayload.video.durationSec, endVid + 4.5);
       exportRangeSelect.value = 'custom';
       outputNameInput.value = `EVA_${config.themeId}_Lap${lap.lapNumber}.mp4`;
       updateRangeDisplay();
@@ -237,9 +298,7 @@ function renderLapPills() {
   });
 }
 
-// ============================================================
-// DECOUPLED BACKEND RENDER QUEUE (POST /api/jobs + SSE updates)
-// ============================================================
+// Decoupled Backend Render Queue UI (SSE)
 const STATUS_LABELS = {
   queued: '排隊中',
   rendering: '渲染中',
@@ -249,14 +308,28 @@ const STATUS_LABELS = {
 };
 
 function renderQueueUI(jobs) {
-  const activeCount = jobs.filter((j) => j.status === 'queued' || j.status === 'rendering').length;
-  queueSummary.textContent = `渲染隊列 (${activeCount} 進行中 / 共 ${jobs.length})`;
+  const activeJobs = jobs.filter((j) => j.status === 'queued' || j.status === 'rendering');
+  const rendering = jobs.find((j) => j.status === 'rendering');
+
+  tabQueueCount.textContent = String(activeJobs.length || jobs.length);
+  tabQueueCount.classList.toggle('has-active', activeJobs.length > 0);
+  topbarQueuePill.classList.toggle('active', activeJobs.length > 0);
+
+  if (rendering) {
+    topbarQueueText.textContent = `渲染中 ${rendering.progressPct}% · ${rendering.fps}fps`;
+  } else if (activeJobs.length > 0) {
+    topbarQueueText.textContent = `${activeJobs.length} 個任務排隊中`;
+  } else {
+    topbarQueueText.textContent = jobs.length ? `隊列完成 (${jobs.length})` : '隊列空閒';
+  }
+
+  queueSummary.textContent = `背景隊列 (${activeJobs.length} 進行中 / 共 ${jobs.length})`;
   queueList.innerHTML = '';
 
   if (!jobs.length) {
     const p = document.createElement('p');
     p.className = 'queue-empty';
-    p.textContent = '尚無排程任務 — 設定好樣式後點擊上方按鈕加入隊列。';
+    p.textContent = '尚無排程任務 — 點擊下方按鈕即可把目前片段送進多核心背景隊列。';
     queueList.appendChild(p);
     return;
   }
@@ -312,7 +385,7 @@ function renderQueueUI(jobs) {
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
-    delBtn.className = 'btn btn-sm';
+    delBtn.className = 'btn btn-ghost';
     delBtn.textContent = job.status === 'rendering' || job.status === 'queued' ? '取消' : '移除';
     delBtn.addEventListener('click', async () => {
       await fetch(`/api/jobs/${encodeURIComponent(job.id)}`, { method: 'DELETE' });
@@ -334,9 +407,15 @@ function connectQueueEvents() {
       // ignore
     }
   };
-  es.onerror = () => {
-    // EventSource auto-reconnects automatically
-  };
+}
+
+let toastTimer = null;
+function showFooterToast(text) {
+  footerToast.textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    footerToast.textContent = '';
+  }, 3200);
 }
 
 async function enqueueCurrentRender() {
@@ -349,13 +428,13 @@ async function enqueueCurrentRender() {
   if (rangeMode === 'best-lap' && currentPayload.bestLapIndex >= 0) {
     const best = currentPayload.laps[currentPayload.bestLapIndex];
     startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - 1.5);
-    endSec = Math.min(vid.durationSec, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + 2.0);
+    // Include 4.5s post-finish so the 4s Lap Freeze & NEW BEST sweep play completely!
+    endSec = Math.min(vid.durationSec, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + 4.5);
   } else if (rangeMode === 'custom') {
     startSec = Math.max(0, Math.min(inPointSec, outPointSec));
     endSec = Math.min(vid.durationSec, Math.max(inPointSec, outPointSec));
   }
 
-  // Send a compact immutable job spec JSON to backend — frontend never freezes!
   const jobSpec = {
     projectId: activeProjectId,
     themeId: config.themeId,
@@ -378,6 +457,7 @@ async function enqueueCurrentRender() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Enqueue failed');
     if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
+    showFooterToast(`已加入隊列 #${data.job.id}`);
   } catch (err) {
     alert(`無法加入渲染隊列：${err.message}`);
   } finally {
@@ -404,8 +484,8 @@ async function loadProject(projectId) {
   syncBadge.textContent =
     data.video.syncMethod === 'gopro-gps9'
       ? `GPS9 自動同步 (${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}s)`
-      : `手動同步模式`;
-  syncDetail.textContent = `影片起始 UTC ${data.video.videoStartUtcSec?.toFixed(2) ?? 'N/A'}s · Dragy 20Hz (${data.meta.sampleCount} 點) · 偵測到 ${data.laps.length} 圈`;
+      : `手動同步`;
+  syncDetail.textContent = `起始 UTC ${data.video.videoStartUtcSec?.toFixed(2) ?? 'N/A'}s · 20Hz (${data.meta.sampleCount} 點) · ${data.laps.length} 圈`;
 
   scrubSlider.max = String(data.video.durationSec);
   syncRangeCss(scrubSlider);
@@ -413,7 +493,7 @@ async function loadProject(projectId) {
   if (data.bestLapIndex >= 0) {
     const best = data.laps[data.bestLapIndex];
     inPointSec = Math.max(0, engine.utcToVideoTime(best.startUtc, 0) - 1.5);
-    outPointSec = Math.min(data.video.durationSec, engine.utcToVideoTime(best.endUtc, 0) + 2.0);
+    outPointSec = Math.min(data.video.durationSec, engine.utcToVideoTime(best.endUtc, 0) + 4.5);
   } else {
     inPointSec = 0;
     outPointSec = data.video.durationSec;
@@ -469,8 +549,11 @@ markOutBtn.addEventListener('click', () => {
   updateRangeDisplay();
 });
 
-themeSelect.addEventListener('change', () => applyThemeSelection(themeSelect.value, true));
+exportRangeSelect.addEventListener('change', updateFooterSummary);
+codecSelect.addEventListener('change', updateFooterSummary);
+fpsModeSelect.addEventListener('change', updateFooterSummary);
 
+themeSelect.addEventListener('change', () => applyThemeSelection(themeSelect.value, true));
 importThemeBtn.addEventListener('click', () => themeFileInput.click());
 themeFileInput.addEventListener('change', async () => {
   const file = themeFileInput.files?.[0];
@@ -540,7 +623,6 @@ chkGSway.addEventListener('change', () => {
   savePrefs();
   renderCurrentFrame();
 });
-
 gSwaySlider.addEventListener('input', () => {
   syncRangeCss(gSwaySlider);
   config.gSwayIntensity = parseInt(gSwaySlider.value, 10);
@@ -549,17 +631,27 @@ gSwaySlider.addEventListener('input', () => {
   renderCurrentFrame();
 });
 
-chkCombatFx.addEventListener('change', () => {
-  config.combatFx = chkCombatFx.checked;
-  savePrefs();
-  renderCurrentFrame();
-});
+const bindToggle = (el, key, persist = true) => {
+  el.addEventListener('change', () => {
+    config[key] = el.checked;
+    if (persist) savePrefs();
+    renderCurrentFrame();
+  });
+};
 
-chkReticle.addEventListener('change', () => {
-  config.showReticle = chkReticle.checked;
-  savePrefs();
-  renderCurrentFrame();
-});
+bindToggle(chkCombatFx, 'combatFx');
+bindToggle(chkApexFx, 'apexFx');
+bindToggle(chkShiftFx, 'shiftFx');
+bindToggle(chkLapHoldFx, 'lapHoldFx');
+bindToggle(chkBootIntro, 'bootIntro');
+bindToggle(chkReticle, 'showReticle');
+bindToggle(chkMagi, 'showMagi', false);
+bindToggle(chkMap, 'showMap', false);
+bindToggle(chkTelemetry, 'showTelemetry', false);
+bindToggle(chkThermalMap, 'thermalMap');
+bindToggle(chkSectors, 'showSectors');
+bindToggle(chkAlerts, 'showAlerts', false);
+bindToggle(chkPreviewAlert, 'previewAlert', false);
 
 function setSyncOffset(sec) {
   const clamped = Math.max(-2.0, Math.min(2.0, Math.round(sec * 1000) / 1000));
@@ -576,26 +668,6 @@ document.querySelectorAll('[data-nudge]').forEach((btn) => {
   btn.addEventListener('click', () => setSyncOffset(config.syncOffsetSec + parseFloat(btn.dataset.nudge)));
 });
 
-chkMagi.addEventListener('change', () => {
-  config.showMagi = chkMagi.checked;
-  renderCurrentFrame();
-});
-chkMap.addEventListener('change', () => {
-  config.showMap = chkMap.checked;
-  renderCurrentFrame();
-});
-chkTelemetry.addEventListener('change', () => {
-  config.showTelemetry = chkTelemetry.checked;
-  renderCurrentFrame();
-});
-chkAlerts.addEventListener('change', () => {
-  config.showAlerts = chkAlerts.checked;
-  renderCurrentFrame();
-});
-chkPreviewAlert.addEventListener('change', () => {
-  config.previewAlert = chkPreviewAlert.checked;
-  renderCurrentFrame();
-});
 redlineInput.addEventListener('input', () => {
   config.redlineRpm = parseInt(redlineInput.value, 10) || 6350;
   savePrefs();
@@ -639,7 +711,13 @@ async function init() {
   gSwaySlider.value = String(config.gSwayIntensity);
   gSwayVal.textContent = `${config.gSwayIntensity}%`;
   chkCombatFx.checked = config.combatFx;
+  chkApexFx.checked = config.apexFx;
+  chkShiftFx.checked = config.shiftFx;
+  chkLapHoldFx.checked = config.lapHoldFx;
+  chkBootIntro.checked = config.bootIntro;
   chkReticle.checked = config.showReticle;
+  chkThermalMap.checked = config.thermalMap;
+  chkSectors.checked = config.showSectors;
   redlineInput.value = String(config.redlineRpm);
   coolantAlertInput.value = String(config.coolantAlertC);
 
@@ -647,6 +725,7 @@ async function init() {
   syncRangeCss(gSwaySlider);
   syncRangeCss(syncSlider);
   syncRangeCss(scrubSlider);
+  updateFooterSummary();
   startRenderLoop();
   connectQueueEvents();
 

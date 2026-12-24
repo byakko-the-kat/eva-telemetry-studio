@@ -1,8 +1,6 @@
 /**
- * Client-side 60fps Telemetry Interpolation & Rolling History Engine.
- * Designed around a clean normalized schema (utcSec, lapNumber, lapDistM, ...)
- * so Phase 2 Side-by-Side dual-lap comparison can instantiate two TelemetryEngines
- * and synchronize directly by `lapDistM`.
+ * Shared 60fps Telemetry Interpolation, Shift Detection, Lap Hold, Sector Splits & Peak-G Engine.
+ * Runs identically in both Browser Preview and Node Skia Worker Pool.
  */
 
 function lerp(a, b, t) {
@@ -22,23 +20,98 @@ export class TelemetryEngine {
     this.bestLapIndex = payload.bestLapIndex ?? -1;
     this.samples = payload.samples || [];
     this.videoStartUtcSec = payload.video?.videoStartUtcSec ?? this.meta.startUtcSec;
-
-    // Precompute best lap duration for HUD reference
     this.bestLap = this.bestLapIndex >= 0 ? this.laps[this.bestLapIndex] : null;
 
-    // Pre-detect gear change timestamps for deterministic shift-pop animation (works during scrubbing & export!)
-    this.gearChangeTimes = [];
+    // 1. Pre-detect gear change events (direction + RPM for Upshift Wave & Downshift Rev-Match FX!)
+    this.gearEvents = [];
     for (let i = 1; i < this.samples.length; i++) {
-      if (this.samples[i].gear !== this.samples[i - 1].gear && this.samples[i].gear > 0) {
-        this.gearChangeTimes.push(this.samples[i].utcSec);
+      const prev = this.samples[i - 1];
+      const curr = this.samples[i];
+      if (curr.gear !== prev.gear && curr.gear > 0 && prev.gear > 0) {
+        this.gearEvents.push({
+          utcSec: curr.utcSec,
+          fromGear: prev.gear,
+          toGear: curr.gear,
+          dir: curr.gear > prev.gear ? 1 : -1,
+          rpm: Math.max(prev.rpm, curr.rpm),
+        });
       }
     }
+
+    // 2. Precompute Lap Completion Freeze events (for 4s Start/Finish hold & NEW BEST laser sweep!)
+    this.lapCompletions = [];
+    let runningBest = Infinity;
+    for (const lap of this.laps) {
+      const isNewBest = lap.durationSec < runningBest;
+      if (isNewBest) runningBest = lap.durationSec;
+      this.lapCompletions.push({
+        utcSec: lap.endUtc,
+        lapNumber: lap.lapNumber,
+        durationSec: lap.durationSec,
+        isNewBest,
+      });
+    }
+
+    // 3. Precompute S1 / S2 / S3 Sector Splits (33.3% / 66.6% / 100% track distance)
+    this.bestSectorTimes = [Infinity, Infinity, Infinity];
+    this.lapSectors = new Map(); // lapNumber -> [{ sector, endUtc, durationSec, isBestSector, deltaSec }]
+    const rawSectorsByLap = [];
+
+    for (const lap of this.laps) {
+      const len = lap.lengthM || 1;
+      const boundaries = [len / 3, (len * 2) / 3, len];
+      const crossTimes = [lap.startUtc, null, null, lap.endUtc];
+
+      for (let i = lap.startSampleIdx; i <= lap.endSampleIdx && i < this.samples.length; i++) {
+        const d = this.samples[i].lapDistM;
+        if (crossTimes[1] === null && d >= boundaries[0]) crossTimes[1] = this.samples[i].utcSec;
+        if (crossTimes[2] === null && d >= boundaries[1]) crossTimes[2] = this.samples[i].utcSec;
+      }
+      if (crossTimes[1] === null) crossTimes[1] = lap.startUtc + lap.durationSec / 3;
+      if (crossTimes[2] === null) crossTimes[2] = lap.startUtc + (lap.durationSec * 2) / 3;
+
+      const secs = [
+        { sector: 1, endUtc: crossTimes[1], durationSec: crossTimes[1] - crossTimes[0] },
+        { sector: 2, endUtc: crossTimes[2], durationSec: crossTimes[2] - crossTimes[1] },
+        { sector: 3, endUtc: crossTimes[3], durationSec: crossTimes[3] - crossTimes[2] },
+      ];
+      secs.forEach((s, idx) => {
+        if (s.durationSec > 5 && s.durationSec < this.bestSectorTimes[idx]) {
+          this.bestSectorTimes[idx] = s.durationSec;
+        }
+      });
+      rawSectorsByLap.push({ lapNumber: lap.lapNumber, secs });
+    }
+
+    // Reference sector times from overall best lap (for green/amber/purple color coding)
+    const refLapSectors =
+      this.bestLap
+        ? rawSectorsByLap.find((x) => x.lapNumber === this.bestLap.lapNumber)?.secs
+        : null;
+
+    this.allSectorEvents = [];
+    for (const entry of rawSectorsByLap) {
+      const enriched = entry.secs.map((s, idx) => {
+        const bestSec = this.bestSectorTimes[idx];
+        const refSec = refLapSectors ? refLapSectors[idx].durationSec : bestSec;
+        const isPurple = Math.abs(s.durationSec - bestSec) < 0.005;
+        const deltaSec = s.durationSec - refSec;
+        const ev = {
+          lapNumber: entry.lapNumber,
+          sector: s.sector,
+          endUtc: s.endUtc,
+          durationSec: s.durationSec,
+          deltaSec,
+          colorState: isPurple ? 'purple' : deltaSec <= 0 ? 'green' : 'amber',
+        };
+        this.allSectorEvents.push(ev);
+        return ev;
+      });
+      this.lapSectors.set(entry.lapNumber, enriched);
+    }
+    this.allSectorEvents.sort((a, b) => a.endUtc - b.endUtc);
   }
 
-  /**
-   * Convert a video timestamp (seconds from video start) + user syncOffsetSec
-   * to UTC seconds in the telemetry timeline.
-   */
   videoTimeToUtc(videoTimeSec, syncOffsetSec = 0) {
     return this.videoStartUtcSec + videoTimeSec + syncOffsetSec;
   }
@@ -62,10 +135,7 @@ export class TelemetryEngine {
     return lo;
   }
 
-  /**
-   * Sample smoothly interpolated telemetry at any arbitrary video time (e.g., 60fps).
-   */
-  sampleAtVideoTime(videoTimeSec, syncOffsetSec = 0) {
+  sampleAtVideoTime(videoTimeSec, syncOffsetSec = 0, clipElapsedSec = null) {
     const arr = this.samples;
     if (!arr.length) return null;
 
@@ -77,19 +147,23 @@ export class TelemetryEngine {
     const dt = s1.utcSec - s0.utcSec;
     const f = dt > 1e-6 ? Math.max(0, Math.min(1, (utcSec - s0.utcSec) / dt)) : 0;
 
-    // Determine time since most recent gear shift (for deterministic pop animation)
+    // Most recent gear shift event
     let sinceShiftSec = 99;
-    for (let i = this.gearChangeTimes.length - 1; i >= 0; i--) {
-      const d = utcSec - this.gearChangeTimes[i];
+    let shiftDir = 0;
+    let shiftRpm = 0;
+    for (let i = this.gearEvents.length - 1; i >= 0; i--) {
+      const ev = this.gearEvents[i];
+      const d = utcSec - ev.utcSec;
       if (d >= 0) {
         sinceShiftSec = d;
+        shiftDir = ev.dir;
+        shiftRpm = ev.rpm;
         break;
       }
     }
 
-    // Determine active lap & running best lap up to current moment
+    // Active lap
     let activeLap = null;
-    let bestSoFarSec = this.bestLap ? this.bestLap.durationSec : null;
     for (const lap of this.laps) {
       if (utcSec >= lap.startUtc && utcSec <= lap.endUtc) {
         activeLap = lap;
@@ -97,26 +171,63 @@ export class TelemetryEngine {
       }
     }
 
+    // Start/Finish Lap Completion Freeze (4.0 seconds after crossing S/F!)
+    let lapHold = null;
+    for (let i = this.lapCompletions.length - 1; i >= 0; i--) {
+      const c = this.lapCompletions[i];
+      const age = utcSec - c.utcSec;
+      if (age >= 0 && age <= 4.0) {
+        lapHold = { ...c, ageSec: age };
+        break;
+      }
+    }
+
+    // Active Sector Popup (3.0 seconds after crossing S1 / S2 / S3)
+    let sectorPopup = null;
+    for (let i = this.allSectorEvents.length - 1; i >= 0; i--) {
+      const ev = this.allSectorEvents[i];
+      const age = utcSec - ev.endUtc;
+      if (age >= 0 && age <= 3.0) {
+        sectorPopup = { ...ev, ageSec: age };
+        break;
+      }
+    }
+
+    // Current lap's completed sector states (for persistent S1/S2/S3 pips)
+    const activeLapNum = activeLap ? activeLap.lapNumber : lapHold ? lapHold.lapNumber : 0;
+    const lapSecList = this.lapSectors.get(activeLapNum) || [];
+    const sectorStates = [0, 1, 2].map((idx) => {
+      const secEv = lapSecList[idx];
+      if (!secEv || utcSec < secEv.endUtc) return 'pending';
+      return secEv.colorState;
+    });
+
     const speedKph = lerp(s0.speedKph, s1.speedKph, f);
     const rpm = lerp(s0.rpm, s1.rpm, f);
     const throttlePct = lerp(s0.throttlePct, s1.throttlePct, f);
     const brakePct = lerp(s0.brakePct, s1.brakePct, f);
     const gLon = lerp(s0.gLon, s1.gLon, f);
     const gLat = lerp(s0.gLat, s1.gLat, f);
+    const gTotal = Math.hypot(gLon, gLat);
     const engineLoad = lerp(s0.engineLoad, s1.engineLoad, f);
 
-    // Compute synthetic EVA SYNC % based on RPM & engine load (matching idrive7-EVAHUD spirit)
     const syncPct = Math.max(
       40.0,
       Math.min(100.0, 48.0 + (rpm / 6800) * 34.0 + (engineLoad / 100) * 18.0)
     );
 
-    // Collect rolling 5.0s trace history for throttle/brake waveform & 1.4s G-force tail
+    // Collect rolling 5.0s trace history, 1.4s G-tail, 4.0s GPS comet trail, and 2.5s Peak-G point
     const traceHistory = [];
     const gTail = [];
+    const mapTrail = [];
+    let peakG = { gLat, gLon, gTotal, ageSec: 0 };
+
     const traceStartUtc = utcSec - 5.0;
+    const mapTrailStartUtc = utcSec - 4.0;
+    const peakStartUtc = utcSec - 2.5;
     const gTailStartUtc = utcSec - 1.4;
-    let startIdx = this.findIndexAtUtc(traceStartUtc);
+    const startIdx = this.findIndexAtUtc(traceStartUtc);
+
     for (let i = Math.max(0, startIdx); i <= hiIdx; i++) {
       const pt = arr[i];
       if (pt.utcSec > utcSec) break;
@@ -126,45 +237,61 @@ export class TelemetryEngine {
         throttlePct: pt.throttlePct,
         brakePct: pt.brakePct,
       });
+      if (pt.utcSec >= mapTrailStartUtc && i % 2 === 0) {
+        mapTrail.push({ ageSec, lat: pt.lat, lon: pt.lon });
+      }
+      if (pt.utcSec >= peakStartUtc) {
+        const ptG = Math.hypot(pt.gLon, pt.gLat);
+        if (ptG > peakG.gTotal) {
+          peakG = { gLat: pt.gLat, gLon: pt.gLon, gTotal: ptG, ageSec };
+        }
+      }
       if (pt.utcSec >= gTailStartUtc) {
-        gTail.push({
-          ageSec,
-          gLat: pt.gLat,
-          gLon: pt.gLon,
-        });
+        gTail.push({ ageSec, gLat: pt.gLat, gLon: pt.gLon });
       }
     }
+    const curLat = lerp(s0.lat, s1.lat, f);
+    const curLon = lerp(s0.lon, s1.lon, f);
     traceHistory.push({ ageSec: 0, throttlePct, brakePct });
+    mapTrail.push({ ageSec: 0, lat: curLat, lon: curLon });
     gTail.push({ ageSec: 0, gLat, gLon });
 
     return {
       videoTimeSec,
+      clipElapsedSec,
       utcSec,
       inBounds: utcSec >= arr[0].utcSec - 0.5 && utcSec <= arr[arr.length - 1].utcSec + 0.5,
       sats: s1.sats,
-      lat: lerp(s0.lat, s1.lat, f),
-      lon: lerp(s0.lon, s1.lon, f),
+      lat: curLat,
+      lon: curLon,
       heading: lerpAngleDeg(s0.heading, s1.heading, f),
       speedKph,
       rpm,
       gear: f < 0.5 ? s0.gear : s1.gear,
       sinceShiftSec,
+      shiftDir,
+      shiftRpm,
       throttlePct,
       brakePct,
       brakeDerived: s1.brakeDerived,
       gLon,
       gLat,
-      gTotal: Math.hypot(gLon, gLat),
+      gTotal,
+      peakG,
       coolantC: Math.round(lerp(s0.coolantC, s1.coolantC, f)),
       intakeC: Math.round(lerp(s0.intakeC, s1.intakeC, f)),
       engineLoad: Math.round(engineLoad),
       syncPct,
       lapNumber: activeLap ? activeLap.lapNumber : 0,
       lapTimeSec: activeLap ? Math.max(0, utcSec - activeLap.startUtc) : 0,
-      bestLapSec: bestSoFarSec,
+      bestLapSec: this.bestLap ? this.bestLap.durationSec : null,
       deltaSec: activeLap ? lerp(s0.deltaSec, s1.deltaSec, f) : 0,
+      lapHold,
+      sectorPopup,
+      sectorStates,
       traceHistory,
       gTail,
+      mapTrail,
     };
   }
 }
