@@ -69,6 +69,21 @@ let inPointSec = 0;
 let outPointSec = 0;
 let activeExportWs = null;
 let exportCancelled = false;
+let isExporting = false;
+
+function setExportLocked(locked) {
+  isExporting = locked;
+  document.body.classList.toggle('is-exporting', locked);
+  const controls = document.querySelectorAll(
+    '.topbar-controls select, .topbar-controls button, .transport-bar button, .transport-bar input, .inspector input, .inspector select, .inspector button'
+  );
+  controls.forEach((el) => {
+    if (el === cancelExportBtn) return;
+    el.disabled = locked;
+  });
+  cancelExportBtn.hidden = !locked;
+  cancelExportBtn.disabled = false;
+}
 
 const savedPrefs = (() => {
   try {
@@ -287,43 +302,60 @@ async function loadProject(projectId) {
 }
 
 async function runExport(overrideOpts = null) {
-  if (!engine || !currentPayload) return;
+  if (!engine || !currentPayload || isExporting) return;
 
-  const vid = currentPayload.video;
+  // Pause live preview playback & freeze all UI controls immediately at click time
+  videoEl.pause();
+  setExportLocked(true);
+
+  // Capture immutable deep snapshots so ZERO frontend mutations can ever affect an active render
+  const frozenProjectId = activeProjectId;
+  const frozenEngine = engine;
+  const frozenVideo = structuredClone(currentPayload.video);
+  const frozenTrack = structuredClone(currentPayload.track);
+  const frozenLaps = structuredClone(currentPayload.laps || []);
+  const frozenBestLapIndex = currentPayload.bestLapIndex;
+  const frozenTheme = Object.freeze(structuredClone(getActiveTheme()));
+  const frozenConfig = Object.freeze(
+    structuredClone({
+      ...config,
+      // Never bake UI-only "Preview Emergency Alert" into exported MP4s unless explicitly requested by CLI
+      previewAlert: Boolean(overrideOpts?.previewAlert),
+    })
+  );
+  const exportRenderer = new EvaHudRenderer();
+
   const rangeMode = overrideOpts?.rangeMode || exportRangeSelect.value;
   let startSec = 0;
-  let endSec = vid.durationSec;
+  let endSec = frozenVideo.durationSec;
 
   if (overrideOpts?.startSec !== undefined && overrideOpts?.endSec !== undefined) {
     startSec = overrideOpts.startSec;
     endSec = overrideOpts.endSec;
-  } else if (rangeMode === 'best-lap' && currentPayload.bestLapIndex >= 0) {
-    const best = currentPayload.laps[currentPayload.bestLapIndex];
-    startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - 1.5);
-    endSec = Math.min(vid.durationSec, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + 2.0);
+  } else if (rangeMode === 'best-lap' && frozenBestLapIndex >= 0) {
+    const best = frozenLaps[frozenBestLapIndex];
+    startSec = Math.max(0, frozenEngine.utcToVideoTime(best.startUtc, frozenConfig.syncOffsetSec) - 1.5);
+    endSec = Math.min(frozenVideo.durationSec, frozenEngine.utcToVideoTime(best.endUtc, frozenConfig.syncOffsetSec) + 2.0);
   } else if (rangeMode === 'custom') {
     startSec = Math.max(0, Math.min(inPointSec, outPointSec));
-    endSec = Math.min(vid.durationSec, Math.max(inPointSec, outPointSec));
+    endSec = Math.min(frozenVideo.durationSec, Math.max(inPointSec, outPointSec));
   }
 
   const use30 = (overrideOpts?.fpsMode || fpsModeSelect.value) === '30';
-  const fps = use30 ? 30 : vid.fps;
-  const fpsFraction = use30 ? '30/1' : vid.fpsFraction;
+  const fps = use30 ? 30 : frozenVideo.fps;
+  const fpsFraction = use30 ? '30/1' : frozenVideo.fpsFraction;
   const totalFrames = Math.max(1, Math.ceil((endSec - startSec) * fps));
   const codec = overrideOpts?.codec || codecSelect.value;
   const outputName = overrideOpts?.outputName || outputNameInput.value.trim() || 'EVA_HUD_Export.mp4';
-  const activeTheme = getActiveTheme();
 
   const offCanvas = document.createElement('canvas');
-  offCanvas.width = vid.width || 1920;
-  offCanvas.height = vid.height || 1080;
+  offCanvas.width = frozenVideo.width || 1920;
+  offCanvas.height = frozenVideo.height || 1080;
   const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
 
-  exportBtn.disabled = true;
-  cancelExportBtn.hidden = false;
   exportProgressWrap.hidden = false;
   exportProgressBar.value = 0;
-  exportStatusText.textContent = `連線本機 FFmpeg 硬體編碼器 (${totalFrames} 幀)...`;
+  exportStatusText.textContent = `已鎖定設定 · 連線本機 FFmpeg 硬體編碼器 (${totalFrames} 幀)...`;
   exportCancelled = false;
 
   const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -331,8 +363,14 @@ async function runExport(overrideOpts = null) {
   activeExportWs = ws;
 
   return new Promise((resolve, reject) => {
+    let settled = false;
     let ackedFrame = -1;
     let ackWaiter = null;
+
+    const finishUnlock = () => {
+      activeExportWs = null;
+      setExportLocked(false);
+    };
 
     const waitForDrain = (sentFrame) =>
       new Promise((res) => {
@@ -349,7 +387,7 @@ async function runExport(overrideOpts = null) {
       ws.send(
         JSON.stringify({
           type: 'start',
-          projectId: activeProjectId,
+          projectId: frozenProjectId,
           startSec,
           endSec,
           width: offCanvas.width,
@@ -361,18 +399,32 @@ async function runExport(overrideOpts = null) {
       );
     });
 
+    ws.addEventListener('error', () => {
+      if (settled) return;
+      settled = true;
+      exportStatusText.textContent = '錯誤：WebSocket 連線中斷。';
+      finishUnlock();
+      reject(new Error('WebSocket connection error'));
+    });
+
+    ws.addEventListener('close', () => {
+      if (settled) return;
+      settled = true;
+      if (!exportCancelled) exportStatusText.textContent = '導出連線已關閉。';
+      finishUnlock();
+      resolve({ cancelled: true });
+    });
+
     ws.addEventListener('message', async (ev) => {
       const msg = JSON.parse(ev.data);
 
       if (msg.type === 'ready') {
         const tStart = performance.now();
-        // Never bake the UI-only "Preview Emergency Alert" toggle into exported videos!
-        const exportConfig = { ...config, previewAlert: Boolean(overrideOpts?.previewAlert) };
         for (let i = 0; i < totalFrames; i++) {
           if (exportCancelled || ws.readyState !== WebSocket.OPEN) break;
           const tVid = startSec + i / fps;
-          const sample = engine.sampleAtVideoTime(tVid, exportConfig.syncOffsetSec);
-          renderer.render(offCtx, sample, currentPayload.track, exportConfig, activeTheme);
+          const sample = frozenEngine.sampleAtVideoTime(tVid, frozenConfig.syncOffsetSec);
+          exportRenderer.render(offCtx, sample, frozenTrack, frozenConfig, frozenTheme);
           const img = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height);
           ws.send(img.data.buffer);
           await waitForDrain(i);
@@ -383,7 +435,7 @@ async function runExport(overrideOpts = null) {
             const curFps = (i + 1) / elapsed;
             const eta = (totalFrames - i - 1) / Math.max(0.1, curFps);
             exportProgressBar.value = pct;
-            exportStatusText.textContent = `渲染中 ${i + 1}/${totalFrames} (${pct.toFixed(1)}%) · ${curFps.toFixed(1)} fps · 剩餘 ~${eta.toFixed(0)}s`;
+            exportStatusText.textContent = `鎖定渲染中 ${i + 1}/${totalFrames} (${pct.toFixed(1)}%) · ${curFps.toFixed(1)} fps · 剩餘 ~${eta.toFixed(0)}s`;
           }
         }
         if (!exportCancelled && ws.readyState === WebSocket.OPEN) {
@@ -394,26 +446,23 @@ async function runExport(overrideOpts = null) {
         ackedFrame = msg.frame;
         if (ackWaiter) ackWaiter();
       } else if (msg.type === 'done') {
+        settled = true;
         exportProgressBar.value = 100;
         const mb = (msg.fileSizeBytes / (1024 * 1024)).toFixed(1);
         exportStatusText.textContent = `導出完成！${msg.fileName} (${mb} MB) → exports/`;
-        exportBtn.disabled = false;
-        cancelExportBtn.hidden = true;
-        activeExportWs = null;
+        finishUnlock();
         ws.close();
         resolve(msg);
       } else if (msg.type === 'cancelled') {
+        settled = true;
         exportStatusText.textContent = '已取消導出。';
-        exportBtn.disabled = false;
-        cancelExportBtn.hidden = true;
-        activeExportWs = null;
+        finishUnlock();
         ws.close();
         resolve({ cancelled: true });
       } else if (msg.type === 'error') {
+        settled = true;
         exportStatusText.textContent = `錯誤：${msg.message}`;
-        exportBtn.disabled = false;
-        cancelExportBtn.hidden = true;
-        activeExportWs = null;
+        finishUnlock();
         ws.close();
         reject(new Error(msg.message));
       }
@@ -626,6 +675,7 @@ cancelExportBtn.addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (isExporting) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
   if (e.code === 'Space') {
     e.preventDefault();

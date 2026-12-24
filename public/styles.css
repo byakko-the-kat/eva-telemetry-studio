@@ -532,3 +532,10 @@ input[type="range"]:focus-visible {
   color: var(--brand);
   word-break: break-all;
 }
+
+body.is-exporting .inspector .panel:not(.panel-export),
+body.is-exporting .transport-bar,
+body.is-exporting .topbar-controls select {
+  opacity: 0.52;
+  pointer-events: none;
+}
