@@ -343,8 +343,6 @@ export class EvaHudRenderer {
       ctx.lineJoin = 'round';
       ctx.lineWidth = Math.max(2.6, size * 0.088);
       ctx.strokeStyle = 'rgba(0, 4, 10, 0.88)';
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.94)';
-      ctx.shadowBlur = Math.max(5, size * 0.16);
       ctx.strokeText(text, 0, 0);
       ctx.restore();
     }
@@ -581,12 +579,7 @@ export class EvaHudRenderer {
       const x1 = cx + Math.cos(baseAngle) * rEnd;
       const y1 = cy + Math.sin(baseAngle) * rEnd * 0.64;
 
-      const grad = ctx.createLinearGradient(x0, y0, x1, y1);
-      grad.addColorStop(0, 'rgba(255,255,255,0)');
-      grad.addColorStop(0.55, pal.primaryBright);
-      grad.addColorStop(1, pal.primary);
-
-      ctx.strokeStyle = grad;
+      ctx.strokeStyle = i % 2 === 0 ? pal.primaryBright : pal.primary;
       ctx.globalAlpha = lineAlphaBase * Math.sin(phase * Math.PI) * sideBias;
       ctx.lineWidth = i % 3 === 0 ? 3.2 : 1.8;
       ctx.beginPath();
