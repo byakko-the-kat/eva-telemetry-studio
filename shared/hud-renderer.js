@@ -134,14 +134,16 @@ function clamp01(v) {
  */
 export function computeVisorParams(enabled, curvePct) {
   if (enabled === false || !curvePct || Number(curvePct) <= 0) {
-    return { active: false, k1: 0, k2: 0, preScale: 1 };
+    return { active: false, t: 0, k1: 0, k2: 0, preScale: 1 };
   }
   const t = Math.max(0, Math.min(100, Number(curvePct))) / 100;
   // Strictly monotonic over r^2 in [0, 1] (1 + 3*k1 + 5*k2 >= 0.16 even at 100%)
   const k1 = Number((-t * 0.24).toFixed(4));
   const k2 = Number((-t * 0.024).toFixed(4));
-  const preScale = Number(Math.max(0.68, 1 + k1 + k2).toFixed(4));
-  return { active: true, k1, k2, preScale };
+  // Calibrated to the actual HUD safe envelope (not extreme r^2=1.0 canvas corners)
+  // so curved mode feels close, bold, and immersive inside the pilot's visor!
+  const preScale = Number(Math.max(0.84, 1 + 0.56 * (k1 + k2)).toFixed(4));
+  return { active: true, t, k1, k2, preScale };
 }
 
 export class EvaHudRenderer {
@@ -218,10 +220,13 @@ export class EvaHudRenderer {
     const softLon = Math.tanh(gLonEff / 1.15) * 1.25;
 
     const m = theme.motion;
-    const dx = -softLat * m.swayX * intensity;
-    const dy = -softLon * m.swayY * intensity;
-    const rollRad = (-softLat * m.rollDeg * intensity * Math.PI) / 180;
-    const scale = 1 + Math.max(-0.045, Math.min(0.085, -softLon * m.zoomScale * intensity));
+    // Concave visor projection magnifies outer-edge displacement; gently compensate
+    // so perceived screen-space sway stays bold & consistent without clipping at ±1.2G.
+    const visorComp = 1 / (1 + (this._visorT || 0) * 0.32);
+    const dx = -softLat * m.swayX * intensity * visorComp;
+    const dy = -softLon * m.swayY * intensity * visorComp;
+    const rollRad = (-softLat * m.rollDeg * intensity * visorComp * Math.PI) / 180;
+    const scale = 1 + Math.max(-0.045, Math.min(0.085, -softLon * m.zoomScale * intensity * visorComp));
 
     const rpmFactor = Math.max(0, (frame.rpm - 4800) / 1700);
     const brakeFactor = Math.max(0, (-gLonEff - 0.35) / 0.75);
@@ -761,23 +766,26 @@ export class EvaHudRenderer {
     ctx.fillRect(-200, -160, 2320, 1400);
 
     const stripH = 8;
+    const stripPadY = Math.round((this._visorT || 0) * 34);
+    const topStripY = -stripPadY;
+    const botStripY = 1080 - stripH + stripPadY;
     const scrollOff = (t * 90) % 28;
     ctx.save();
     ctx.globalAlpha = Math.min(0.92, intensity * 1.15);
     ctx.beginPath();
-    ctx.rect(0, 0, 1920, stripH);
-    ctx.rect(0, 1080 - stripH, 1920, stripH);
+    ctx.rect(-120, topStripY, 2160, stripH);
+    ctx.rect(-120, botStripY, 2160, stripH);
     ctx.clip();
     ctx.fillStyle = pal.danger;
-    ctx.fillRect(0, 0, 1920, 1080);
+    ctx.fillRect(-120, topStripY - 4, 2160, 1080 + stripPadY * 2 + 8);
     ctx.strokeStyle = '#0A0202';
     ctx.lineWidth = 11;
-    for (let sx = -40 + scrollOff; sx < 1960; sx += 28) {
+    for (let sx = -160 + scrollOff; sx < 2080; sx += 28) {
       ctx.beginPath();
-      ctx.moveTo(sx, 0);
-      ctx.lineTo(sx - 12, stripH + 2);
-      ctx.moveTo(sx, 1080 - stripH - 2);
-      ctx.lineTo(sx - 12, 1080 + 2);
+      ctx.moveTo(sx, topStripY);
+      ctx.lineTo(sx - 12, topStripY + stripH + 2);
+      ctx.moveTo(sx, botStripY - 2);
+      ctx.lineTo(sx - 12, botStripY + stripH + 2);
       ctx.stroke();
     }
     ctx.restore();
@@ -883,6 +891,7 @@ export class EvaHudRenderer {
     // Pre-scale around screen center when concave helmet-visor projection is active
     // so corners expand cleanly INTO the 4 screen edges without clipping off-frame!
     const visor = computeVisorParams(config.visorCurveEnabled !== false, config.visorCurve ?? 55);
+    this._visorT = visor.t;
     if (visor.active && visor.preScale < 0.999) {
       ctx.translate(W / 2, H / 2);
       ctx.scale(visor.preScale, visor.preScale);
@@ -1019,8 +1028,9 @@ export class EvaHudRenderer {
   }
 
   renderTopLeftMagi(ctx, frame, theme, config, st) {
-    const x = 82;
-    const y = 42;
+    const vt = this._visorT || 0;
+    const x = Math.round(82 + vt * 52);
+    const y = Math.round(42 - vt * 12);
     const w = 602;
     const h = 248;
     const pal = theme.palette;
@@ -1242,10 +1252,11 @@ export class EvaHudRenderer {
    * TOP-RIGHT: THERMAL SPEED CIRCUIT MAP + 4s COMET TRAIL + 7-SEG LAP HOLD/NEW BEST + S1/S2/S3 SECTORS
    */
   renderTopRightMapTiming(ctx, frame, track, theme, config, backdropMode, opacity) {
+    const vt = this._visorT || 0;
     const w = 656;
     const h = 282;
-    const x = 1920 - w - 76;
-    const y = 42;
+    const x = Math.round(1920 - w - (76 + vt * 66));
+    const y = Math.round(42 - vt * 12);
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -1591,10 +1602,11 @@ export class EvaHudRenderer {
   }
 
   renderBottomRightTelemetry(ctx, frame, theme, config, st) {
+    const vt = this._visorT || 0;
     const w = 808;
     const h = 342;
-    const x = 1920 - w - 74;
-    const y = 1080 - h - 92;
+    const x = Math.round(1920 - w - (74 + vt * 84));
+    const y = Math.round(1080 - h - (92 - vt * 18));
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
