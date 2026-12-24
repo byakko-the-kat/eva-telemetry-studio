@@ -525,17 +525,116 @@ input[type="range"]:focus-visible {
   height: 10px;
 }
 
-.export-status {
+.queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.queue-title {
+  font-family: "DIN Alternate", "SF Mono", monospace;
+  font-size: 12px;
+  color: var(--brand);
+}
+
+.queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.queue-empty {
   margin: 0;
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: center;
+  padding: 10px 0;
+}
+
+.job-card {
+  background: #070d18;
+  border: 1px solid var(--border-bright);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.job-card.status-rendering {
+  border-color: var(--brand);
+}
+
+.job-card.status-done {
+  border-color: rgba(62, 232, 150, 0.45);
+}
+
+.job-card.status-failed {
+  border-color: rgba(255, 38, 48, 0.6);
+}
+
+.job-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.job-name {
+  font-family: "DIN Alternate", "SF Mono", monospace;
+  font-size: 12px;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-bright);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.job-card.status-rendering .job-badge {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+.job-card.status-done .job-badge {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.job-card.status-failed .job-badge {
+  color: #ff8a90;
+  border-color: var(--danger);
+}
+
+.job-meta {
+  font-size: 11px;
+  color: var(--text-dim);
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.job-card progress {
+  width: 100%;
+  height: 7px;
+}
+
+.job-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.job-stat {
   font-family: "DIN Alternate", "SF Mono", monospace;
   font-size: 11px;
   color: var(--brand);
-  word-break: break-all;
-}
-
-body.is-exporting .inspector .panel:not(.panel-export),
-body.is-exporting .transport-bar,
-body.is-exporting .topbar-controls select {
-  opacity: 0.52;
-  pointer-events: none;
 }

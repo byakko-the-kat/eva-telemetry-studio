@@ -11,7 +11,8 @@ Inspired by **Evangelion Entry Plug / NERV / MAGI** tactical displays and [`idri
 - **First-Person G-Force Cockpit Inertia & 3-Layer Depth Parallax:** Lateral cornering G, braking lunge/zoom, acceleration pullback, and high-RPM micro-vibration drive deterministic multi-layer parallax across the optical reticle, tactical map/MAGI layer, and primary instrument cluster.
 - **Pluggable Theme System (`themes/`):** Ships with 5 presets (`EVA-00 KAI`, `EVA-01 TEST TYPE`, `EVA-02 PRODUCTION`, `NERV TACTICAL`, and `PRO GT TELEMETRY`). Drop a `.theme.json` into `themes/` or import via the UI—see [`THEME_SPEC.md`](./THEME_SPEC.md) for the full agent-friendly theme contract.
 - **Smart Derived Telemetry Channels:** Normalizes OBD throttle position to `0–100%`, derives live gear from RPM/velocity ratios, computes smoothed lateral/longitudinal G-forces and braking intensity, detects laps & real-time Best Lap delta by track distance.
-- **Apple Silicon Hardware Export:** Streams deterministic 1080p60 RGBA HUD frames over local WebSocket directly into `ffmpeg` (`h264_videotoolbox` / `hevc_videotoolbox`) while copying the original GoPro audio track untouched.
+- **Decoupled Multi-Threaded Render Queue:** The browser is purely a lightweight real-time editor. Clicking **Add to Render Queue** sends an immutable ~2 KB JSON job spec to `POST /api/jobs` and returns immediately—you can keep editing or close the tab completely while a Node `worker_threads` pool running `@napi-rs/canvas` (Rust/Skia) renders 1080p60 RGBA frames in parallel and streams zero-copy straight into `ffmpeg` (`h264_videotoolbox` / `hevc_videotoolbox`) with live Server-Sent Events (SSE) progress.
+- **Shared Core Renderer (`shared/`):** Both the browser preview and the backend Skia worker pool import the exact same `shared/hud-renderer.js` and `shared/telemetry-engine.js`, guaranteeing pixel parity without needing a headless browser.
 
 ## Quick Start
 

@@ -1,5 +1,5 @@
-import { TelemetryEngine, formatLapTime } from './telemetry-engine.js';
-import { EvaHudRenderer, BASE_THEME, resolveTheme } from './hud-renderer.js';
+import { TelemetryEngine, formatLapTime } from '/shared/telemetry-engine.js';
+import { EvaHudRenderer, BASE_THEME, resolveTheme } from '/shared/hud-renderer.js';
 
 const STORAGE_KEY = 'eva_telemetry_studio_prefs_v1';
 
@@ -54,11 +54,10 @@ const exportRangeSelect = document.getElementById('exportRangeSelect');
 const codecSelect = document.getElementById('codecSelect');
 const fpsModeSelect = document.getElementById('fpsModeSelect');
 const outputNameInput = document.getElementById('outputNameInput');
-const exportBtn = document.getElementById('exportBtn');
-const cancelExportBtn = document.getElementById('cancelExportBtn');
-const exportProgressWrap = document.getElementById('exportProgressWrap');
-const exportProgressBar = document.getElementById('exportProgressBar');
-const exportStatusText = document.getElementById('exportStatusText');
+const enqueueBtn = document.getElementById('enqueueBtn');
+const queueSummary = document.getElementById('queueSummary');
+const clearQueueBtn = document.getElementById('clearQueueBtn');
+const queueList = document.getElementById('queueList');
 
 const renderer = new EvaHudRenderer();
 const themeMap = new Map();
@@ -67,23 +66,6 @@ let engine = null;
 let activeProjectId = '';
 let inPointSec = 0;
 let outPointSec = 0;
-let activeExportWs = null;
-let exportCancelled = false;
-let isExporting = false;
-
-function setExportLocked(locked) {
-  isExporting = locked;
-  document.body.classList.toggle('is-exporting', locked);
-  const controls = document.querySelectorAll(
-    '.topbar-controls select, .topbar-controls button, .transport-bar button, .transport-bar input, .inspector input, .inspector select, .inspector button'
-  );
-  controls.forEach((el) => {
-    if (el === cancelExportBtn) return;
-    el.disabled = locked;
-  });
-  cancelExportBtn.hidden = !locked;
-  cancelExportBtn.disabled = false;
-}
 
 const savedPrefs = (() => {
   try {
@@ -134,7 +116,7 @@ function savePrefs() {
       })
     );
   } catch {
-    // ignore storage errors
+    // ignore
   }
 }
 
@@ -214,7 +196,6 @@ function applyThemeSelection(themeId, updateDefaults = false) {
     topbarUnitChip.textContent = config.unitNumber;
     config.showReticle = Boolean(t.chrome.showReticle);
     chkReticle.checked = config.showReticle;
-    // Only auto-replace pilotLabel if user hasn't entered a custom name yet
     if (!savedPrefs.pilotLabel || pilotInput.value.includes('// PILOT') || pilotInput.value.includes('// DRIVER')) {
       config.pilotLabel = t.defaultPilotLabel;
       pilotInput.value = config.pilotLabel;
@@ -245,6 +226,8 @@ function renderLapPills() {
       videoEl.currentTime = startVid;
       inPointSec = Math.max(0, startVid - 1.5);
       outPointSec = Math.min(currentPayload.video.durationSec, endVid + 2.0);
+      exportRangeSelect.value = 'custom';
+      outputNameInput.value = `EVA_${config.themeId}_Lap${lap.lapNumber}.mp4`;
       updateRangeDisplay();
       renderCurrentFrame(startVid);
       document.querySelectorAll('.lap-pill').forEach((el) => el.classList.remove('active'));
@@ -252,6 +235,154 @@ function renderLapPills() {
     });
     lapPills.appendChild(btn);
   });
+}
+
+// ============================================================
+// DECOUPLED BACKEND RENDER QUEUE (POST /api/jobs + SSE updates)
+// ============================================================
+const STATUS_LABELS = {
+  queued: '排隊中',
+  rendering: '渲染中',
+  done: '已完成',
+  cancelled: '已取消',
+  failed: '失敗',
+};
+
+function renderQueueUI(jobs) {
+  const activeCount = jobs.filter((j) => j.status === 'queued' || j.status === 'rendering').length;
+  queueSummary.textContent = `渲染隊列 (${activeCount} 進行中 / 共 ${jobs.length})`;
+  queueList.innerHTML = '';
+
+  if (!jobs.length) {
+    const p = document.createElement('p');
+    p.className = 'queue-empty';
+    p.textContent = '尚無排程任務 — 設定好樣式後點擊上方按鈕加入隊列。';
+    queueList.appendChild(p);
+    return;
+  }
+
+  for (const job of jobs) {
+    const card = document.createElement('div');
+    card.className = `job-card status-${job.status}`;
+
+    const top = document.createElement('div');
+    top.className = 'job-top';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'job-name';
+    nameEl.title = job.outputName;
+    nameEl.textContent = job.outputName;
+    const badge = document.createElement('span');
+    badge.className = 'job-badge';
+    badge.textContent = STATUS_LABELS[job.status] || job.status;
+    top.append(nameEl, badge);
+
+    const meta = document.createElement('div');
+    meta.className = 'job-meta';
+    const rangeSpan = document.createElement('span');
+    rangeSpan.textContent = `${fmtMMSS(job.startSec)} → ${fmtMMSS(job.endSec)} (${job.codec.toUpperCase()})`;
+    const themeSpan = document.createElement('span');
+    themeSpan.textContent = job.themeId;
+    meta.append(rangeSpan, themeSpan);
+
+    card.append(top, meta);
+
+    if (job.status === 'rendering' || job.status === 'queued') {
+      const prog = document.createElement('progress');
+      prog.max = 100;
+      prog.value = job.progressPct || 0;
+      card.appendChild(prog);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'job-actions';
+    const stat = document.createElement('span');
+    stat.className = 'job-stat';
+    if (job.status === 'rendering') {
+      stat.textContent = `${job.progressPct}% · ${job.fps} fps · 剩 ~${job.etaSec}s`;
+    } else if (job.status === 'done') {
+      const mb = (job.fileSizeBytes / (1024 * 1024)).toFixed(1);
+      stat.textContent = `exports/${job.outputName} (${mb} MB)`;
+    } else if (job.status === 'failed') {
+      stat.textContent = job.error || '渲染失敗';
+    } else if (job.status === 'queued') {
+      stat.textContent = `等待中 (${job.totalFrames} 幀)`;
+    } else {
+      stat.textContent = '已取消';
+    }
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-sm';
+    delBtn.textContent = job.status === 'rendering' || job.status === 'queued' ? '取消' : '移除';
+    delBtn.addEventListener('click', async () => {
+      await fetch(`/api/jobs/${encodeURIComponent(job.id)}`, { method: 'DELETE' });
+    });
+
+    actions.append(stat, delBtn);
+    card.appendChild(actions);
+    queueList.appendChild(card);
+  }
+}
+
+function connectQueueEvents() {
+  const es = new EventSource('/api/jobs/events');
+  es.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (Array.isArray(msg.jobs)) renderQueueUI(msg.jobs);
+    } catch {
+      // ignore
+    }
+  };
+  es.onerror = () => {
+    // EventSource auto-reconnects automatically
+  };
+}
+
+async function enqueueCurrentRender() {
+  if (!engine || !currentPayload) return;
+  const vid = currentPayload.video;
+  const rangeMode = exportRangeSelect.value;
+  let startSec = 0;
+  let endSec = vid.durationSec;
+
+  if (rangeMode === 'best-lap' && currentPayload.bestLapIndex >= 0) {
+    const best = currentPayload.laps[currentPayload.bestLapIndex];
+    startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - 1.5);
+    endSec = Math.min(vid.durationSec, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + 2.0);
+  } else if (rangeMode === 'custom') {
+    startSec = Math.max(0, Math.min(inPointSec, outPointSec));
+    endSec = Math.min(vid.durationSec, Math.max(inPointSec, outPointSec));
+  }
+
+  // Send a compact immutable job spec JSON to backend — frontend never freezes!
+  const jobSpec = {
+    projectId: activeProjectId,
+    themeId: config.themeId,
+    themeSnapshot: structuredClone(getActiveTheme()),
+    startSec,
+    endSec,
+    codec: codecSelect.value,
+    fpsMode: fpsModeSelect.value,
+    outputName: outputNameInput.value.trim() || `EVA_HUD_${Date.now()}.mp4`,
+    config: structuredClone({ ...config, previewAlert: false }),
+  };
+
+  enqueueBtn.disabled = true;
+  try {
+    const res = await fetch('/api/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(jobSpec),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Enqueue failed');
+    if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
+  } catch (err) {
+    alert(`無法加入渲染隊列：${err.message}`);
+  } finally {
+    enqueueBtn.disabled = false;
+  }
 }
 
 async function loadProject(projectId) {
@@ -300,196 +431,6 @@ async function loadProject(projectId) {
   videoEl.addEventListener('seeked', () => renderCurrentFrame(videoEl.currentTime), { once: true });
   renderCurrentFrame(initialJump);
 }
-
-async function runExport(overrideOpts = null) {
-  if (!engine || !currentPayload || isExporting) return;
-
-  // Pause live preview playback & freeze all UI controls immediately at click time
-  videoEl.pause();
-  setExportLocked(true);
-
-  // Capture immutable deep snapshots so ZERO frontend mutations can ever affect an active render
-  const frozenProjectId = activeProjectId;
-  const frozenEngine = engine;
-  const frozenVideo = structuredClone(currentPayload.video);
-  const frozenTrack = structuredClone(currentPayload.track);
-  const frozenLaps = structuredClone(currentPayload.laps || []);
-  const frozenBestLapIndex = currentPayload.bestLapIndex;
-  const frozenTheme = Object.freeze(structuredClone(getActiveTheme()));
-  const frozenConfig = Object.freeze(
-    structuredClone({
-      ...config,
-      // Never bake UI-only "Preview Emergency Alert" into exported MP4s unless explicitly requested by CLI
-      previewAlert: Boolean(overrideOpts?.previewAlert),
-    })
-  );
-  const exportRenderer = new EvaHudRenderer();
-
-  const rangeMode = overrideOpts?.rangeMode || exportRangeSelect.value;
-  let startSec = 0;
-  let endSec = frozenVideo.durationSec;
-
-  if (overrideOpts?.startSec !== undefined && overrideOpts?.endSec !== undefined) {
-    startSec = overrideOpts.startSec;
-    endSec = overrideOpts.endSec;
-  } else if (rangeMode === 'best-lap' && frozenBestLapIndex >= 0) {
-    const best = frozenLaps[frozenBestLapIndex];
-    startSec = Math.max(0, frozenEngine.utcToVideoTime(best.startUtc, frozenConfig.syncOffsetSec) - 1.5);
-    endSec = Math.min(frozenVideo.durationSec, frozenEngine.utcToVideoTime(best.endUtc, frozenConfig.syncOffsetSec) + 2.0);
-  } else if (rangeMode === 'custom') {
-    startSec = Math.max(0, Math.min(inPointSec, outPointSec));
-    endSec = Math.min(frozenVideo.durationSec, Math.max(inPointSec, outPointSec));
-  }
-
-  const use30 = (overrideOpts?.fpsMode || fpsModeSelect.value) === '30';
-  const fps = use30 ? 30 : frozenVideo.fps;
-  const fpsFraction = use30 ? '30/1' : frozenVideo.fpsFraction;
-  const totalFrames = Math.max(1, Math.ceil((endSec - startSec) * fps));
-  const codec = overrideOpts?.codec || codecSelect.value;
-  const outputName = overrideOpts?.outputName || outputNameInput.value.trim() || 'EVA_HUD_Export.mp4';
-
-  const offCanvas = document.createElement('canvas');
-  offCanvas.width = frozenVideo.width || 1920;
-  offCanvas.height = frozenVideo.height || 1080;
-  const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
-
-  exportProgressWrap.hidden = false;
-  exportProgressBar.value = 0;
-  exportStatusText.textContent = `已鎖定設定 · 連線本機 FFmpeg 硬體編碼器 (${totalFrames} 幀)...`;
-  exportCancelled = false;
-
-  const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(`${wsProto}//${location.host}/ws/export`);
-  activeExportWs = ws;
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let ackedFrame = -1;
-    let ackWaiter = null;
-
-    const finishUnlock = () => {
-      activeExportWs = null;
-      setExportLocked(false);
-    };
-
-    const waitForDrain = (sentFrame) =>
-      new Promise((res) => {
-        if (sentFrame - ackedFrame < 2 || exportCancelled) return res();
-        ackWaiter = () => {
-          if (sentFrame - ackedFrame < 2 || exportCancelled) {
-            ackWaiter = null;
-            res();
-          }
-        };
-      });
-
-    ws.addEventListener('open', () => {
-      ws.send(
-        JSON.stringify({
-          type: 'start',
-          projectId: frozenProjectId,
-          startSec,
-          endSec,
-          width: offCanvas.width,
-          height: offCanvas.height,
-          fpsFraction,
-          codec,
-          outputName,
-        })
-      );
-    });
-
-    ws.addEventListener('error', () => {
-      if (settled) return;
-      settled = true;
-      exportStatusText.textContent = '錯誤：WebSocket 連線中斷。';
-      finishUnlock();
-      reject(new Error('WebSocket connection error'));
-    });
-
-    ws.addEventListener('close', () => {
-      if (settled) return;
-      settled = true;
-      if (!exportCancelled) exportStatusText.textContent = '導出連線已關閉。';
-      finishUnlock();
-      resolve({ cancelled: true });
-    });
-
-    ws.addEventListener('message', async (ev) => {
-      const msg = JSON.parse(ev.data);
-
-      if (msg.type === 'ready') {
-        const tStart = performance.now();
-        for (let i = 0; i < totalFrames; i++) {
-          if (exportCancelled || ws.readyState !== WebSocket.OPEN) break;
-          const tVid = startSec + i / fps;
-          const sample = frozenEngine.sampleAtVideoTime(tVid, frozenConfig.syncOffsetSec);
-          exportRenderer.render(offCtx, sample, frozenTrack, frozenConfig, frozenTheme);
-          const img = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height);
-          ws.send(img.data.buffer);
-          await waitForDrain(i);
-
-          if (i % 10 === 0 || i === totalFrames - 1) {
-            const pct = ((i + 1) / totalFrames) * 100;
-            const elapsed = Math.max(0.1, (performance.now() - tStart) / 1000);
-            const curFps = (i + 1) / elapsed;
-            const eta = (totalFrames - i - 1) / Math.max(0.1, curFps);
-            exportProgressBar.value = pct;
-            exportStatusText.textContent = `鎖定渲染中 ${i + 1}/${totalFrames} (${pct.toFixed(1)}%) · ${curFps.toFixed(1)} fps · 剩餘 ~${eta.toFixed(0)}s`;
-          }
-        }
-        if (!exportCancelled && ws.readyState === WebSocket.OPEN) {
-          exportStatusText.textContent = 'FFmpeg 正在封裝 MP4 與音軌...';
-          ws.send(JSON.stringify({ type: 'finish' }));
-        }
-      } else if (msg.type === 'ack') {
-        ackedFrame = msg.frame;
-        if (ackWaiter) ackWaiter();
-      } else if (msg.type === 'done') {
-        settled = true;
-        exportProgressBar.value = 100;
-        const mb = (msg.fileSizeBytes / (1024 * 1024)).toFixed(1);
-        exportStatusText.textContent = `導出完成！${msg.fileName} (${mb} MB) → exports/`;
-        finishUnlock();
-        ws.close();
-        resolve(msg);
-      } else if (msg.type === 'cancelled') {
-        settled = true;
-        exportStatusText.textContent = '已取消導出。';
-        finishUnlock();
-        ws.close();
-        resolve({ cancelled: true });
-      } else if (msg.type === 'error') {
-        settled = true;
-        exportStatusText.textContent = `錯誤：${msg.message}`;
-        finishUnlock();
-        ws.close();
-        reject(new Error(msg.message));
-      }
-    });
-  });
-}
-
-// CLI headless hook
-window.__EVA_STUDIO__ = {
-  isReady: () => Boolean(engine && currentPayload && themeMap.size > 0),
-  setConfig: (patch) => {
-    if (patch.theme && !patch.themeId) patch.themeId = patch.theme;
-    Object.assign(config, patch);
-    if (patch.themeId && themeMap.has(patch.themeId)) {
-      themeSelect.value = patch.themeId;
-      const t = resolveTheme(getActiveTheme());
-      if (!patch.unitNumber) config.unitNumber = t.unitNumber;
-      if (!patch.pilotLabel) config.pilotLabel = t.defaultPilotLabel;
-    }
-    renderCurrentFrame(videoEl.currentTime);
-  },
-  seek: (sec) => {
-    videoEl.currentTime = sec;
-    renderCurrentFrame(sec);
-  },
-  runExport,
-};
 
 // Event bindings
 playBtn.addEventListener('click', () => (videoEl.paused ? videoEl.play() : videoEl.pause()));
@@ -666,16 +607,14 @@ coolantAlertInput.addEventListener('input', () => {
   renderCurrentFrame();
 });
 
-exportBtn.addEventListener('click', () => runExport().catch(console.error));
-cancelExportBtn.addEventListener('click', () => {
-  exportCancelled = true;
-  if (activeExportWs && activeExportWs.readyState === WebSocket.OPEN) {
-    activeExportWs.send(JSON.stringify({ type: 'cancel' }));
-  }
+enqueueBtn.addEventListener('click', enqueueCurrentRender);
+clearQueueBtn.addEventListener('click', async () => {
+  const res = await fetch('/api/jobs/clear', { method: 'POST' });
+  const data = await res.json();
+  if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
 });
 
 window.addEventListener('keydown', (e) => {
-  if (isExporting) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
   if (e.code === 'Space') {
     e.preventDefault();
@@ -690,7 +629,6 @@ window.addEventListener('keydown', (e) => {
 });
 
 async function init() {
-  // Restore saved local preferences into form controls
   backdropSelect.value = config.backdrop;
   unitNumberInput.value = config.unitNumber;
   topbarUnitChip.textContent = config.unitNumber;
@@ -710,13 +648,19 @@ async function init() {
   syncRangeCss(syncSlider);
   syncRangeCss(scrubSlider);
   startRenderLoop();
+  connectQueueEvents();
 
-  // Load pluggable themes + auto-discovered projects in parallel
-  const [themesRes, projRes] = await Promise.all([fetch('/api/themes'), fetch('/api/projects')]);
+  const [themesRes, projRes, jobsRes] = await Promise.all([
+    fetch('/api/themes'),
+    fetch('/api/projects'),
+    fetch('/api/jobs'),
+  ]);
   const { themes } = await themesRes.json();
   const { projects } = await projRes.json();
+  const { jobs } = await jobsRes.json();
 
   populateThemes(themes || [BASE_THEME]);
+  renderQueueUI(jobs || []);
 
   projectSelect.innerHTML = '';
   for (const p of projects) {

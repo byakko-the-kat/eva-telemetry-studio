@@ -176,7 +176,7 @@
         </section>
 
         <section class="panel panel-export">
-          <h2 class="panel-title">影片導出 // FFMPEG VIDEOTOOLBOX</h2>
+          <h2 class="panel-title">背景渲染隊列 // BACKEND RENDER QUEUE</h2>
 
           <div class="field">
             <label for="exportRangeSelect">導出範圍</label>
@@ -210,14 +210,15 @@
           </div>
 
           <div class="export-actions">
-            <button type="button" class="btn btn-export" id="exportBtn">開始硬體加速導出 MP4</button>
-            <button type="button" class="btn btn-danger" id="cancelExportBtn" hidden>取消導出</button>
+            <button type="button" class="btn btn-export" id="enqueueBtn">+ 加入背景渲染隊列 (Add to Queue)</button>
           </div>
+          <p class="panel-hint">前端與渲染完全分離：加入隊列後可繼續編輯下一個片段或關閉網頁，後端多核心 Skia + VideoToolbox 持續渲染。</p>
 
-          <div class="export-progress" id="exportProgressWrap" hidden>
-            <progress id="exportProgressBar" max="100" value="0"></progress>
-            <p class="export-status" id="exportStatusText">準備中...</p>
+          <div class="queue-header">
+            <span class="queue-title" id="queueSummary">渲染隊列 (0)</span>
+            <button type="button" class="btn btn-sm" id="clearQueueBtn">清除已完成</button>
           </div>
+          <div class="queue-list" id="queueList" aria-live="polite"></div>
         </section>
       </aside>
     </main>

@@ -129,7 +129,15 @@ function clamp01(v) {
 }
 
 export class EvaHudRenderer {
-  constructor() {
+  constructor(opts = {}) {
+    this.createCanvasFn =
+      opts.createCanvas ||
+      ((w, h) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        return c;
+      });
     this.hexPatternCache = new Map();
     this.mapCacheKey = null;
     this.mapPoints = [];
@@ -142,9 +150,7 @@ export class EvaHudRenderer {
     const r = 14;
     const dx = r * 1.5;
     const dy = r * Math.sqrt(3);
-    const tile = document.createElement('canvas');
-    tile.width = Math.round(dx * 2);
-    tile.height = Math.round(dy);
+    const tile = this.createCanvasFn(Math.round(dx * 2), Math.round(dy));
     const tctx = tile.getContext('2d');
     tctx.strokeStyle = strokeColor;
     tctx.lineWidth = 1;
@@ -588,7 +594,7 @@ export class EvaHudRenderer {
       ctx.stroke();
     }
 
-    // 3. Pulsing outer-edge thrust chevrons (<<< left / right >>>)
+    // 3. Pulsing outer-edge thrust chevrons (separate left/right stroke paths so Skia blur bbox stays tiny!)
     const chevPhase = (t * 4.5) % 1;
     ctx.strokeStyle = pal.primaryBright;
     ctx.shadowColor = pal.primary;
@@ -599,12 +605,13 @@ export class EvaHudRenderer {
       ctx.globalAlpha = a;
       const lx = 78 - ((chevPhase + k / 3) % 1) * 42;
       const rx = 1842 + ((chevPhase + k / 3) % 1) * 42;
-      // Left outward chevron
       ctx.beginPath();
       ctx.moveTo(lx + 12, 522);
       ctx.lineTo(lx, 540);
       ctx.lineTo(lx + 12, 558);
-      // Right outward chevron
+      ctx.stroke();
+
+      ctx.beginPath();
       ctx.moveTo(rx - 12, 522);
       ctx.lineTo(rx, 540);
       ctx.lineTo(rx - 12, 558);
@@ -660,7 +667,7 @@ export class EvaHudRenderer {
     }
     ctx.restore();
 
-    // 3. Inward-collapsing crimson braking lock-on chevrons (>>> left / right <<<)
+    // 3. Inward-collapsing crimson braking lock-on chevrons (separate left/right paths for tiny blur bbox!)
     const phase = (t * 5.2) % 1;
     ctx.strokeStyle = pal.danger;
     ctx.shadowColor = pal.danger;
@@ -675,6 +682,9 @@ export class EvaHudRenderer {
       ctx.moveTo(lx - 14, 516);
       ctx.lineTo(lx, 540);
       ctx.lineTo(lx - 14, 564);
+      ctx.stroke();
+
+      ctx.beginPath();
       ctx.moveTo(rx + 14, 516);
       ctx.lineTo(rx, 540);
       ctx.lineTo(rx + 14, 564);
@@ -727,6 +737,9 @@ export class EvaHudRenderer {
       ctx.beginPath();
       ctx.moveTo(28, ty);
       ctx.lineTo(28 + tickW, ty);
+      ctx.stroke();
+
+      ctx.beginPath();
       ctx.moveTo(1892, ty);
       ctx.lineTo(1892 - tickW, ty);
       ctx.stroke();

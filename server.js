@@ -1,19 +1,20 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { WebSocketServer } from 'ws';
 import { parseVboFile } from './lib/vbo-parser.js';
 import { probeGoProVideo } from './lib/gopro-sync.js';
+import { RenderQueue } from './lib/render-queue.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const WORKSPACE_ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const SHARED_DIR = path.join(__dirname, 'shared');
 const THEMES_DIR = path.join(__dirname, 'themes');
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
 const EXPORTS_DIR = path.join(WORKSPACE_ROOT, 'exports');
+const HISTORY_FILE = path.join(__dirname, '.jobs-history.json');
 
 const PORT = Number(process.env.PORT || 4000);
 const projectCache = new Map();
@@ -43,14 +44,15 @@ function loadThemesFromDisk() {
   return themes;
 }
 
-/**
- * Scan both `sessions/` inside this repo and the parent workspace root
- * to discover folders containing both an MP4 video and a Dragy .vbo file.
- */
+function getThemeById(id) {
+  const themes = loadThemesFromDisk();
+  return themes.find((t) => t.id === id) || themes[0] || null;
+}
+
 function discoverProjects() {
   const projects = [];
   const seen = new Set();
-  const skipDirs = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports', 'themes', 'public']);
+  const skipDirs = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports', 'themes', 'public', 'shared']);
 
   function walk(rootBase, dir, depth = 0) {
     if (depth > 3) return;
@@ -114,6 +116,28 @@ function getProjectData(projectId) {
   return { project: proj, data: payload };
 }
 
+// Independent Multi-Threaded Background Render Queue
+const renderQueue = new RenderQueue({
+  exportsDir: EXPORTS_DIR,
+  historyFile: HISTORY_FILE,
+  getProjectData,
+  getThemeById,
+});
+
+// Connected Server-Sent Events (SSE) clients for real-time queue progress
+const sseClients = new Set();
+
+renderQueue.on('update', (payload) => {
+  const data = `data: ${JSON.stringify(payload)}\n\n`;
+  for (const res of sseClients) {
+    try {
+      res.write(data);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+});
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -132,7 +156,7 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-function readJsonBody(req, limitBytes = 512 * 1024) {
+function readJsonBody(req, limitBytes = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let raw = '';
     let size = 0;
@@ -147,7 +171,7 @@ function readJsonBody(req, limitBytes = 512 * 1024) {
     });
     req.on('end', () => {
       try {
-        resolve(JSON.parse(raw));
+        resolve(raw ? JSON.parse(raw) : {});
       } catch {
         reject(new Error('Invalid JSON'));
       }
@@ -186,30 +210,9 @@ function streamVideoWithRange(req, res, filePath) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
 
+  // API: Projects & Telemetry
   if (url.pathname === '/api/projects' && req.method === 'GET') {
     return sendJson(res, 200, { projects: discoverProjects() });
-  }
-
-  if (url.pathname === '/api/themes' && req.method === 'GET') {
-    return sendJson(res, 200, { themes: loadThemesFromDisk() });
-  }
-
-  if (url.pathname === '/api/themes/import' && req.method === 'POST') {
-    try {
-      const theme = await readJsonBody(req);
-      if (!theme || typeof theme.id !== 'string' || typeof theme.name !== 'string') {
-        return sendJson(res, 400, { error: 'Theme JSON must include string "id" and "name".' });
-      }
-      const safeId = theme.id.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
-      if (!safeId) return sendJson(res, 400, { error: 'Invalid theme id.' });
-      theme.id = safeId;
-      fs.mkdirSync(THEMES_DIR, { recursive: true });
-      const outFile = path.join(THEMES_DIR, `${safeId}.theme.json`);
-      fs.writeFileSync(outFile, JSON.stringify(theme, null, 2) + '\n', 'utf8');
-      return sendJson(res, 200, { saved: true, theme, themes: loadThemesFromDisk() });
-    } catch (err) {
-      return sendJson(res, 400, { error: err.message });
-    }
   }
 
   if (url.pathname === '/api/telemetry' && req.method === 'GET') {
@@ -229,7 +232,91 @@ const server = http.createServer(async (req, res) => {
     return streamVideoWithRange(req, res, loaded.project.mp4Path);
   }
 
-  let relPath = url.pathname === '/' ? '/index.html' : url.pathname;
+  // API: Pluggable Themes
+  if (url.pathname === '/api/themes' && req.method === 'GET') {
+    return sendJson(res, 200, { themes: loadThemesFromDisk() });
+  }
+
+  if (url.pathname === '/api/themes/import' && req.method === 'POST') {
+    try {
+      const theme = await readJsonBody(req);
+      if (!theme || typeof theme.id !== 'string' || typeof theme.name !== 'string') {
+        return sendJson(res, 400, { error: 'Theme JSON must include string "id" and "name".' });
+      }
+      const safeId = theme.id.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+      if (!safeId) return sendJson(res, 400, { error: 'Invalid theme id.' });
+      theme.id = safeId;
+      fs.mkdirSync(THEMES_DIR, { recursive: true });
+      fs.writeFileSync(path.join(THEMES_DIR, `${safeId}.theme.json`), JSON.stringify(theme, null, 2) + '\n', 'utf8');
+      return sendJson(res, 200, { saved: true, theme, themes: loadThemesFromDisk() });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  // API: Background Render Queue + SSE
+  if (url.pathname === '/api/jobs' && req.method === 'GET') {
+    return sendJson(res, 200, { jobs: renderQueue.listJobs(), workerCount: renderQueue.workerCount });
+  }
+
+  if (url.pathname === '/api/jobs' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const job = renderQueue.enqueue(body);
+      return sendJson(res, 201, { job, jobs: renderQueue.listJobs() });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  if (url.pathname === '/api/jobs/clear' && req.method === 'POST') {
+    renderQueue.clearFinished();
+    return sendJson(res, 200, { jobs: renderQueue.listJobs() });
+  }
+
+  if (url.pathname === '/api/jobs/events' && req.method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    res.write(`data: ${JSON.stringify({ type: 'queue_snapshot', jobs: renderQueue.listJobs() })}\n\n`);
+    sseClients.add(res);
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(keepAlive);
+      }
+    }, 15000);
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      sseClients.delete(res);
+    });
+    return;
+  }
+
+  const jobMatch = url.pathname.match(/^\/api\/jobs\/([a-zA-Z0-9_-]+)$/);
+  if (jobMatch && req.method === 'DELETE') {
+    const ok = renderQueue.cancelOrRemove(jobMatch[1]);
+    return sendJson(res, ok ? 200 : 404, { ok, jobs: renderQueue.listJobs() });
+  }
+
+  // Serve shared HUD/Telemetry ES modules to browser
+  if (url.pathname.startsWith('/shared/')) {
+    const rel = url.pathname.slice('/shared/'.length);
+    const safePath = path.normalize(path.join(SHARED_DIR, rel));
+    if (!safePath.startsWith(SHARED_DIR) || !fs.existsSync(safePath)) {
+      res.writeHead(404);
+      return res.end('Not found');
+    }
+    const ext = path.extname(safePath);
+    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    return fs.createReadStream(safePath).pipe(res);
+  }
+
+  // Static files under public/
+  const relPath = url.pathname === '/' ? '/index.html' : url.pathname;
   const safePath = path.normalize(path.join(PUBLIC_DIR, relPath));
   if (!safePath.startsWith(PUBLIC_DIR) || !fs.existsSync(safePath) || fs.statSync(safePath).isDirectory()) {
     res.writeHead(404);
@@ -240,163 +327,8 @@ const server = http.createServer(async (req, res) => {
   fs.createReadStream(safePath).pipe(res);
 });
 
-// WebSocket binary frame pipe -> FFmpeg VideoToolbox hardware encoder
-const wss = new WebSocketServer({ server, path: '/ws/export', maxPayload: 64 * 1024 * 1024 });
-
-wss.on('connection', (ws) => {
-  let ff = null;
-  let frameIndex = 0;
-  let outputPath = '';
-  let cancelled = false;
-  let stderrLog = '';
-
-  const cleanup = () => {
-    if (ff && !ff.killed) {
-      try {
-        ff.stdin.end();
-        ff.kill('SIGTERM');
-      } catch {
-        // ignore
-      }
-    }
-    ff = null;
-  };
-
-  ws.on('message', (data, isBinary) => {
-    if (!isBinary) {
-      let msg;
-      try {
-        msg = JSON.parse(data.toString('utf8'));
-      } catch {
-        return;
-      }
-
-      if (msg.type === 'start') {
-        const loaded = getProjectData(msg.projectId);
-        if (!loaded) {
-          ws.send(JSON.stringify({ type: 'error', message: 'Project not found' }));
-          return;
-        }
-        fs.mkdirSync(EXPORTS_DIR, { recursive: true });
-        const safeName = (msg.outputName || `EVA_HUD_export_${Date.now()}.mp4`)
-          .replace(/[^a-zA-Z0-9._-]/g, '_')
-          .replace(/(\.mp4)?$/i, '.mp4');
-        outputPath = path.join(EXPORTS_DIR, safeName);
-
-        const vid = loaded.data.video;
-        const startSec = Math.max(0, Number(msg.startSec || 0));
-        const endSec = Math.min(vid.durationSec, Number(msg.endSec || vid.durationSec));
-        const durationSec = Math.max(0.1, endSec - startSec);
-        const width = Number(msg.width || vid.width || 1920);
-        const height = Number(msg.height || vid.height || 1080);
-        const fpsFraction = msg.fpsFraction || vid.fpsFraction || '60000/1001';
-        const useHevc = msg.codec === 'hevc';
-
-        const videoCodecArgs = useHevc
-          ? ['-c:v', 'hevc_videotoolbox', '-tag:v', 'hvc1', '-b:v', '18M', '-allow_sw', '1']
-          : ['-c:v', 'h264_videotoolbox', '-b:v', '22M', '-allow_sw', '1'];
-
-        const args = [
-          '-y',
-          '-ss',
-          startSec.toFixed(6),
-          '-t',
-          durationSec.toFixed(6),
-          '-i',
-          loaded.project.mp4Path,
-          '-f',
-          'rawvideo',
-          '-pix_fmt',
-          'rgba',
-          '-s',
-          `${width}x${height}`,
-          '-r',
-          fpsFraction,
-          '-i',
-          'pipe:0',
-          '-filter_complex',
-          `[0:v]scale=${width}:${height}[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]`,
-          '-map',
-          '[v]',
-          '-map',
-          '0:a?',
-          ...videoCodecArgs,
-          '-c:a',
-          'copy',
-          '-movflags',
-          '+faststart',
-          outputPath,
-        ];
-
-        frameIndex = 0;
-        cancelled = false;
-        stderrLog = '';
-
-        ff = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
-        ff.stderr.on('data', (chunk) => {
-          stderrLog += chunk.toString('utf8');
-          if (stderrLog.length > 8000) stderrLog = stderrLog.slice(-8000);
-        });
-        ff.on('error', (err) => {
-          ws.send(JSON.stringify({ type: 'error', message: `FFmpeg failed: ${err.message}` }));
-        });
-        ff.on('close', (code) => {
-          if (cancelled) return;
-          if (code === 0 && fs.existsSync(outputPath)) {
-            const size = fs.statSync(outputPath).size;
-            ws.send(
-              JSON.stringify({
-                type: 'done',
-                outputPath,
-                fileName: path.basename(outputPath),
-                fileSizeBytes: size,
-              })
-            );
-          } else {
-            ws.send(
-              JSON.stringify({
-                type: 'error',
-                message: `FFmpeg exited with code ${code}: ${stderrLog.slice(-400)}`,
-              })
-            );
-          }
-        });
-
-        ws.send(JSON.stringify({ type: 'ready', outputPath }));
-      } else if (msg.type === 'finish') {
-        if (ff && ff.stdin.writable) {
-          ff.stdin.end();
-        }
-      } else if (msg.type === 'cancel') {
-        cancelled = true;
-        cleanup();
-        ws.send(JSON.stringify({ type: 'cancelled' }));
-      }
-      return;
-    }
-
-    if (!ff || !ff.stdin.writable) return;
-    const currentFrame = frameIndex++;
-    const ok = ff.stdin.write(data);
-    if (ok) {
-      if (ws.readyState === ws.OPEN) {
-        ws.send(JSON.stringify({ type: 'ack', frame: currentFrame }));
-      }
-    } else {
-      ff.stdin.once('drain', () => {
-        if (ws.readyState === ws.OPEN) {
-          ws.send(JSON.stringify({ type: 'ack', frame: currentFrame }));
-        }
-      });
-    }
-  });
-
-  ws.on('close', () => {
-    cancelled = true;
-    cleanup();
-  });
-});
-
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`EVA Telemetry Studio running at http://127.0.0.1:${PORT}`);
+  console.log(
+    `EVA Telemetry Studio running at http://127.0.0.1:${PORT} (Backend Skia Render Queue: ${renderQueue.workerCount} workers)`
+  );
 });

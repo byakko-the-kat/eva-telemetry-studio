@@ -8,6 +8,6 @@
     "export": "node scripts/cli-export.js"
   },
   "dependencies": {
-    "ws": "^8.18.0"
+    "@napi-rs/canvas": "^1.2.1"
   }
 }
