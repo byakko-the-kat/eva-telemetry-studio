@@ -36,19 +36,20 @@
     "backdrop": "none",
     "showNervMark": true,
     "showReticle": true,
-    "glowStrength": 1.0
+    "glowStrength": 1.0,
+    "combatFx": true
   },
   "motion": {
     "gSwayEnabled": true,
-    "swayX": 24,
-    "swayY": 18,
-    "rollDeg": 1.6,
-    "zoomScale": 0.028,
-    "vibrationPx": 1.4,
+    "swayX": 50,
+    "swayY": 38,
+    "rollDeg": 3.4,
+    "zoomScale": 0.058,
+    "vibrationPx": 3.0,
     "parallax": {
-      "reticle": 0.55,
+      "reticle": 0.45,
       "mid": 1.0,
-      "near": 1.45
+      "near": 1.65
     }
   },
   "copy": {
@@ -57,11 +58,26 @@
     "gearTitleZh": "主變速器",
     "gearUnitTag": "變速機 UNIT-00",
     "mapPrefix": "TACTICAL MAP",
-    "statusStandby": ["STANDBY MODE", "出擊待命"],
-    "statusNormal": ["SYNCHRONIZATION ACTIVE", "同期作戰中"],
-    "statusFullThrottle": ["FULL THROTTLE", "全力全開"],
-    "statusHardBraking": ["HARD BRAKING", "緊急制動"],
-    "statusOverRev": ["OVER REV", "回轉數超過"],
+    "statusStandby": [
+      "STANDBY MODE",
+      "出擊待命"
+    ],
+    "statusNormal": [
+      "SYNCHRONIZATION ACTIVE",
+      "同期作戰中"
+    ],
+    "statusFullThrottle": [
+      "FULL THROTTLE",
+      "全力全開"
+    ],
+    "statusHardBraking": [
+      "HARD BRAKING",
+      "緊急制動"
+    ],
+    "statusOverRev": [
+      "OVER REV",
+      "回轉數超過"
+    ],
     "emergencyTitle": "非常事態",
     "emergencySub": "冷卻液溫度異常 OVERHEAT"
   }

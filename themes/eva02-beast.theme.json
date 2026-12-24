@@ -36,19 +36,20 @@
     "backdrop": "none",
     "showNervMark": true,
     "showReticle": true,
-    "glowStrength": 1.1
+    "glowStrength": 1.1,
+    "combatFx": true
   },
   "motion": {
     "gSwayEnabled": true,
-    "swayX": 26,
-    "swayY": 20,
-    "rollDeg": 1.8,
-    "zoomScale": 0.03,
-    "vibrationPx": 1.6,
+    "swayX": 50,
+    "swayY": 38,
+    "rollDeg": 3.4,
+    "zoomScale": 0.058,
+    "vibrationPx": 3.0,
     "parallax": {
-      "reticle": 0.55,
+      "reticle": 0.45,
       "mid": 1.0,
-      "near": 1.5
+      "near": 1.65
     }
   },
   "copy": {
@@ -57,11 +58,26 @@
     "gearTitleZh": "主變速器",
     "gearUnitTag": "變速機 UNIT-02",
     "mapPrefix": "COMBAT ZONE",
-    "statusStandby": ["STANDBY MODE", "出擊待命"],
-    "statusNormal": ["COMBAT SYNC ACTIVE", "戰鬥同期中"],
-    "statusFullThrottle": ["FULL THROTTLE", "全力全開"],
-    "statusHardBraking": ["HARD BRAKING", "緊急制動"],
-    "statusOverRev": ["THE BEAST // OVER REV", "限界突破"],
+    "statusStandby": [
+      "STANDBY MODE",
+      "出擊待命"
+    ],
+    "statusNormal": [
+      "COMBAT SYNC ACTIVE",
+      "戰鬥同期中"
+    ],
+    "statusFullThrottle": [
+      "FULL THROTTLE",
+      "全力全開"
+    ],
+    "statusHardBraking": [
+      "HARD BRAKING",
+      "緊急制動"
+    ],
+    "statusOverRev": [
+      "THE BEAST // OVER REV",
+      "限界突破"
+    ],
     "emergencyTitle": "非常事態",
     "emergencySub": "冷卻液溫度異常 OVERHEAT"
   }

@@ -36,19 +36,20 @@
     "backdrop": "none",
     "showNervMark": false,
     "showReticle": false,
-    "glowStrength": 0.55
+    "glowStrength": 0.55,
+    "combatFx": true
   },
   "motion": {
     "gSwayEnabled": true,
-    "swayX": 14,
-    "swayY": 10,
-    "rollDeg": 0.9,
-    "zoomScale": 0.015,
-    "vibrationPx": 0.7,
+    "swayX": 30,
+    "swayY": 22,
+    "rollDeg": 2.0,
+    "zoomScale": 0.032,
+    "vibrationPx": 1.6,
     "parallax": {
-      "reticle": 0.5,
-      "mid": 0.9,
-      "near": 1.25
+      "reticle": 0.45,
+      "mid": 1.0,
+      "near": 1.5
     }
   },
   "copy": {
@@ -57,11 +58,26 @@
     "gearTitleZh": "檔位",
     "gearUnitTag": "TELEMETRY",
     "mapPrefix": "CIRCUIT MAP",
-    "statusStandby": ["PIT / STANDBY", "待機中"],
-    "statusNormal": ["TRACK SESSION", "賽道行駛中"],
-    "statusFullThrottle": ["FULL THROTTLE", "全油門"],
-    "statusHardBraking": ["BRAKING ZONE", "重煞區"],
-    "statusOverRev": ["SHIFT POINT", "建議升檔"],
+    "statusStandby": [
+      "PIT / STANDBY",
+      "待機中"
+    ],
+    "statusNormal": [
+      "TRACK SESSION",
+      "賽道行駛中"
+    ],
+    "statusFullThrottle": [
+      "FULL THROTTLE",
+      "全油門"
+    ],
+    "statusHardBraking": [
+      "BRAKING ZONE",
+      "重煞區"
+    ],
+    "statusOverRev": [
+      "SHIFT POINT",
+      "建議升檔"
+    ],
     "emergencyTitle": "TEMP ALERT",
     "emergencySub": "COOLANT OVERHEAT WARNING"
   }

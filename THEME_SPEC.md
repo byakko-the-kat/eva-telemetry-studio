@@ -53,19 +53,20 @@ Every field except `id` and `name` is optional and merges cleanly over the defau
     "backdrop": "none",
     "showNervMark": true,
     "showReticle": true,
+    "combatFx": true,
     "glowStrength": 1.0
   },
   "motion": {
     "gSwayEnabled": true,
-    "swayX": 24,
-    "swayY": 18,
-    "rollDeg": 1.6,
-    "zoomScale": 0.028,
-    "vibrationPx": 1.4,
+    "swayX": 50,
+    "swayY": 38,
+    "rollDeg": 3.4,
+    "zoomScale": 0.058,
+    "vibrationPx": 3.0,
     "parallax": {
-      "reticle": 0.55,
+      "reticle": 0.45,
       "mid": 1.0,
-      "near": 1.45
+      "near": 1.65
     }
   },
   "copy": {

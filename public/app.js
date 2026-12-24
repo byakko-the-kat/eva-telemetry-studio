@@ -35,6 +35,7 @@ const opacityVal = document.getElementById('opacityVal');
 const chkGSway = document.getElementById('chkGSway');
 const gSwaySlider = document.getElementById('gSwaySlider');
 const gSwayVal = document.getElementById('gSwayVal');
+const chkCombatFx = document.getElementById('chkCombatFx');
 const chkReticle = document.getElementById('chkReticle');
 
 const syncSlider = document.getElementById('syncSlider');
@@ -86,6 +87,7 @@ const config = {
   opacity: savedPrefs.opacity ?? 0.95,
   gSwayEnabled: savedPrefs.gSwayEnabled ?? true,
   gSwayIntensity: savedPrefs.gSwayIntensity ?? 100,
+  combatFx: savedPrefs.combatFx ?? true,
   showReticle: savedPrefs.showReticle ?? true,
   syncOffsetSec: 0,
   showMagi: true,
@@ -110,6 +112,7 @@ function savePrefs() {
         opacity: config.opacity,
         gSwayEnabled: config.gSwayEnabled,
         gSwayIntensity: config.gSwayIntensity,
+        combatFx: config.combatFx,
         showReticle: config.showReticle,
         redlineRpm: config.redlineRpm,
         coolantAlertC: config.coolantAlertC,
@@ -554,6 +557,12 @@ gSwaySlider.addEventListener('input', () => {
   renderCurrentFrame();
 });
 
+chkCombatFx.addEventListener('change', () => {
+  config.combatFx = chkCombatFx.checked;
+  savePrefs();
+  renderCurrentFrame();
+});
+
 chkReticle.addEventListener('change', () => {
   config.showReticle = chkReticle.checked;
   savePrefs();
@@ -639,6 +648,7 @@ async function init() {
   chkGSway.checked = config.gSwayEnabled;
   gSwaySlider.value = String(config.gSwayIntensity);
   gSwayVal.textContent = `${config.gSwayIntensity}%`;
+  chkCombatFx.checked = config.combatFx;
   chkReticle.checked = config.showReticle;
   redlineInput.value = String(config.redlineRpm);
   coolantAlertInput.value = String(config.coolantAlertC);

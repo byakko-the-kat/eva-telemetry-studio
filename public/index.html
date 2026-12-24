@@ -108,7 +108,7 @@
         </section>
 
         <section class="panel">
-          <h2 class="panel-title">機甲座艙慣性 // COCKPIT G-SWAY</h2>
+          <h2 class="panel-title">機甲座艙慣性與特效 // COCKPIT FX</h2>
           <label class="check-row">
             <input type="checkbox" id="chkGSway" checked />
             <span>啟用 G 值三層景深晃動與煞車前傾視差</span>
@@ -118,8 +118,12 @@
               <label for="gSwaySlider">晃動與視差強度</label>
               <output id="gSwayVal">100%</output>
             </div>
-            <input type="range" id="gSwaySlider" min="0" max="200" step="5" value="100" />
+            <input type="range" id="gSwaySlider" min="0" max="250" step="5" value="100" />
           </div>
+          <label class="check-row">
+            <input type="checkbox" id="chkCombatFx" checked />
+            <span>全油門速度線 / 重煞高 G 紅光與色散特效</span>
+          </label>
           <label class="check-row">
             <input type="checkbox" id="chkReticle" checked />
             <span>顯示第一人稱插入栓兩側光學準星弧線</span>
