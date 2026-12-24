@@ -845,9 +845,12 @@ export class EvaHudRenderer {
       if (config.showMap !== false) {
         this.renderTopRightMapTiming(ctx, frame, track, theme, config, backdropMode, opacity);
       }
+      if (isCoolantEmergency && config.showAlerts !== false) {
+        this.renderEmergencyBanner(ctx, frame, theme, coolantAlertC, flashOn, Boolean(config.previewAlert));
+      }
     });
 
-    // PLANE 2 (Near Instrument Depth): Bottom-Right Primary Telemetry Bay + Emergency Banner
+    // PLANE 2 (Near Instrument Depth): Bottom-Right Primary Telemetry Bay
     this.withParallaxLayer(ctx, motion, pDepth.near, () => {
       if (config.showTelemetry !== false) {
         this.renderBottomRightTelemetry(ctx, frame, theme, config, {
@@ -860,9 +863,6 @@ export class EvaHudRenderer {
           brkIntensity,
           chromaShift,
         });
-      }
-      if (isCoolantEmergency && config.showAlerts !== false) {
-        this.renderEmergencyBanner(ctx, frame, theme, coolantAlertC, flashOn, Boolean(config.previewAlert));
       }
     });
 
@@ -1833,10 +1833,11 @@ export class EvaHudRenderer {
   }
 
   renderEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview) {
-    const bw = 620;
-    const bh = 112;
+    // Fits cleanly inside the 512px gap between Top-Left MAGI (x=684) and Top-Right Map (x=1196)
+    const bw = 472;
+    const bh = 98;
     const bx = (1920 - bw) / 2;
-    const by = 52;
+    const by = 46;
     const typ = theme.typography;
 
     ctx.save();
@@ -1845,17 +1846,17 @@ export class EvaHudRenderer {
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(bx, by, bw, 10);
-    ctx.rect(bx, by + bh - 10, bw, 10);
+    ctx.rect(bx, by, bw, 9);
+    ctx.rect(bx, by + bh - 9, bw, 9);
     ctx.clip();
     ctx.fillStyle = '#FF1E26';
     ctx.fillRect(bx, by, bw, bh);
     ctx.strokeStyle = '#110202';
-    ctx.lineWidth = 10;
-    for (let sx = bx - 20; sx < bx + bw + 40; sx += 24) {
+    ctx.lineWidth = 9;
+    for (let sx = bx - 20; sx < bx + bw + 40; sx += 22) {
       ctx.beginPath();
       ctx.moveTo(sx, by);
-      ctx.lineTo(sx - 18, by + bh);
+      ctx.lineTo(sx - 16, by + bh);
       ctx.stroke();
     }
     ctx.restore();
@@ -1864,35 +1865,35 @@ export class EvaHudRenderer {
     ctx.lineWidth = 2;
     ctx.strokeRect(bx, by, bw, bh);
 
-    this.drawHudText(ctx, theme.copy.emergencyTitle, bx + 26, by + 74, {
+    this.drawHudText(ctx, theme.copy.emergencyTitle, bx + 18, by + 65, {
       font: typ.kanjiFont,
-      size: 54,
-      scaleX: 0.84,
+      size: 42,
+      scaleX: 0.82,
       color: '#FFFFFF',
       glow: '#FF1E26',
-      glowBlur: 18,
+      glowBlur: 16,
       weight: '900',
     });
 
     const displayTemp = isPreview ? Math.max(frame.coolantC, alertTemp + 3) : frame.coolantC;
-    this.drawHudText(ctx, isPreview ? 'EMERGENCY // 模擬警報' : 'MAGI SYSTEM WARNING // EMERGENCY', bx + 244, by + 36, {
+    this.drawHudText(ctx, isPreview ? 'EMERGENCY // 模擬警報' : 'MAGI WARNING // EMERGENCY', bx + 178, by + 33, {
       font: typ.numericFont,
-      size: 17,
+      size: 14,
       scaleX: 1,
       color: '#FFDD44',
       weight: '700',
     });
-    this.drawHudText(ctx, theme.copy.emergencySub, bx + 244, by + 63, {
+    this.drawHudText(ctx, theme.copy.emergencySub, bx + 178, by + 57, {
       font: typ.kanjiFont,
-      size: 19,
-      scaleX: 0.88,
+      size: 15,
+      scaleX: 0.84,
       color: '#FFFFFF',
       weight: '800',
     });
-    this.drawHudText(ctx, `${displayTemp}°C`, bx + bw - 24, by + 78, {
+    this.drawHudText(ctx, `${displayTemp}°C`, bx + bw - 16, by + 69, {
       font: typ.numericFont,
-      size: 52,
-      scaleX: 0.96,
+      size: 42,
+      scaleX: 0.94,
       color: '#FFFFFF',
       glow: '#FF1E26',
       glowBlur: 14,

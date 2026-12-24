@@ -366,11 +366,13 @@ async function runExport(overrideOpts = null) {
 
       if (msg.type === 'ready') {
         const tStart = performance.now();
+        // Never bake the UI-only "Preview Emergency Alert" toggle into exported videos!
+        const exportConfig = { ...config, previewAlert: Boolean(overrideOpts?.previewAlert) };
         for (let i = 0; i < totalFrames; i++) {
           if (exportCancelled || ws.readyState !== WebSocket.OPEN) break;
           const tVid = startSec + i / fps;
-          const sample = engine.sampleAtVideoTime(tVid, config.syncOffsetSec);
-          renderer.render(offCtx, sample, currentPayload.track, config, activeTheme);
+          const sample = engine.sampleAtVideoTime(tVid, exportConfig.syncOffsetSec);
+          renderer.render(offCtx, sample, currentPayload.track, exportConfig, activeTheme);
           const img = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height);
           ws.send(img.data.buffer);
           await waitForDrain(i);
