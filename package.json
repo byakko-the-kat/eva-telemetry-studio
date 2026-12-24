@@ -1,0 +1,13 @@
+{
+  "name": "eva-telemetry-studio",
+  "version": "1.0.0",
+  "description": "EVA-00 (零號機) Telemetry HUD Studio & Hardware-Accelerated Video Renderer for GoPro + Dragy Lap VBO",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "export": "node scripts/cli-export.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

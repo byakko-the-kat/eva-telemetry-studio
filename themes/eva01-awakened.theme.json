@@ -1,0 +1,68 @@
+{
+  "id": "eva01-awakened",
+  "name": "初號機・覺醒 (EVA-01 TEST TYPE)",
+  "description": "Iconic EVA-01 bioluminescent neon green & violet tactical HUD with amber/crimson combat states.",
+  "author": "EVA Telemetry Studio",
+  "version": "1.0.0",
+  "unitNumber": "01",
+  "defaultPilotLabel": "EVA-01 初號機 // PILOT",
+  "palette": {
+    "primary": "#42FF7A",
+    "primaryBright": "#E2FFEA",
+    "secondary": "#A55BFF",
+    "accentWarm": "#FF8C1A",
+    "accentYellow": "#FFE84A",
+    "danger": "#FF2038",
+    "magiOk": "#42FF7A",
+    "magiWarn": "#FFAA1A",
+    "throttle": "#42FF7A",
+    "brake": "#FF2438",
+    "panelBg": "rgba(14, 7, 24, 0.74)",
+    "panelBorder": "rgba(165, 91, 255, 0.58)",
+    "hexStroke": "rgba(165, 91, 255, 0.14)",
+    "unlitSeg": "rgba(165, 91, 255, 0.22)",
+    "textDim": "rgba(220, 200, 255, 0.84)",
+    "nervColor": "#FF2B3A",
+    "badgeBg": "rgba(92, 34, 178, 0.88)",
+    "reticle": "rgba(165, 91, 255, 0.36)"
+  },
+  "typography": {
+    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
+    "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
+    "kanjiScaleX": 0.84
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": true,
+    "showReticle": true,
+    "glowStrength": 1.15
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 26,
+    "swayY": 20,
+    "rollDeg": 1.8,
+    "zoomScale": 0.03,
+    "vibrationPx": 1.6,
+    "parallax": {
+      "reticle": 0.55,
+      "mid": 1.0,
+      "near": 1.5
+    }
+  },
+  "copy": {
+    "magiHeader": "MAGI SYSTEM // 初號機作戰監視",
+    "gearTitleEn": "CURRENT GEAR",
+    "gearTitleZh": "主變速器",
+    "gearUnitTag": "變速機 UNIT-01",
+    "mapPrefix": "TACTICAL MAP",
+    "statusStandby": ["STANDBY MODE", "出擊待命"],
+    "statusNormal": ["SYNCHRONIZATION ACTIVE", "神經連接正常"],
+    "statusFullThrottle": ["BERSERK OUTPUT", "全力全開"],
+    "statusHardBraking": ["HARD BRAKING", "緊急制動"],
+    "statusOverRev": ["LIMIT BREAK", "回轉數超過"],
+    "emergencyTitle": "非常事態",
+    "emergencySub": "冷卻液溫度異常 OVERHEAT"
+  }
+}

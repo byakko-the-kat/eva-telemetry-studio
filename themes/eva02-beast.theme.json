@@ -1,0 +1,68 @@
+{
+  "id": "eva02-beast",
+  "name": "貳號機・突擊 (EVA-02 PRODUCTION)",
+  "description": "High-aggression crimson red & solar amber combat HUD inspired by Unit-02.",
+  "author": "EVA Telemetry Studio",
+  "version": "1.0.0",
+  "unitNumber": "02",
+  "defaultPilotLabel": "EVA-02 貳號機 // PILOT",
+  "palette": {
+    "primary": "#FF473E",
+    "primaryBright": "#FFEBE6",
+    "secondary": "#FFB01F",
+    "accentWarm": "#FFB01F",
+    "accentYellow": "#FFE34D",
+    "danger": "#FF1122",
+    "magiOk": "#4CE896",
+    "magiWarn": "#FFC824",
+    "throttle": "#FFB01F",
+    "brake": "#FF1A28",
+    "panelBg": "rgba(22, 5, 6, 0.74)",
+    "panelBorder": "rgba(255, 71, 62, 0.55)",
+    "hexStroke": "rgba(255, 112, 67, 0.13)",
+    "unlitSeg": "rgba(255, 71, 62, 0.20)",
+    "textDim": "rgba(255, 212, 196, 0.84)",
+    "nervColor": "#FFB01F",
+    "badgeBg": "rgba(184, 22, 26, 0.88)",
+    "reticle": "rgba(255, 71, 62, 0.36)"
+  },
+  "typography": {
+    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
+    "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
+    "kanjiScaleX": 0.84
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": true,
+    "showReticle": true,
+    "glowStrength": 1.1
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 26,
+    "swayY": 20,
+    "rollDeg": 1.8,
+    "zoomScale": 0.03,
+    "vibrationPx": 1.6,
+    "parallax": {
+      "reticle": 0.55,
+      "mid": 1.0,
+      "near": 1.5
+    }
+  },
+  "copy": {
+    "magiHeader": "MAGI SYSTEM // 貳號機戰鬥監視",
+    "gearTitleEn": "CURRENT GEAR",
+    "gearTitleZh": "主變速器",
+    "gearUnitTag": "變速機 UNIT-02",
+    "mapPrefix": "COMBAT ZONE",
+    "statusStandby": ["STANDBY MODE", "出擊待命"],
+    "statusNormal": ["COMBAT SYNC ACTIVE", "戰鬥同期中"],
+    "statusFullThrottle": ["FULL THROTTLE", "全力全開"],
+    "statusHardBraking": ["HARD BRAKING", "緊急制動"],
+    "statusOverRev": ["THE BEAST // OVER REV", "限界突破"],
+    "emergencyTitle": "非常事態",
+    "emergencySub": "冷卻液溫度異常 OVERHEAT"
+  }
+}

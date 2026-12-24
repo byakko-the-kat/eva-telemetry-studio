@@ -1,0 +1,13 @@
+node_modules/
+exports/
+.DS_Store
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.vbo
+*.VBO
+*.csv
+*.CSV
+*.log
+.env

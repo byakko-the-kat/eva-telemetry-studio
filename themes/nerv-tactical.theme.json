@@ -1,0 +1,68 @@
+{
+  "id": "nerv-tactical",
+  "name": "NERV 經典琥珀 (NERV TACTICAL)",
+  "description": "Classic NERV tactical amber & red HUD paying tribute to classic Entry Plug monitors and idrive7-EVAHUD.",
+  "author": "EVA Telemetry Studio",
+  "version": "1.0.0",
+  "unitNumber": "00",
+  "defaultPilotLabel": "NERV 戰術終端 // PILOT",
+  "palette": {
+    "primary": "#FF8800",
+    "primaryBright": "#FFF0D4",
+    "secondary": "#FF5500",
+    "accentWarm": "#FFAA00",
+    "accentYellow": "#FFDD00",
+    "danger": "#FF1818",
+    "magiOk": "#4CE896",
+    "magiWarn": "#FFCC00",
+    "throttle": "#FF9E1A",
+    "brake": "#FF2020",
+    "panelBg": "rgba(12, 7, 2, 0.76)",
+    "panelBorder": "rgba(255, 136, 0, 0.55)",
+    "hexStroke": "rgba(255, 136, 0, 0.12)",
+    "unlitSeg": "rgba(255, 136, 0, 0.18)",
+    "textDim": "rgba(255, 212, 160, 0.84)",
+    "nervColor": "#FF2020",
+    "badgeBg": "rgba(184, 72, 0, 0.88)",
+    "reticle": "rgba(255, 136, 0, 0.34)"
+  },
+  "typography": {
+    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
+    "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
+    "kanjiScaleX": 0.84
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": true,
+    "showReticle": true,
+    "glowStrength": 1.05
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 24,
+    "swayY": 18,
+    "rollDeg": 1.6,
+    "zoomScale": 0.028,
+    "vibrationPx": 1.4,
+    "parallax": {
+      "reticle": 0.55,
+      "mid": 1.0,
+      "near": 1.45
+    }
+  },
+  "copy": {
+    "magiHeader": "MAGI SYSTEM // 出擊判定監視",
+    "gearTitleEn": "CURRENT GEAR",
+    "gearTitleZh": "主變速器",
+    "gearUnitTag": "變速機 NERV-HUD",
+    "mapPrefix": "TACTICAL MAP",
+    "statusStandby": ["STANDBY MODE", "出擊待命"],
+    "statusNormal": ["SYNCHRONIZATION ACTIVE", "同期中"],
+    "statusFullThrottle": ["FULL THROTTLE", "全力全開"],
+    "statusHardBraking": ["HARD BRAKING", "緊急制動"],
+    "statusOverRev": ["OVER REV", "回轉數超過"],
+    "emergencyTitle": "非常事態",
+    "emergencySub": "冷卻液溫度異常 OVERHEAT"
+  }
+}

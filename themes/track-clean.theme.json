@@ -1,0 +1,68 @@
+{
+  "id": "track-clean",
+  "name": "賽道極簡 (PRO GT TELEMETRY)",
+  "description": "Clean monochrome & cyan floating motorsport telemetry overlay for pure track-day analysis.",
+  "author": "EVA Telemetry Studio",
+  "version": "1.0.0",
+  "unitNumber": "GT",
+  "defaultPilotLabel": "TRACK TELEMETRY // DRIVER",
+  "palette": {
+    "primary": "#F2F7FF",
+    "primaryBright": "#FFFFFF",
+    "secondary": "#38BDF8",
+    "accentWarm": "#F59E0B",
+    "accentYellow": "#FACC15",
+    "danger": "#EF4444",
+    "magiOk": "#34D399",
+    "magiWarn": "#FBBF24",
+    "throttle": "#34D399",
+    "brake": "#EF4444",
+    "panelBg": "rgba(8, 12, 18, 0.65)",
+    "panelBorder": "rgba(242, 247, 255, 0.36)",
+    "hexStroke": "rgba(255, 255, 255, 0.06)",
+    "unlitSeg": "rgba(255, 255, 255, 0.14)",
+    "textDim": "rgba(220, 232, 248, 0.80)",
+    "nervColor": "#38BDF8",
+    "badgeBg": "rgba(20, 30, 44, 0.82)",
+    "reticle": "rgba(255, 255, 255, 0.18)"
+  },
+  "typography": {
+    "kanjiFont": "\"PingFang TC\", \"Noto Sans TC\", \"Helvetica Neue\", sans-serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
+    "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
+    "kanjiScaleX": 0.94
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": false,
+    "showReticle": false,
+    "glowStrength": 0.55
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 14,
+    "swayY": 10,
+    "rollDeg": 0.9,
+    "zoomScale": 0.015,
+    "vibrationPx": 0.7,
+    "parallax": {
+      "reticle": 0.5,
+      "mid": 0.9,
+      "near": 1.25
+    }
+  },
+  "copy": {
+    "magiHeader": "ENGINE VITALS // 機體數據",
+    "gearTitleEn": "GEAR",
+    "gearTitleZh": "檔位",
+    "gearUnitTag": "TELEMETRY",
+    "mapPrefix": "CIRCUIT MAP",
+    "statusStandby": ["PIT / STANDBY", "待機中"],
+    "statusNormal": ["TRACK SESSION", "賽道行駛中"],
+    "statusFullThrottle": ["FULL THROTTLE", "全油門"],
+    "statusHardBraking": ["BRAKING ZONE", "重煞區"],
+    "statusOverRev": ["SHIFT POINT", "建議升檔"],
+    "emergencyTitle": "TEMP ALERT",
+    "emergencySub": "COOLANT OVERHEAT WARNING"
+  }
+}

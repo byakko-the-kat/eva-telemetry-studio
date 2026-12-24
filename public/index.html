@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EVA Telemetry Studio // 機甲座艙遙測渲染工作台</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="unit-chip" id="topbarUnitChip">00</span>
+        <div>
+          <h1 class="brand-title">EVA Telemetry Studio</h1>
+          <p class="brand-sub">GoPro GPS9 + Dragy Lap VBO // Pluggable Mech-Cockpit HUD Renderer</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="inline-field" for="projectSelect">
+          <span>專案檔案</span>
+          <select id="projectSelect"></select>
+        </label>
+        <div class="sync-badge" id="syncBadge" aria-live="polite">正在解析遙測...</div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="stage-column">
+        <div class="stage-frame" id="stageFrame">
+          <video id="videoEl" playsinline preload="auto"></video>
+          <canvas id="hudCanvas" width="1920" height="1080"></canvas>
+          <div class="stage-overlay-msg" id="stageMsg" hidden></div>
+        </div>
+
+        <div class="transport-bar">
+          <div class="transport-row">
+            <button type="button" class="btn btn-primary" id="playBtn" title="播放 / 暫停 (Space)">▶ 播放</button>
+            <button type="button" class="btn" id="stepBackBtn" title="退一幀 (←)">◀ 1f</button>
+            <button type="button" class="btn" id="stepFwdBtn" title="進一幀 (→)">1f ▶</button>
+
+            <div class="scrub-wrap">
+              <label class="sr-only" for="scrubSlider">影片進度</label>
+              <input type="range" id="scrubSlider" min="0" max="100" step="0.01668" value="0" />
+            </div>
+
+            <output class="timecode" id="timecodeOut">00:00.00 / 00:00.00</output>
+          </div>
+
+          <div class="lap-strip">
+            <span class="lap-strip-label">單圈跳轉</span>
+            <div class="lap-pills" id="lapPills"></div>
+            <div class="range-marks">
+              <button type="button" class="btn btn-sm" id="markInBtn">設為起點 IN</button>
+              <button type="button" class="btn btn-sm" id="markOutBtn">設為終點 OUT</button>
+              <span class="range-readout" id="rangeReadout">IN 00:00.0 — OUT 00:00.0</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="inspector" aria-label="HUD 設定與導出面板">
+        <section class="panel">
+          <h2 class="panel-title">視覺主題 // PLUGGABLE THEMES</h2>
+          <div class="field">
+            <label for="themeSelect">預設 / 自訂主題（自動掃描 themes/）</label>
+            <select id="themeSelect"></select>
+          </div>
+
+          <div class="theme-io-row">
+            <button type="button" class="btn btn-sm" id="importThemeBtn">匯入主題 JSON</button>
+            <button type="button" class="btn btn-sm" id="exportThemeBtn">匯出目前主題 JSON</button>
+            <input type="file" id="themeFileInput" accept=".json,application/json" hidden />
+          </div>
+
+          <div class="field">
+            <label for="backdropSelect">面板背景樣式</label>
+            <select id="backdropSelect">
+              <option value="none">無底板浮空投影（推薦・直接鋪開）</option>
+              <option value="vignette">極淡柔光漸層襯底（逆光增強）</option>
+              <option value="hex">六角蜂巢戰術艙板（經典方框）</option>
+            </select>
+          </div>
+
+          <div class="field-pair-unit">
+            <label class="field">
+              <span>機號</span>
+              <input type="text" id="unitNumberInput" maxlength="2" value="00" />
+            </label>
+            <label class="field">
+              <span>駕駛員 / 機體銘牌（本機記憶）</span>
+              <input type="text" id="pilotInput" placeholder="EVA-00 零號機 // PILOT" value="EVA-00 零號機 // PILOT" />
+            </label>
+          </div>
+
+          <div class="field">
+            <label for="trackInput">賽道標示名稱</label>
+            <input type="text" id="trackInput" value="CIRCUIT" />
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label for="opacitySlider">HUD 不透明度</label>
+              <output id="opacityVal">95%</output>
+            </div>
+            <input type="range" id="opacitySlider" min="40" max="100" step="1" value="95" />
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2 class="panel-title">機甲座艙慣性 // COCKPIT G-SWAY</h2>
+          <label class="check-row">
+            <input type="checkbox" id="chkGSway" checked />
+            <span>啟用 G 值三層景深晃動與煞車前傾視差</span>
+          </label>
+          <div class="field">
+            <div class="field-row">
+              <label for="gSwaySlider">晃動與視差強度</label>
+              <output id="gSwayVal">100%</output>
+            </div>
+            <input type="range" id="gSwaySlider" min="0" max="200" step="5" value="100" />
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="chkReticle" checked />
+            <span>顯示第一人稱插入栓兩側光學準星弧線</span>
+          </label>
+        </section>
+
+        <section class="panel">
+          <h2 class="panel-title">時間軸同步 // SYNC OFFSET</h2>
+          <p class="panel-hint" id="syncDetail">自動讀取 GoPro GPS9 UTC 時間戳對齊。</p>
+          <div class="field">
+            <div class="field-row">
+              <label for="syncSlider">微調偏移（秒）</label>
+              <output id="syncVal">+0.000s</output>
+            </div>
+            <input type="range" id="syncSlider" min="-2.0" max="2.0" step="0.01" value="0" />
+          </div>
+          <div class="nudge-row">
+            <button type="button" class="btn btn-sm" data-nudge="-0.05">-50ms</button>
+            <button type="button" class="btn btn-sm" data-nudge="-0.01">-10ms</button>
+            <button type="button" class="btn btn-sm" id="resetSyncBtn">歸零</button>
+            <button type="button" class="btn btn-sm" data-nudge="0.01">+10ms</button>
+            <button type="button" class="btn btn-sm" data-nudge="0.05">+50ms</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2 class="panel-title">模組與警戒 // MODULES</h2>
+          <div class="toggle-grid">
+            <label class="check-row"><input type="checkbox" id="chkMagi" checked /> <span>MAGI 機體狀態</span></label>
+            <label class="check-row"><input type="checkbox" id="chkMap" checked /> <span>戰術地圖與計時</span></label>
+            <label class="check-row"><input type="checkbox" id="chkTelemetry" checked /> <span>主遙測與 G 值雷達</span></label>
+            <label class="check-row"><input type="checkbox" id="chkAlerts" checked /> <span>高溫非常事態警報</span></label>
+          </div>
+
+          <div class="field-pair">
+            <label class="field">
+              <span>紅線閃爍 RPM</span>
+              <input type="number" id="redlineInput" min="4500" max="7500" step="50" value="6350" />
+            </label>
+            <label class="field">
+              <span>水溫警報 °C</span>
+              <input type="number" id="coolantAlertInput" min="85" max="125" step="1" value="105" />
+            </label>
+          </div>
+
+          <label class="check-row alert-preview-toggle">
+            <input type="checkbox" id="chkPreviewAlert" />
+            <span>預覽「非常事態」全警報橫幅</span>
+          </label>
+        </section>
+
+        <section class="panel panel-export">
+          <h2 class="panel-title">影片導出 // FFMPEG VIDEOTOOLBOX</h2>
+
+          <div class="field">
+            <label for="exportRangeSelect">導出範圍</label>
+            <select id="exportRangeSelect">
+              <option value="best-lap">最佳單圈 Best Lap（自動含前後緩衝）</option>
+              <option value="custom">自訂起訖區間（IN → OUT）</option>
+              <option value="full">完整影片 Full Session</option>
+            </select>
+          </div>
+
+          <div class="field-pair">
+            <label class="field">
+              <span>硬體編碼器</span>
+              <select id="codecSelect">
+                <option value="h264">H.264 (相容性最佳)</option>
+                <option value="hevc">H.265 HEVC (體積更小)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>導出幀率</span>
+              <select id="fpsModeSelect">
+                <option value="native">原片 59.94 fps</option>
+                <option value="30">30 fps（快速預覽）</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="field">
+            <label for="outputNameInput">輸出檔名（存於 exports/）</label>
+            <input type="text" id="outputNameInput" value="EVA_HUD_BestLap.mp4" />
+          </div>
+
+          <div class="export-actions">
+            <button type="button" class="btn btn-export" id="exportBtn">開始硬體加速導出 MP4</button>
+            <button type="button" class="btn btn-danger" id="cancelExportBtn" hidden>取消導出</button>
+          </div>
+
+          <div class="export-progress" id="exportProgressWrap" hidden>
+            <progress id="exportProgressBar" max="100" value="0"></progress>
+            <p class="export-status" id="exportStatusText">準備中...</p>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

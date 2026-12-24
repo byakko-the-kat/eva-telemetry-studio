@@ -1,0 +1,68 @@
+{
+  "id": "eva00-kai",
+  "name": "零號機・改 (EVA-00 KAI)",
+  "description": "Ice-blue & cobalt tactical floating HUD inspired by Unit-00 Kai with crisp NERV red warnings.",
+  "author": "EVA Telemetry Studio",
+  "version": "1.0.0",
+  "unitNumber": "00",
+  "defaultPilotLabel": "EVA-00 零號機 // PILOT",
+  "palette": {
+    "primary": "#68DCFF",
+    "primaryBright": "#E2F8FF",
+    "secondary": "#1D74FF",
+    "accentWarm": "#FF981A",
+    "accentYellow": "#FFE14D",
+    "danger": "#FF242E",
+    "magiOk": "#3EE896",
+    "magiWarn": "#FFA41B",
+    "throttle": "#4EE6FF",
+    "brake": "#FF2A36",
+    "panelBg": "rgba(4, 11, 22, 0.72)",
+    "panelBorder": "rgba(104, 220, 255, 0.50)",
+    "hexStroke": "rgba(104, 220, 255, 0.11)",
+    "unlitSeg": "rgba(104, 220, 255, 0.16)",
+    "textDim": "rgba(210, 240, 255, 0.82)",
+    "nervColor": "#E62328",
+    "badgeBg": "rgba(16, 73, 184, 0.85)",
+    "reticle": "rgba(104, 220, 255, 0.34)"
+  },
+  "typography": {
+    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
+    "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
+    "kanjiScaleX": 0.85
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": true,
+    "showReticle": true,
+    "glowStrength": 1.0
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 24,
+    "swayY": 18,
+    "rollDeg": 1.6,
+    "zoomScale": 0.028,
+    "vibrationPx": 1.4,
+    "parallax": {
+      "reticle": 0.55,
+      "mid": 1.0,
+      "near": 1.45
+    }
+  },
+  "copy": {
+    "magiHeader": "MAGI SYSTEM // 機體狀態監控",
+    "gearTitleEn": "CURRENT GEAR",
+    "gearTitleZh": "主變速器",
+    "gearUnitTag": "變速機 UNIT-00",
+    "mapPrefix": "TACTICAL MAP",
+    "statusStandby": ["STANDBY MODE", "出擊待命"],
+    "statusNormal": ["SYNCHRONIZATION ACTIVE", "同期作戰中"],
+    "statusFullThrottle": ["FULL THROTTLE", "全力全開"],
+    "statusHardBraking": ["HARD BRAKING", "緊急制動"],
+    "statusOverRev": ["OVER REV", "回轉數超過"],
+    "emergencyTitle": "非常事態",
+    "emergencySub": "冷卻液溫度異常 OVERHEAT"
+  }
+}
