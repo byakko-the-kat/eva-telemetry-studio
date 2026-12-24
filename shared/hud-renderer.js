@@ -126,6 +126,24 @@ function clamp01(v) {
   return Math.max(0, Math.min(1, v));
 }
 
+/**
+ * Shared concave helmet-visor / cockpit canopy projection parameters.
+ * Used 1:1 by Browser WebGL (VisorWarpGL), HUD Renderer (preScale), and FFmpeg lenscorrection.
+ * Negative k1/k2 creates a CONCAVE wraparound visor (edges wrap closer to the pilot's eyes,
+ * center recedes forward — like a mech cockpit canopy / curved ultrawide HUD).
+ */
+export function computeVisorParams(enabled, curvePct) {
+  if (enabled === false || !curvePct || Number(curvePct) <= 0) {
+    return { active: false, k1: 0, k2: 0, preScale: 1 };
+  }
+  const t = Math.max(0, Math.min(100, Number(curvePct))) / 100;
+  // Strictly monotonic over r^2 in [0, 1] (1 + 3*k1 + 5*k2 >= 0.16 even at 100%)
+  const k1 = Number((-t * 0.24).toFixed(4));
+  const k2 = Number((-t * 0.024).toFixed(4));
+  const preScale = Number(Math.max(0.68, 1 + k1 + k2).toFixed(4));
+  return { active: true, k1, k2, preScale };
+}
+
 export class EvaHudRenderer {
   constructor(opts = {}) {
     this.createCanvasFn =
@@ -580,21 +598,21 @@ export class EvaHudRenderer {
 
     ctx.save();
 
-    const edgeW = 260;
-    const leftGrad = ctx.createLinearGradient(0, 0, edgeW, 0);
-    leftGrad.addColorStop(0, 'rgba(0,0,0,0)');
-    leftGrad.addColorStop(0.28, pal.primary);
+    const edgeW = 300;
+    const leftGrad = ctx.createLinearGradient(-160, 0, edgeW, 0);
+    leftGrad.addColorStop(0, pal.primary);
+    leftGrad.addColorStop(0.55, pal.primary);
     leftGrad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.globalAlpha = 0.14 * intensity;
     ctx.fillStyle = leftGrad;
-    ctx.fillRect(0, 0, edgeW, 1080);
+    ctx.fillRect(-160, -140, edgeW + 160, 1360);
 
-    const rightGrad = ctx.createLinearGradient(1920, 0, 1920 - edgeW, 0);
-    rightGrad.addColorStop(0, 'rgba(0,0,0,0)');
-    rightGrad.addColorStop(0.28, pal.primary);
+    const rightGrad = ctx.createLinearGradient(2080, 0, 1920 - edgeW, 0);
+    rightGrad.addColorStop(0, pal.primary);
+    rightGrad.addColorStop(0.55, pal.primary);
     rightGrad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = rightGrad;
-    ctx.fillRect(1920 - edgeW, 0, edgeW, 1080);
+    ctx.fillRect(1920 - edgeW, -140, edgeW + 160, 1360);
 
     const rayCount = 44;
     const speedFactor = clamp01((frame.speedKph - 55) / 115);
@@ -665,12 +683,13 @@ export class EvaHudRenderer {
     // Directional centrifugal edge wash on outward side
     const edgeW = 220;
     if (isRightTurn) {
-      const g = ctx.createLinearGradient(0, 540, edgeW, 540);
+      const g = ctx.createLinearGradient(-160, 540, edgeW, 540);
       g.addColorStop(0, col);
+      g.addColorStop(0.5, col);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalAlpha = 0.24 * intensity;
       ctx.fillStyle = g;
-      ctx.fillRect(0, 180, edgeW, 720);
+      ctx.fillRect(-160, 140, edgeW + 160, 800);
 
       // Glowing outer centrifugal arc on left rim
       ctx.globalAlpha = 0.85 * intensity;
@@ -692,12 +711,13 @@ export class EvaHudRenderer {
         weight: '700',
       });
     } else {
-      const g = ctx.createLinearGradient(1920, 540, 1920 - edgeW, 540);
+      const g = ctx.createLinearGradient(2080, 540, 1920 - edgeW, 540);
       g.addColorStop(0, col);
+      g.addColorStop(0.5, col);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.globalAlpha = 0.24 * intensity;
       ctx.fillStyle = g;
-      ctx.fillRect(1920 - edgeW, 180, edgeW, 720);
+      ctx.fillRect(1920 - edgeW, 140, edgeW + 160, 800);
 
       ctx.globalAlpha = 0.85 * intensity;
       ctx.strokeStyle = col;
@@ -733,13 +753,12 @@ export class EvaHudRenderer {
 
     ctx.save();
 
-    const rad = ctx.createRadialGradient(960, 520, 560, 960, 540, 1140);
+    const rad = ctx.createRadialGradient(960, 520, 560, 960, 540, 1240);
     rad.addColorStop(0, 'rgba(255, 16, 24, 0)');
-    rad.addColorStop(0.58, `rgba(255, 18, 28, ${(0.09 * intensity).toFixed(3)})`);
-    rad.addColorStop(0.86, `rgba(210, 8, 18, ${(0.34 * intensity).toFixed(3)})`);
-    rad.addColorStop(1, 'rgba(210, 8, 18, 0)');
+    rad.addColorStop(0.55, `rgba(255, 18, 28, ${(0.09 * intensity).toFixed(3)})`);
+    rad.addColorStop(1, `rgba(210, 8, 18, ${(0.36 * intensity).toFixed(3)})`);
     ctx.fillStyle = rad;
-    ctx.fillRect(0, 0, 1920, 1080);
+    ctx.fillRect(-200, -160, 2320, 1400);
 
     const stripH = 8;
     const scrollOff = (t * 90) % 28;
@@ -860,6 +879,15 @@ export class EvaHudRenderer {
     ctx.save();
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.scale(ctx.canvas.width / W, ctx.canvas.height / H);
+
+    // Pre-scale around screen center when concave helmet-visor projection is active
+    // so corners expand cleanly INTO the 4 screen edges without clipping off-frame!
+    const visor = computeVisorParams(config.visorCurveEnabled !== false, config.visorCurve ?? 55);
+    if (visor.active && visor.preScale < 0.999) {
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(visor.preScale, visor.preScale);
+      ctx.translate(-W / 2, -H / 2);
+    }
 
     if (!frame) {
       ctx.restore();

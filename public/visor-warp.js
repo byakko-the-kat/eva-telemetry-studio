@@ -39,13 +39,11 @@ void main() {
 }
 `;
 
+import { computeVisorParams } from '/shared/hud-renderer.js';
+
 export function computeVisorK(enabled, curvePct) {
-  if (!enabled || !curvePct || curvePct <= 0) return { k1: 0, k2: 0 };
-  const t = Math.max(0, Math.min(100, Number(curvePct))) / 100;
-  return {
-    k1: Number((t * 0.42).toFixed(4)),
-    k2: Number((t * 0.08).toFixed(4)),
-  };
+  const { k1, k2 } = computeVisorParams(enabled, curvePct);
+  return { k1, k2 };
 }
 
 export class VisorWarpGL {
