@@ -30,6 +30,7 @@ function parseArgs(argv) {
     fpsMode: 'native',
     backdrop: 'none',
     gSwayIntensity: 100,
+    visorCurve: 55,
     combatFx: true,
     out: 'EVA_CLI_Export.mp4',
   };
@@ -42,6 +43,7 @@ function parseArgs(argv) {
     else if (k === '--theme') args.theme = argv[++i];
     else if (k === '--backdrop') args.backdrop = argv[++i];
     else if (k === '--sway') args.gSwayIntensity = parseFloat(argv[++i]);
+    else if (k === '--curve') args.visorCurve = parseFloat(argv[++i]);
     else if (k === '--pilot') args.pilotLabel = argv[++i];
     else if (k === '--codec') args.codec = argv[++i];
     else if (k === '--fps') args.fpsMode = argv[++i];
@@ -147,6 +149,8 @@ async function main() {
         opacity: 0.95,
         gSwayEnabled: true,
         gSwayIntensity: opts.gSwayIntensity,
+        visorCurveEnabled: opts.visorCurve > 0,
+        visorCurve: opts.visorCurve,
         combatFx: opts.combatFx,
         apexFx: true,
         shiftFx: true,

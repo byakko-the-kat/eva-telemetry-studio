@@ -146,7 +146,7 @@
           <div class="tab-pane" role="tabpanel" data-pane="fx" hidden>
             <div class="group">
               <div class="group-head">
-                <h2>機甲座艙慣性</h2>
+                <h2>機甲座艙慣性與曲面頭盔</h2>
               </div>
               <label class="check-row">
                 <input type="checkbox" id="chkGSway" checked />
@@ -158,6 +158,18 @@
                   <output id="gSwayVal">100%</output>
                 </div>
                 <input type="range" id="gSwaySlider" min="0" max="250" step="5" value="100" />
+              </div>
+
+              <label class="check-row">
+                <input type="checkbox" id="chkVisorCurve" checked />
+                <span>啟用曲面頭盔魚眼彎曲（插入栓球面投影）</span>
+              </label>
+              <div class="field">
+                <div class="field-row">
+                  <label for="visorCurveSlider">曲面彎曲度</label>
+                  <output id="visorCurveVal">55%</output>
+                </div>
+                <input type="range" id="visorCurveSlider" min="0" max="100" step="1" value="55" />
               </div>
             </div>
 

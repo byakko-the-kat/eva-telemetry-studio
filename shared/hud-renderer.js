@@ -580,16 +580,18 @@ export class EvaHudRenderer {
 
     ctx.save();
 
-    const edgeW = 240;
+    const edgeW = 260;
     const leftGrad = ctx.createLinearGradient(0, 0, edgeW, 0);
-    leftGrad.addColorStop(0, pal.primary);
+    leftGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    leftGrad.addColorStop(0.28, pal.primary);
     leftGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha = 0.16 * intensity;
+    ctx.globalAlpha = 0.14 * intensity;
     ctx.fillStyle = leftGrad;
     ctx.fillRect(0, 0, edgeW, 1080);
 
     const rightGrad = ctx.createLinearGradient(1920, 0, 1920 - edgeW, 0);
-    rightGrad.addColorStop(0, pal.primary);
+    rightGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    rightGrad.addColorStop(0.28, pal.primary);
     rightGrad.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = rightGrad;
     ctx.fillRect(1920 - edgeW, 0, edgeW, 1080);
@@ -731,10 +733,11 @@ export class EvaHudRenderer {
 
     ctx.save();
 
-    const rad = ctx.createRadialGradient(960, 520, 560, 960, 540, 1180);
+    const rad = ctx.createRadialGradient(960, 520, 560, 960, 540, 1140);
     rad.addColorStop(0, 'rgba(255, 16, 24, 0)');
-    rad.addColorStop(0.62, `rgba(255, 18, 28, ${(0.08 * intensity).toFixed(3)})`);
-    rad.addColorStop(1, `rgba(210, 8, 18, ${(0.48 * intensity).toFixed(3)})`);
+    rad.addColorStop(0.58, `rgba(255, 18, 28, ${(0.09 * intensity).toFixed(3)})`);
+    rad.addColorStop(0.86, `rgba(210, 8, 18, ${(0.34 * intensity).toFixed(3)})`);
+    rad.addColorStop(1, 'rgba(210, 8, 18, 0)');
     ctx.fillStyle = rad;
     ctx.fillRect(0, 0, 1920, 1080);
 

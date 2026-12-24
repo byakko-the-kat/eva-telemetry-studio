@@ -1,11 +1,18 @@
 import { TelemetryEngine, formatLapTime } from '/shared/telemetry-engine.js';
 import { EvaHudRenderer, BASE_THEME, resolveTheme } from '/shared/hud-renderer.js';
+import { VisorWarpGL } from '/visor-warp.js';
 
 const STORAGE_KEY = 'eva_telemetry_studio_prefs_v2';
 
 const videoEl = document.getElementById('videoEl');
 const hudCanvas = document.getElementById('hudCanvas');
-const ctx = hudCanvas.getContext('2d');
+// Offscreen 2D canvas renders sharp EVA HUD -> WebGL VisorWarpGL applies real-time curved helmet distortion!
+const hudSourceCanvas = document.createElement('canvas');
+hudSourceCanvas.width = 1920;
+hudSourceCanvas.height = 1080;
+const ctx = hudSourceCanvas.getContext('2d');
+const visorGl = new VisorWarpGL(hudCanvas);
+const fallback2dCtx = visorGl.ready ? null : hudCanvas.getContext('2d');
 
 const topbarUnitChip = document.getElementById('topbarUnitChip');
 const projectSelect = document.getElementById('projectSelect');
@@ -39,6 +46,9 @@ const opacityVal = document.getElementById('opacityVal');
 const chkGSway = document.getElementById('chkGSway');
 const gSwaySlider = document.getElementById('gSwaySlider');
 const gSwayVal = document.getElementById('gSwayVal');
+const chkVisorCurve = document.getElementById('chkVisorCurve');
+const visorCurveSlider = document.getElementById('visorCurveSlider');
+const visorCurveVal = document.getElementById('visorCurveVal');
 const chkCombatFx = document.getElementById('chkCombatFx');
 const chkApexFx = document.getElementById('chkApexFx');
 const chkShiftFx = document.getElementById('chkShiftFx');
@@ -101,6 +111,8 @@ const config = {
   opacity: savedPrefs.opacity ?? 0.95,
   gSwayEnabled: savedPrefs.gSwayEnabled ?? true,
   gSwayIntensity: savedPrefs.gSwayIntensity ?? 100,
+  visorCurveEnabled: savedPrefs.visorCurveEnabled ?? true,
+  visorCurve: savedPrefs.visorCurve ?? 55,
   combatFx: savedPrefs.combatFx ?? true,
   apexFx: savedPrefs.apexFx ?? true,
   shiftFx: savedPrefs.shiftFx ?? true,
@@ -132,6 +144,8 @@ function savePrefs() {
         opacity: config.opacity,
         gSwayEnabled: config.gSwayEnabled,
         gSwayIntensity: config.gSwayIntensity,
+        visorCurveEnabled: config.visorCurveEnabled,
+        visorCurve: config.visorCurve,
         combatFx: config.combatFx,
         apexFx: config.apexFx,
         shiftFx: config.shiftFx,
@@ -206,6 +220,13 @@ function renderCurrentFrame(videoTime = videoEl.currentTime) {
   if (!engine || !currentPayload) return;
   const sample = engine.sampleAtVideoTime(videoTime, config.syncOffsetSec);
   renderer.render(ctx, sample, currentPayload.track, config, getActiveTheme());
+
+  if (visorGl.ready) {
+    visorGl.present(hudSourceCanvas, config.visorCurveEnabled, config.visorCurve);
+  } else if (fallback2dCtx) {
+    fallback2dCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+    fallback2dCtx.drawImage(hudSourceCanvas, 0, 0);
+  }
 
   const dur = currentPayload.video.durationSec || videoEl.duration || 0;
   timecodeOut.textContent = `${fmtMMSS(videoTime)} / ${fmtMMSS(dur)}`;
@@ -631,6 +652,20 @@ gSwaySlider.addEventListener('input', () => {
   renderCurrentFrame();
 });
 
+chkVisorCurve.addEventListener('change', () => {
+  config.visorCurveEnabled = chkVisorCurve.checked;
+  savePrefs();
+  renderCurrentFrame();
+});
+
+visorCurveSlider.addEventListener('input', () => {
+  syncRangeCss(visorCurveSlider);
+  config.visorCurve = parseInt(visorCurveSlider.value, 10);
+  visorCurveVal.textContent = `${config.visorCurve}%`;
+  savePrefs();
+  renderCurrentFrame();
+});
+
 const bindToggle = (el, key, persist = true) => {
   el.addEventListener('change', () => {
     config[key] = el.checked;
@@ -710,6 +745,9 @@ async function init() {
   chkGSway.checked = config.gSwayEnabled;
   gSwaySlider.value = String(config.gSwayIntensity);
   gSwayVal.textContent = `${config.gSwayIntensity}%`;
+  chkVisorCurve.checked = config.visorCurveEnabled;
+  visorCurveSlider.value = String(config.visorCurve);
+  visorCurveVal.textContent = `${config.visorCurve}%`;
   chkCombatFx.checked = config.combatFx;
   chkApexFx.checked = config.apexFx;
   chkShiftFx.checked = config.shiftFx;
@@ -723,6 +761,7 @@ async function init() {
 
   syncRangeCss(opacitySlider);
   syncRangeCss(gSwaySlider);
+  syncRangeCss(visorCurveSlider);
   syncRangeCss(syncSlider);
   syncRangeCss(scrubSlider);
   updateFooterSummary();
