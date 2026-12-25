@@ -4,9 +4,9 @@
 
 ## Ways to Add a Theme
 
-1. **Drop a JSON file into `themes/`**: Save any `<your-id>.theme.json` file inside `themes/`. Restart or refresh the browser—`/api/themes` auto-discovers it immediately.
-2. **Import directly in the Studio UI**: Click **匯入主題 JSON (Import Theme)** in the right sidebar to load and persist a `.theme.json` file into `themes/`.
-3. **Optional custom JS theme (`themes/<your-id>.theme.js`)**: Export a default object matching the schema below plus an optional `renderDecor(ctx, frame, theme, config)` function to paint custom HUD geometry on the 1920×1080 logical canvas!
+1. **Drop a JSON file into `themes/`**: Save any `<your-id>.theme.json` file inside `themes/`. Refresh the browser—`/api/themes` auto-discovers it immediately.
+2. **Import directly in the Studio UI**: Click **Import JSON / 匯入 JSON** in the Style tab to load and persist a `.theme.json` file into `themes/`.
+3. **Export & remix**: Click **Export / 匯出** to download the active theme JSON as a starting template.
 
 ---
 
@@ -47,6 +47,7 @@ Every field except `id` and `name` is optional and merges cleanly over the defau
     "kanjiFont": "\"FOT-Matisse Pro\", \"Songti TC\", serif",
     "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", sans-serif",
     "monoFont": "\"DIN Alternate\", \"SF Mono\", monospace",
+    "gearFont": null,
     "kanjiScaleX": 0.85
   },
   "chrome": {
@@ -91,4 +92,5 @@ Every field except `id` and `name` is optional and merges cleanly over the defau
   - `"none"` *(default)* — Pure floating HUD directly over cockpit video with crisp dark readability halos.
   - `"vignette"` — Subtle feathered dark radial shadow behind clusters for extra bright outdoor footage.
   - `"hex"` — Translucent chamfered dark panels with hexagonal honeycomb grid texture.
+- `typography.gearFont`: Optional font stack override exclusively for the hero Gear indicator digit (falls back to `kanjiFont` when omitted or `null`).
 - `motion`: Controls the deterministic first-person mech cockpit inertia engine driven by live `gLat`, `gLon`, and high-RPM vibration across three Z-depth parallax layers (`reticle`, `mid`, `near`).

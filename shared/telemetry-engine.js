@@ -98,6 +98,22 @@ export class TelemetryEngine {
     }
     const startUtc = this.videoTimeToUtc(startSec, syncOffsetSec);
     const endUtc = this.videoTimeToUtc(endSec, syncOffsetSec);
+    const firstUtc = this.samples[0].utcSec;
+    const lastUtc = this.samples[this.samples.length - 1].utcSec;
+    if (endUtc < firstUtc - 0.5 || startUtc > lastUtc + 0.5) {
+      return {
+        lapNumber: 0,
+        lapTimeSec: Math.max(0, endSec - startSec),
+        deltaVsPrevBest: null,
+        isNewBest: false,
+        maxSpeedKph: 0,
+        maxBrakeG: 0,
+        maxCornerG: 0,
+        maxCoolantC: 0,
+        maxRpm: 0,
+        trackName: this.track?.shortName || this.track?.name || 'CIRCUIT',
+      };
+    }
     const lo = Math.max(0, this.findIndexAtUtc(startUtc));
     const hi = Math.min(this.samples.length - 1, this.findIndexAtUtc(endUtc));
 
@@ -123,14 +139,15 @@ export class TelemetryEngine {
       };
     }
 
-    // Measure peak telemetry across that full completed lap (so the 4 metrics always match the displayed lap time!)
+    // Measure peak telemetry across that full completed lap (guard against sliced worker sample arrays!)
     const hasValidLapIdx =
       lapObj &&
       Number.isInteger(lapObj.startSampleIdx) &&
       Number.isInteger(lapObj.endSampleIdx) &&
       lapObj.startSampleIdx >= 0 &&
       lapObj.endSampleIdx >= lapObj.startSampleIdx &&
-      lapObj.endSampleIdx < this.samples.length;
+      lapObj.endSampleIdx < this.samples.length &&
+      Math.abs(this.samples[lapObj.startSampleIdx].utcSec - lapObj.startUtc) < 1.0;
     const statLo = hasValidLapIdx ? lapObj.startSampleIdx : lo;
     const statHi = hasValidLapIdx ? lapObj.endSampleIdx : hi;
 
@@ -154,7 +171,7 @@ export class TelemetryEngine {
       lapTimeSec: lapRef?.durationSec ?? Math.max(0, endSec - startSec),
       deltaVsPrevBest: lapRef?.deltaVsPrevBest ?? null,
       isNewBest: Boolean(lapRef?.isNewBest),
-      maxSpeedKph: Math.round(maxSpeedKph),
+      maxSpeedKph,
       maxBrakeG,
       maxCornerG,
       maxCoolantC: Math.round(maxCoolantC),
@@ -323,11 +340,21 @@ export class TelemetryEngine {
     coolantWindow.push({ ageSec: 0, coolantC: curCoolantC });
 
     // Separate live delta from lapHold so disabling lapHoldFx in HUD still shows accurate live delta!
+    // Never interpolate deltaSec across a lap boundary (s0 and s1 must belong to activeLap).
     let hasLiveDelta = false;
     let liveDeltaSec = 0;
-    if (activeLap && typeof s0.deltaSec === 'number' && typeof s1.deltaSec === 'number') {
+    if (
+      activeLap &&
+      s0.lapNumber === activeLap.lapNumber &&
+      s1.lapNumber === activeLap.lapNumber &&
+      typeof s0.deltaSec === 'number' &&
+      typeof s1.deltaSec === 'number'
+    ) {
       hasLiveDelta = true;
       liveDeltaSec = lerp(s0.deltaSec, s1.deltaSec, f);
+    } else if (activeLap && s1.lapNumber === activeLap.lapNumber && typeof s1.deltaSec === 'number') {
+      hasLiveDelta = true;
+      liveDeltaSec = s1.deltaSec;
     }
 
     let hasDelta = hasLiveDelta;

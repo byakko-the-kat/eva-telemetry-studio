@@ -56,10 +56,11 @@ void main() {
     return;
   }
 
-  // Exact match to FFmpeg gbrap per-channel lenscorrection + overlay=alpha=premultiplied
+  // Exact match to FFmpeg gbrap per-channel lenscorrection + valid premultiplied alpha output (rgb <= a)
   vec4 rSample = sampleWarp(u_k1R, u_k2R, r2, r4);
   vec4 bSample = sampleWarp(u_k1B, u_k2B, r2, r4);
-  gl_FragColor = vec4(rSample.r, gSample.g, bSample.b, gSample.a);
+  float outA = max(max(rSample.a, gSample.a), bSample.a);
+  gl_FragColor = vec4(min(rSample.r, outA), min(gSample.g, outA), min(bSample.b, outA), outA);
 }
 `;
 

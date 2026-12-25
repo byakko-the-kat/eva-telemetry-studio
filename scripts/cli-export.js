@@ -20,8 +20,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const STUDIO_ROOT = path.resolve(__dirname, '..');
 const WORKSPACE_ROOT = path.resolve(STUDIO_ROOT, '..');
+const SESSIONS_DIR = path.join(STUDIO_ROOT, 'sessions');
 const THEMES_DIR = path.join(STUDIO_ROOT, 'themes');
-const EXPORTS_DIR = path.join(WORKSPACE_ROOT, 'exports');
+const EXPORTS_DIR = process.env.EXPORTS_DIR
+  ? path.resolve(process.env.EXPORTS_DIR)
+  : path.join(STUDIO_ROOT, 'exports');
 
 function parseArgs(argv) {
   const args = {
@@ -59,44 +62,64 @@ function parseArgs(argv) {
 }
 
 function findFirstProject() {
-  const skip = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports']);
+  const skip = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports', 'themes', 'public', 'shared']);
   let found = null;
-  function walk(dir, depth = 0) {
+  function walk(rootBase, dir, depth = 0) {
     if (found || depth > 3) return;
-    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (found) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const mp4s = [];
+    const vbos = [];
+    const subdirs = [];
+    for (const ent of entries) {
       if (ent.name.startsWith('.')) continue;
       const full = path.join(dir, ent.name);
-      if (ent.isDirectory() && !skip.has(ent.name)) walk(full, depth + 1);
+      if (ent.isDirectory()) {
+        if (!skip.has(ent.name)) subdirs.push(full);
+      } else if (ent.isFile()) {
+        if (/\.(mp4|mov)$/i.test(ent.name)) mp4s.push(full);
+        else if (/\.(vbo|csv)$/i.test(ent.name)) vbos.push(full);
+      }
     }
-    if (found) return;
-    const files = fs.readdirSync(dir);
-    const mp4 = files.find((f) => /\.(mp4|mov)$/i.test(f));
-    const vbo = files.find((f) => /\.(vbo|csv)$/i.test(f));
-    if (mp4 && vbo) {
+    if (mp4s.length && vbos.length) {
+      mp4s.sort((a, b) => a.localeCompare(b));
+      vbos.sort((a, b) => a.localeCompare(b));
       found = {
         id: 'cli',
-        label: path.relative(WORKSPACE_ROOT, dir) || '.',
-        mp4Path: path.join(dir, mp4),
-        vboPath: path.join(dir, vbo),
+        label: path.relative(rootBase, dir) || path.basename(dir),
+        mp4Path: mp4s[0],
+        vboPath: vbos[0],
       };
+      return;
+    }
+    for (const sub of subdirs) {
+      walk(rootBase, sub, depth + 1);
+      if (found) return;
     }
   }
-  walk(WORKSPACE_ROOT, 0);
+  if (fs.existsSync(SESSIONS_DIR)) walk(SESSIONS_DIR, SESSIONS_DIR, 0);
+  if (!found) walk(WORKSPACE_ROOT, WORKSPACE_ROOT, 0);
   return found;
 }
 
 function loadTheme(id) {
   const p = path.join(THEMES_DIR, `${id}.theme.json`);
   if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, 'utf8'));
-  const first = fs.readdirSync(THEMES_DIR).find((f) => f.endsWith('.theme.json'));
+  const first = fs.existsSync(THEMES_DIR)
+    ? fs.readdirSync(THEMES_DIR).find((f) => f.endsWith('.theme.json'))
+    : null;
+  if (!first) throw new Error(`No .theme.json files found in ${THEMES_DIR}`);
   return JSON.parse(fs.readFileSync(path.join(THEMES_DIR, first), 'utf8'));
 }
 
 async function main() {
   const opts = parseArgs(process.argv);
   const proj = findFirstProject();
-  if (!proj) throw new Error('No MP4 + VBO session folder found in workspace.');
+  if (!proj) throw new Error('No MP4/MOV + VBO/CSV session folder found in sessions/ or workspace.');
 
   const video = probeGoProVideo(proj.mp4Path);
   const vbo = parseTelemetryFile(proj.vboPath);
@@ -108,8 +131,12 @@ async function main() {
   if (opts.rangeMode === 'best-lap' && vbo.bestLapIndex >= 0) {
     const best = vbo.laps[vbo.bestLapIndex];
     const baseUtc = video.videoStartUtcSec ?? vbo.meta?.startUtcSec ?? 0;
-    startSec = Math.max(0, best.startUtc - baseUtc - 1.5);
-    endSec = Math.min(video.durationSec, best.endUtc - baseUtc + 2.0);
+    let deltaStart = best.startUtc - baseUtc;
+    if (deltaStart < -43200) deltaStart += 86400;
+    else if (deltaStart > 43200) deltaStart -= 86400;
+    const lapDur = Math.max(0.1, best.endUtc - best.startUtc);
+    startSec = Math.max(0, deltaStart - 1.5);
+    endSec = Math.min(video.durationSec, deltaStart + lapDur + 2.0);
   }
 
   const queue = new RenderQueue({
@@ -178,7 +205,7 @@ async function main() {
         showMap: true,
         showTelemetry: true,
         showAlerts: true,
-        redlineRpm: 6350,
+        redlineRpm: vbo.meta?.suggestedRedlineRpm || 6500,
         coolantWarnC: opts.coolantWarnC,
         coolantAlertC: opts.coolantAlertC,
       },

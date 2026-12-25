@@ -9,7 +9,7 @@
  *  - High-G Apex centrifugal edge arc glow + Peak-G ghost reticle on G-radar
  *  - Upshift energy ripple + Downshift rev-match pulse on the Gear Frame
  *  - Thermal speed/braking colored Tactical Circuit Map + 4s glowing comet trail
- *  - Start/Finish 4s Lap Freeze + NEW BEST laser sweep + S1/S2/S3 sector splits + 1.2s Boot-In
+ *  - Start/Finish 4s Lap Freeze + NEW BEST laser sweep + Chronological Lap History + 1.2s Boot-In
  */
 
 import { formatLapTime } from './telemetry-engine.js';
@@ -28,7 +28,6 @@ export const BASE_THEME = {
     danger: '#FF242E',
     magiOk: '#3EE896',
     magiWarn: '#FFA41B',
-    sectorPurple: '#C06BFF',
     throttle: '#4EE6FF',
     brake: '#FF2A36',
     panelBg: 'rgba(4, 11, 22, 0.72)',
@@ -187,8 +186,12 @@ const HUD_LOCALE = {
     noObd: '無OBD',
     unanimousTop: '全會',
     unanimousBot: '一致',
+    warnTop: '注意',
+    warnBot: '態勢',
     cautionTop: '警戒',
     cautionBot: '態勢',
+    offlineTop: '離線',
+    offlineBot: '模式',
     gearTitleZh: '主變速器',
     speedLabel: 'SPEED // 速度',
     rpmLabel: '回轉數 RPM',
@@ -230,8 +233,12 @@ const HUD_LOCALE = {
     noObd: '未接続',
     unanimousTop: '全会',
     unanimousBot: '一致',
+    warnTop: '注意',
+    warnBot: '態勢',
     cautionTop: '警戒',
     cautionBot: '態勢',
+    offlineTop: '未接',
+    offlineBot: '続',
     gearTitleZh: '主変速機',
     speedLabel: 'SPEED // 速度',
     rpmLabel: '回転数 RPM',
@@ -263,6 +270,46 @@ const HUD_LOCALE = {
 
 function getHudLocale(config) {
   return config?.hudLang === 'ja' ? HUD_LOCALE.ja : HUD_LOCALE['zh-Hant'];
+}
+
+// Convert Traditional Chinese theme copy into authentic anime Japanese kanji when hudLang === 'ja'
+const JA_COPY_REPLACEMENTS = [
+  ['冷卻液溫度異常', '冷却液温度異常'],
+  ['機體狀態監控', '機体状態監視'],
+  ['初號機作戰監視', '初号機作戦監視'],
+  ['貳號機戰鬥監視', '弐号機戦闘監視'],
+  ['機體數據', '機体データ'],
+  ['主變速器', '主変速機'],
+  ['變速機', '変速機'],
+  ['零號機', '零号機'],
+  ['初號機', '初号機'],
+  ['貳號機', '弐号機'],
+  ['出擊待命', '出撃待機'],
+  ['同期作戰中', '同期作戦中'],
+  ['神經連接正常', '神経接続正常'],
+  ['戰鬥同期中', '戦闘同期中'],
+  ['回轉數超過', '回転数超過'],
+  ['賽道行駛中', 'サーキット走行中'],
+  ['全油門', '全力全開'],
+  ['重煞區', '制動区間'],
+  ['建議升檔', 'シフト推奨'],
+  ['檔位', 'ギア'],
+];
+
+function localizeThemeCopy(text, config) {
+  const s = String(text || '');
+  if (config?.hudLang !== 'ja') return s;
+  let out = s;
+  for (const [zh, ja] of JA_COPY_REPLACEMENTS) {
+    if (out.includes(zh)) out = out.replaceAll(zh, ja);
+  }
+  return out;
+}
+
+function formatDeltaSeconds(val) {
+  const absStr = Math.abs(val).toFixed(2);
+  if (absStr === '0.00') return '±0.00s';
+  return `${val < 0 ? '-' : '+'}${absStr}s`;
 }
 
 function fmtSpeedVal(kph, speedUnit) {
@@ -727,7 +774,8 @@ export class EvaHudRenderer {
   }
 
   ensureTrackProjection(track, boxX, boxY, boxW, boxH) {
-    const key = `${track?.id}-${boxX}-${boxY}-${boxW}-${boxH}-${track?.outline?.length}`;
+    const b0 = track?.bounds;
+    const key = `${track?.id}-${boxX}-${boxY}-${boxW}-${boxH}-${track?.outline?.length}-${track?.sfLat}-${track?.sfLon}-${track?.headingDeg}-${b0?.minLat}-${b0?.maxLat}-${b0?.minLon}-${b0?.maxLon}`;
     if (this.mapCacheKey === key) return;
     this.mapCacheKey = key;
 
@@ -1354,6 +1402,7 @@ export class EvaHudRenderer {
 
     const hl = getHudLocale(config);
     this._hl = hl;
+    statusZh = localizeThemeCopy(statusZh, config);
 
     // Parallax-coupled Combat & Apex FX with smooth fade-in/out & crossfading (ZERO static UI!)
     if (thrIntensity > 0.01) {
@@ -1462,7 +1511,7 @@ export class EvaHudRenderer {
     const ch = frame.channels || {};
     const tempUnit = config.tempUnit || 'c';
     const hudLang = config.hudLang || 'zh-Hant';
-    const key = `${theme.id}|${theme.palette.primary}|${theme.chrome.showNervMark}|${st.backdropMode}|${config.unitNumber || ''}|${config.pilotLabel || ''}|${hudLang}|${tempUnit}|${ch.hasCoolant !== false}|${ch.hasIntake !== false}|${ch.hasEngineLoad !== false}|${frame.coolantC}|${frame.intakeC}|${frame.engineLoad}|${st.statusEn}|${st.statusColor}|${st.coolantWarnC}|${st.coolantAlertC}|${gqx}|${gqy}`;
+    const key = `${theme.id}|${theme.unitNumber}|${theme.defaultPilotLabel}|${theme.copy.magiHeader}|${theme.palette.primary}|${theme.palette.secondary}|${theme.palette.magiOk}|${theme.palette.magiWarn}|${theme.palette.danger}|${theme.typography.kanjiFont}|${theme.chrome.glowStrength}|${theme.chrome.showNervMark}|${st.backdropMode}|${config.unitNumber || ''}|${config.pilotLabel || ''}|${hudLang}|${tempUnit}|${ch.hasCoolant !== false}|${ch.hasIntake !== false}|${ch.hasEngineLoad !== false}|${frame.coolantC}|${frame.intakeC}|${frame.engineLoad}|${st.statusEn}|${st.statusZh}|${st.statusColor}|${st.coolantWarnC}|${st.coolantAlertC}|${gqx}|${gqy}`;
 
     if (layer.cacheKey !== key) {
       layer.cacheKey = key;
@@ -1519,7 +1568,7 @@ export class EvaHudRenderer {
     }
     ctx.restore();
 
-    const pilotText = config.pilotLabel || theme.defaultPilotLabel;
+    const pilotText = config.pilotLabel || localizeThemeCopy(theme.defaultPilotLabel, config);
     this.drawHudText(ctx, pilotText, bx + 80, by + 29, {
       font: typ.kanjiFont,
       size: 27,
@@ -1556,9 +1605,7 @@ export class EvaHudRenderer {
     ctx.restore();
 
     const hl = getHudLocale(config);
-    const magiHeader = config.hudLang === 'ja' && theme.copy.magiHeader === BASE_THEME.copy.magiHeader
-      ? hl.magiHeader
-      : theme.copy.magiHeader;
+    const magiHeader = localizeThemeCopy(theme.copy.magiHeader, config);
     this.drawHudText(ctx, magiHeader, x + 18, y + 101, {
       font: typ.kanjiFont,
       size: 16,
@@ -1723,33 +1770,58 @@ export class EvaHudRenderer {
     });
 
     const vx = x + 474;
-    const allOk = coolState === 'ok' && intakeState === 'ok';
+    const hasAnyObd = hasCoolant || hasIntake || hasLoad;
+    const allOk = coolState === 'ok' && intakeState === 'ok' && loadState === 'ok';
     const anyDanger = coolState === 'danger' || intakeState === 'danger';
-    const vCol = anyDanger ? pal.danger : allOk ? pal.magiOk : pal.magiWarn;
+    let vCol;
+    let vTop;
+    let vBot;
+    let vEn;
+    if (!hasAnyObd) {
+      vCol = pal.textDim;
+      vTop = hl.offlineTop;
+      vBot = hl.offlineBot;
+      vEn = 'NO OBD';
+    } else if (anyDanger) {
+      vCol = pal.danger;
+      vTop = hl.cautionTop;
+      vBot = hl.cautionBot;
+      vEn = 'CAUTION';
+    } else if (!allOk) {
+      vCol = pal.magiWarn;
+      vTop = hl.warnTop;
+      vBot = hl.warnBot;
+      vEn = 'WARNING';
+    } else {
+      vCol = pal.magiOk;
+      vTop = hl.unanimousTop;
+      vBot = hl.unanimousBot;
+      vEn = 'UNANIMOUS';
+    }
 
-    this.drawHudText(ctx, anyDanger ? hl.cautionTop : hl.unanimousTop, vx + 55, nodeY + 42, {
+    this.drawHudText(ctx, vTop, vx + 55, nodeY + 42, {
       font: typ.kanjiFont,
       size: 36,
       scaleX: 0.82,
       color: vCol,
-      glow: vCol,
+      glow: hasAnyObd ? vCol : null,
       glowBlur: 12,
       align: 'center',
       weight: '900',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, anyDanger ? hl.cautionBot : hl.unanimousBot, vx + 55, nodeY + 82, {
+    this.drawHudText(ctx, vBot, vx + 55, nodeY + 82, {
       font: typ.kanjiFont,
       size: 36,
       scaleX: 0.82,
       color: vCol,
-      glow: vCol,
+      glow: hasAnyObd ? vCol : null,
       glowBlur: 12,
       align: 'center',
       weight: '900',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, anyDanger ? 'CAUTION' : 'UNANIMOUS', vx + 55, nodeY + 108, {
+    this.drawHudText(ctx, vEn, vx + 55, nodeY + 108, {
       font: typ.numericFont,
       size: 15,
       scaleX: 0.96,
@@ -2286,9 +2358,9 @@ export class EvaHudRenderer {
     const dy = ty + 154;
     const hasDelta = hold ? Boolean(frame.hasDelta) : Boolean(frame.hasLiveDelta ?? frame.hasDelta);
     const dSec = hasDelta ? (hold ? frame.deltaSec : (frame.liveDeltaSec ?? frame.deltaSec)) : 0;
-    const dSign = dSec <= 0 ? '-' : '+';
     const dCol = !hasDelta ? pal.textDim : dSec <= 0 ? pal.magiOk : pal.danger;
-    const dText = hasDelta ? `${dSign}${Math.abs(dSec).toFixed(2)}s` : frame.lapNumber === 1 ? 'BASE LAP' : '±0.00s';
+    const displayLapNum = hold ? hold.lapNumber : frame.lapNumber;
+    const dText = hasDelta ? formatDeltaSeconds(dSec) : displayLapNum === 1 ? 'BASE LAP' : '±0.00s';
 
     this.drawHudText(ctx, hl.deltaLabel, tx, dy, {
       font: typ.kanjiFont,
@@ -2616,9 +2688,7 @@ export class EvaHudRenderer {
       glowStrength: gs,
     });
     const hl = getHudLocale(config);
-    const gearTitleZh = config.hudLang === 'ja' && theme.copy.gearTitleZh === BASE_THEME.copy.gearTitleZh
-      ? hl.gearTitleZh
-      : theme.copy.gearTitleZh;
+    const gearTitleZh = localizeThemeCopy(theme.copy.gearTitleZh, config);
     this.drawHudText(ctx, gearTitleZh, gx + 12, gy + 42, {
       font: typ.kanjiFont,
       size: 17,
@@ -2708,7 +2778,9 @@ export class EvaHudRenderer {
       ctx.restore();
     }
 
-    this.drawHudText(ctx, theme.copy.gearUnitTag, gx + 10, gy + gh - 12, {
+    const hasThrottle = ch.hasThrottle !== false;
+    const hasSyncData = hasRpm || ch.hasEngineLoad !== false;
+    this.drawHudText(ctx, localizeThemeCopy(theme.copy.gearUnitTag, config), gx + 10, gy + gh - 12, {
       font: typ.kanjiFont,
       size: 13,
       scaleX: 0.85,
@@ -2716,11 +2788,11 @@ export class EvaHudRenderer {
       weight: '800',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, `SYNC ${frame.syncPct.toFixed(1)}%`, gx + gw - 10, gy + gh - 12, {
+    this.drawHudText(ctx, hasSyncData ? `SYNC ${frame.syncPct.toFixed(1)}%` : 'GPS ONLY', gx + gw - 10, gy + gh - 12, {
       font: typ.numericFont,
       size: 15,
       scaleX: 0.98,
-      color: pal.primaryBright,
+      color: hasSyncData ? pal.primaryBright : pal.textDim,
       align: 'right',
       weight: '700',
       glowStrength: gs,
@@ -2812,8 +2884,8 @@ export class EvaHudRenderer {
     ctx.stroke();
     ctx.restore();
 
-    this.drawPedalBar(ctx, mx, my + 124, mw, hl.thrLabel, frame.throttlePct, pal.throttle, theme, st.thrIntensity);
-    this.drawPedalBar(ctx, mx, my + 160, mw, hl.brkLabel, frame.brakePct, pal.brake, theme, st.brkIntensity);
+    this.drawPedalBar(ctx, mx, my + 124, mw, hl.thrLabel, frame.throttlePct, pal.throttle, theme, st.thrIntensity, !hasThrottle);
+    this.drawPedalBar(ctx, mx, my + 160, mw, hl.brkLabel, frame.brakePct, pal.brake, theme, st.brkIntensity, false);
 
     const tx = mx;
     const ty = my + 196;
@@ -2865,7 +2937,9 @@ export class EvaHudRenderer {
         ctx.restore();
       };
 
-      drawTraceChannel((p) => p.throttlePct, pal.throttle, 0.22, 7);
+      if (hasThrottle) {
+        drawTraceChannel((p) => p.throttlePct, pal.throttle, 0.22, 7);
+      }
       drawTraceChannel((p) => p.brakePct, pal.brake, 0.28, 8);
     }
 
@@ -2892,7 +2966,7 @@ export class EvaHudRenderer {
     ctx.restore();
   }
 
-  drawPedalBar(ctx, x, y, w, label, pct, color, theme, fxBoost = 0) {
+  drawPedalBar(ctx, x, y, w, label, pct, color, theme, fxBoost = 0, noData = false) {
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -2913,7 +2987,7 @@ export class EvaHudRenderer {
     const segs = 16;
     const gap = 3;
     const sw = (barW - gap * (segs - 1)) / segs;
-    const lit = Math.round((pct / 100) * segs);
+    const lit = noData ? 0 : Math.round((pct / 100) * segs);
 
     // Batched into 1 unlit pass + 1 lit blurred pass (16 blurs -> 1!)
     ctx.save();
@@ -2937,11 +3011,11 @@ export class EvaHudRenderer {
     }
     ctx.restore();
 
-    this.drawHudText(ctx, `${Math.round(pct)}%`, x + w, y + 18, {
+    this.drawHudText(ctx, noData ? '--' : `${Math.round(pct)}%`, x + w, y + 18, {
       font: typ.numericFont,
       size: 20,
       scaleX: 0.96,
-      color: pct > 5 ? color : pal.textDim,
+      color: !noData && pct > 5 ? color : pal.textDim,
       align: 'right',
       weight: '700',
       glowStrength: gs,
@@ -3177,7 +3251,7 @@ export class EvaHudRenderer {
       if (isHotNow) {
         let lastCoolAge = null;
         for (let i = win.length - 1; i >= 0; i--) {
-          if (win[i].coolantC < alertC) {
+          if (Math.round(win[i].coolantC) < alertC) {
             lastCoolAge = win[i].ageSec;
             break;
           }
@@ -3187,7 +3261,7 @@ export class EvaHudRenderer {
       } else {
         let lastHotAge = null;
         for (let i = win.length - 1; i >= 0; i--) {
-          if (win[i].coolantC >= alertC) {
+          if (Math.round(win[i].coolantC) >= alertC) {
             lastHotAge = win[i].ageSec;
             break;
           }
@@ -3340,10 +3414,7 @@ export class EvaHudRenderer {
           weight: '700',
         }
       );
-      const emergSub =
-        hl === HUD_LOCALE.ja && theme.copy.emergencySub === BASE_THEME.copy.emergencySub
-          ? hl.emergSub
-          : theme.copy.emergencySub;
+      const emergSub = localizeThemeCopy(theme.copy.emergencySub, { hudLang: hl === HUD_LOCALE.ja ? 'ja' : 'zh-Hant' });
       this.drawHudText(ctx, emergSub, midX, by + 53, {
         font: typ.kanjiFont,
         size: Math.max(11, Math.round(13.5 * fitRatio)),
@@ -3454,12 +3525,13 @@ export class EvaHudRenderer {
     const layer = this.getPanelLayer('outro', cw + pad * 2, ch + pad * 2);
     const unitNum = (config.unitNumber || theme.unitNumber || '00').slice(0, 2).toUpperCase();
     const trackLabel = config.trackLabel || stats.trackName || 'CIRCUIT';
-    const pilotText = config.pilotLabel || theme.defaultPilotLabel;
+    const pilotText = config.pilotLabel || localizeThemeCopy(theme.defaultPilotLabel, config);
     const speedUnit = config.speedUnit || 'kph';
     const tempUnit = config.tempUnit || 'c';
     const hudLang = config.hudLang || 'zh-Hant';
     const hasCoolant = frame.channels?.hasCoolant !== false;
-    const outroKey = `${theme.id}|${theme.palette.primary}|${unitNum}|${trackLabel}|${pilotText}|${hudLang}|${speedUnit}|${tempUnit}|${hasCoolant}|${stats.lapNumber}|${stats.lapTimeSec}|${stats.deltaVsPrevBest}|${stats.isNewBest}|${stats.maxSpeedKph}|${stats.maxBrakeG}|${stats.maxCornerG}|${stats.maxCoolantC}|${stats.maxRpm}|${config.coolantWarnC}|${config.coolantAlertC}`;
+    const hasRpm = frame.channels?.hasRpm !== false;
+    const outroKey = `${theme.id}|${theme.palette.primary}|${theme.palette.secondary}|${theme.palette.magiOk}|${theme.palette.magiWarn}|${theme.palette.danger}|${theme.typography.kanjiFont}|${theme.chrome.glowStrength}|${theme.chrome.showNervMark}|${unitNum}|${trackLabel}|${pilotText}|${hudLang}|${speedUnit}|${tempUnit}|${hasCoolant}|${hasRpm}|${stats.lapNumber}|${stats.lapTimeSec}|${stats.deltaVsPrevBest}|${stats.isNewBest}|${stats.maxSpeedKph}|${stats.maxBrakeG}|${stats.maxCornerG}|${stats.maxCoolantC}|${stats.maxRpm}|${config.coolantWarnC}|${config.coolantAlertC}`;
 
     if (layer.cacheKey !== outroKey) {
       layer.cacheKey = outroKey;
@@ -3467,7 +3539,7 @@ export class EvaHudRenderer {
       octx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
       octx.save();
       octx.translate(pad - bx, pad - by);
-      this.drawOutroCardContents(octx, bx, by, cw, ch, cut, stats, theme, config, unitNum, trackLabel, pilotText, hasCoolant);
+      this.drawOutroCardContents(octx, bx, by, cw, ch, cut, stats, theme, config, unitNum, trackLabel, pilotText, hasCoolant, hasRpm);
       octx.restore();
     }
 
@@ -3478,7 +3550,7 @@ export class EvaHudRenderer {
     ctx.restore();
   }
 
-  drawOutroCardContents(ctx, bx, by, cw, ch, cut, stats, theme, config, unitNum, trackLabel, pilotText, hasCoolant = true) {
+  drawOutroCardContents(ctx, bx, by, cw, ch, cut, stats, theme, config, unitNum, trackLabel, pilotText, hasCoolant = true, hasRpm = true) {
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -3593,7 +3665,7 @@ export class EvaHudRenderer {
     if (typeof stats.deltaVsPrevBest === 'number') {
       const dVal = stats.deltaVsPrevBest;
       const dCol = dVal <= 0 ? pal.magiOk : pal.danger;
-      const dStr = `${dVal <= 0 ? '-' : '+'}${Math.abs(dVal).toFixed(2)}s`;
+      const dStr = formatDeltaSeconds(dVal);
       this.drawHudText(ctx, 'DELTA VS PREV BEST', bx + cw - 28, by + 104, {
         font: typ.numericFont,
         size: 13,
@@ -3624,12 +3696,12 @@ export class EvaHudRenderer {
         weight: '800',
         halo: false,
       });
-      this.drawHudText(ctx, `${stats.maxRpm} RPM`, bx + cw - 28, by + 150, {
+      this.drawHudText(ctx, hasRpm ? `${stats.maxRpm} RPM` : '--', bx + cw - 28, by + 150, {
         font: typ.numericFont,
         size: 42,
         scaleX: 0.96,
-        color: pal.primaryBright,
-        glow: pal.primary,
+        color: hasRpm ? pal.primaryBright : pal.textDim,
+        glow: hasRpm ? pal.primary : null,
         glowBlur: 10,
         align: 'right',
         weight: '700',
@@ -3640,6 +3712,8 @@ export class EvaHudRenderer {
     // Bottom 4-Column Telemetry Metric Cells
     const speedUnit = config.speedUnit || 'kph';
     const tempUnit = config.tempUnit || 'c';
+    const outroWarnC = config.coolantWarnC ?? 98;
+    const outroAlertC = Math.max(outroWarnC + 1, config.coolantAlertC ?? 105);
     const cells = [
       { label: hl.outroTopSpeed, val: fmtSpeedVal(stats.maxSpeedKph, speedUnit), unit: fmtSpeedUnit(speedUnit), col: pal.primaryBright },
       { label: hl.outroMaxBrake, val: `-${stats.maxBrakeG.toFixed(2)}`, unit: 'G', col: pal.danger },
@@ -3650,9 +3724,9 @@ export class EvaHudRenderer {
         unit: '',
         col: !hasCoolant
           ? pal.textDim
-          : stats.maxCoolantC >= (config.coolantAlertC ?? 105)
+          : stats.maxCoolantC >= outroAlertC
             ? pal.danger
-            : stats.maxCoolantC >= (config.coolantWarnC ?? 98)
+            : stats.maxCoolantC >= outroWarnC
               ? pal.magiWarn
               : pal.magiOk,
       },

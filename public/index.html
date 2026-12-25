@@ -65,7 +65,7 @@
               <button type="button" class="btn btn-play" id="playBtn" data-i18n="play" data-i18n-title="playTitle">▶ 播放</button>
               <button type="button" class="btn btn-icon" id="stepBackBtn" data-i18n-title="stepBackTitle">◀</button>
               <button type="button" class="btn btn-icon" id="stepFwdBtn" data-i18n-title="stepFwdTitle">▶</button>
-              <button type="button" class="btn btn-mini" id="speedBtn" data-i18n-title="speedTitle">1× </button>
+              <button type="button" class="btn btn-mini" id="speedBtn" data-i18n-title="speedTitle">1×</button>
               <button type="button" class="btn btn-icon" id="muteBtn" data-i18n-title="muteTitle">🔊</button>
             </div>
 
@@ -87,7 +87,7 @@
             <div class="range-tools">
               <button type="button" class="btn btn-ghost" id="markInBtn" data-i18n="markIn" data-i18n-title="markInTitle">設起點 IN</button>
               <button type="button" class="btn btn-ghost" id="markOutBtn" data-i18n="markOut" data-i18n-title="markOutTitle">設終點 OUT</button>
-              <button type="button" class="range-readout" id="rangeReadout" data-i18n-title="rangeJumpTitle">00:00.0 → 00:00.0</button>
+              <button type="button" class="range-readout" id="rangeReadout" data-i18n-title="rangeJumpTitle">00:00.00 → 00:00.00</button>
             </div>
           </div>
         </div>
@@ -336,7 +336,7 @@
               <div class="group-head">
                 <h2 data-i18n="secSync">時間軸同步、起終點與閾值</h2>
               </div>
-              <p class="hint" id="syncDetail">GoPro GPS9 自動同步。</p>
+              <p class="hint" id="syncDetail" data-i18n="syncDetailEmpty">GoPro GPS9 自動同步。</p>
               <div class="field-pair-sync">
                 <label class="field">
                   <span data-i18n="lblCoarseSync">粗調偏移（秒）</span>
@@ -377,6 +377,7 @@
                   <input type="number" id="coolantAlertInput" min="65" max="140" step="1" value="105" />
                 </label>
               </div>
+              <p class="hint" id="coolantFHint" hidden></p>
             </div>
           </div>
 

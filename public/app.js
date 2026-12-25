@@ -8,7 +8,7 @@ const STORAGE_KEY = 'eva_telemetry_studio_prefs_v2';
 const videoEl = document.getElementById('videoEl');
 const demoBgCanvas = document.getElementById('demoBgCanvas');
 const demoBgCtx = demoBgCanvas ? demoBgCanvas.getContext('2d') : null;
-const hudCanvas = document.getElementById('hudCanvas');
+let hudCanvas = document.getElementById('hudCanvas');
 // Full native 1920x1080 preview matching Backend Skia export 1:1 in sharpness
 // (runs at silky 60fps thanks to axis-aligned offscreen panel caching & zero-MSAA WebGL visor warp!)
 const hudSourceCanvas = document.createElement('canvas');
@@ -16,7 +16,18 @@ hudSourceCanvas.width = 1920;
 hudSourceCanvas.height = 1080;
 const ctx = hudSourceCanvas.getContext('2d', { alpha: true });
 const visorGl = new VisorWarpGL(hudCanvas);
-const fallback2dCtx = visorGl.ready ? null : hudCanvas.getContext('2d');
+let fallback2dCtx = null;
+if (!visorGl.ready) {
+  // Per HTML5 Canvas spec, getContext('2d') returns null on a canvas already bound to a WebGL context;
+  // replace it with a clean canvas element so 2D fallback ALWAYS works if WebGL shader init fails!
+  const freshCanvas = document.createElement('canvas');
+  freshCanvas.id = 'hudCanvas';
+  freshCanvas.width = hudCanvas.width;
+  freshCanvas.height = hudCanvas.height;
+  hudCanvas.replaceWith(freshCanvas);
+  hudCanvas = freshCanvas;
+  fallback2dCtx = hudCanvas.getContext('2d');
+}
 
 const topbarUnitChip = document.getElementById('topbarUnitChip');
 const projectSelect = document.getElementById('projectSelect');
@@ -118,6 +129,7 @@ const chkPreviewOutro = document.getElementById('chkPreviewOutro');
 const redlineInput = document.getElementById('redlineInput');
 const coolantWarnInput = document.getElementById('coolantWarnInput');
 const coolantAlertInput = document.getElementById('coolantAlertInput');
+const coolantFHint = document.getElementById('coolantFHint');
 
 const exportRangeSelect = document.getElementById('exportRangeSelect');
 const codecSelect = document.getElementById('codecSelect');
@@ -290,9 +302,24 @@ const savedPrefs = (() => {
 
 let uiLang = savedPrefs.uiLang && I18N[savedPrefs.uiLang] ? savedPrefs.uiLang : detectDefaultLang();
 let lastJobsSnapshot = [];
+let syncErrorKey = null;
 
 function t() {
   return I18N[uiLang] || I18N['zh-Hant'];
+}
+
+function updateCoolantFHint() {
+  if (!coolantFHint) return;
+  if (config.tempUnit === 'f') {
+    const warnC = config.coolantWarnC ?? 98;
+    const alertC = Math.max(warnC + 1, config.coolantAlertC ?? 105);
+    const wF = Math.round((warnC * 9) / 5 + 32);
+    const aF = Math.round((alertC * 9) / 5 + 32);
+    coolantFHint.textContent = t().coolantHintF(wF, aF);
+    coolantFHint.hidden = false;
+  } else {
+    coolantFHint.hidden = true;
+  }
 }
 
 function applyConsoleThemeAccent(themeObj) {
@@ -303,7 +330,19 @@ function applyConsoleThemeAccent(themeObj) {
 }
 
 function updateSyncStatusLabels() {
-  if (!currentPayload) return;
+  const nativeOpt = fpsModeSelect.querySelector('option[value="native"]');
+  if (!currentPayload) {
+    if (syncErrorKey && typeof t()[syncErrorKey] === 'string') {
+      syncBadge.textContent = t()[syncErrorKey];
+    }
+    if (syncErrorKey === 'syncNoFiles') {
+      syncDetail.textContent = t().syncDetailEmpty;
+    }
+    if (nativeOpt) {
+      nativeOpt.textContent = `${t().fpsNativePrefix} 59.94 fps`;
+    }
+    return;
+  }
   const data = currentPayload;
   const autoDelta =
     typeof data.video.videoStartUtcSec === 'number'
@@ -327,7 +366,6 @@ function updateSyncStatusLabels() {
     data.laps.length,
     data.meta?.inferredGears?.length || 0
   );
-  const nativeOpt = fpsModeSelect.querySelector('option[value="native"]');
   if (nativeOpt && data.video.fps) {
     nativeOpt.textContent = `${t().fpsNativePrefix} ${data.video.fps.toFixed(2).replace(/\.00$/, '')} fps`;
   }
@@ -354,6 +392,7 @@ function applyUiLanguage(langCode) {
 
   playBtn.textContent = isMediaPaused() ? dict.play : dict.pause;
   updateSyncStatusLabels();
+  updateCoolantFHint();
   updateFooterSummary();
   lastQueueStructSig = '';
   renderQueueUI(lastJobsSnapshot);
@@ -511,10 +550,15 @@ function updateScrubRangeMarkers() {
   scrubRangeBar.style.width = `${Math.max(0.4, outPct - inPct)}%`;
   scrubTickIn.style.left = `${inPct}%`;
   scrubTickOut.style.left = `${outPct}%`;
+  scrubTickIn.classList.toggle('near-start', inPct < 3.5);
+  scrubTickOut.classList.toggle('near-end', outPct > 96.5);
+  scrubRangeLayer.classList.toggle('ticks-close', outPct - inPct < 5.5);
 }
 
 function updateRangeDisplay() {
-  rangeReadout.textContent = `${fmtMMSS(inPointSec)} → ${fmtMMSS(outPointSec)}`;
+  const startNorm = Math.min(inPointSec, outPointSec);
+  const endNorm = Math.max(inPointSec, outPointSec);
+  rangeReadout.textContent = `${fmtMMSS(startNorm)} → ${fmtMMSS(endNorm)}`;
   updateScrubRangeMarkers();
   updateFooterSummary();
 }
@@ -544,11 +588,13 @@ function refreshPreviewClipSummary() {
 
 function updateFooterSummary() {
   refreshPreviewClipSummary();
+  const startNorm = Math.min(inPointSec, outPointSec);
+  const endNorm = Math.max(inPointSec, outPointSec);
   const rangeTxt =
     exportRangeSelect.value === 'best-lap'
       ? t().rangeBestShort
       : exportRangeSelect.value === 'custom'
-        ? `${fmtMMSS(inPointSec)}→${fmtMMSS(outPointSec)}`
+        ? `${fmtMMSS(startNorm)}→${fmtMMSS(endNorm)}`
         : t().rangeFullShort;
   const codecTxt = codecSelect.value === 'hevc' ? 'HEVC' : 'H.264';
   const nativeFps = currentPayload?.video?.fps;
@@ -830,7 +876,7 @@ function renderQueueUI(jobs) {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Open failed');
-        showFooterToast(t().toastOpenedVideo(job.outputName));
+        showFooterToast(reveal ? t().toastRevealedFolder(job.outputName) : t().toastOpenedVideo(job.outputName));
       } catch (err) {
         showFooterToast(err.message || t().toastOpFail);
       }
@@ -901,7 +947,8 @@ function renderQueueUI(jobs) {
       delBtn.disabled = true;
       try {
         const res = await fetch(`/api/jobs/${encodeURIComponent(job.id)}`, { method: 'DELETE' });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || t().toastOpFail);
         if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
       } catch {
         showFooterToast(t().toastOpFail);
@@ -947,9 +994,19 @@ function connectQueueEvents() {
 
 window.addEventListener('pagehide', () => {
   flushSavePrefs();
+  if (sseReconnectTimer !== null) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
   if (queueEventSource) {
     queueEventSource.close();
     queueEventSource = null;
+  }
+});
+
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted && !queueEventSource) {
+    connectQueueEvents();
   }
 });
 
@@ -1001,9 +1058,9 @@ async function enqueueCurrentRender() {
     if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
     showFooterToast(t().toastEnqueued(data.job.id));
   } catch (err) {
-    alert(`無法加入渲染隊列：${err.message}`);
+    alert(t().alertEnqueueFail(err.message));
   } finally {
-    enqueueBtn.disabled = false;
+    enqueueBtn.disabled = isDemoSession;
   }
 }
 
@@ -1013,18 +1070,25 @@ let loadAbort = null;
 async function loadProject(projectId) {
   const seq = ++loadSeq;
   if (loadAbort) loadAbort.abort();
-  loadAbort = new AbortController();
+  const abortController = new AbortController();
+  loadAbort = abortController;
 
+  if (pendingRenderRaf !== null) {
+    cancelAnimationFrame(pendingRenderRaf);
+    pendingRenderRaf = null;
+  }
+  pendingRenderTime = null;
   stopDemoPlayback();
   videoEl.pause();
   playBtn.textContent = t().play;
+  syncErrorKey = null;
   syncBadge.classList.remove('error');
   syncBadge.textContent = t().parsing;
 
   let data;
   try {
     const res = await fetch(`/api/telemetry?project=${encodeURIComponent(projectId)}`, {
-      signal: loadAbort.signal,
+      signal: abortController.signal,
     });
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
@@ -1033,12 +1097,19 @@ async function loadProject(projectId) {
     data = await res.json();
   } catch (err) {
     if (err.name === 'AbortError' || seq !== loadSeq) return;
+    syncErrorKey = 'syncLoadFail';
     syncBadge.classList.add('error');
     syncBadge.textContent = t().syncLoadFail;
     syncDetail.textContent = err.message || t().syncLoadFail;
+    if (activeProjectId) projectSelect.value = activeProjectId;
     return;
   }
   if (seq !== loadSeq) return;
+
+  // Re-ensure playback stopped in case user hit Space/Play while telemetry fetch was in flight
+  stopDemoPlayback();
+  videoEl.pause();
+  playBtn.textContent = t().play;
 
   currentPayload = data;
   activeProjectId = data.project.id;
@@ -1069,6 +1140,8 @@ async function loadProject(projectId) {
 
   setSfBtn.disabled = isDemoSession;
   resetSfBtn.disabled = isDemoSession || !data.track?.customSf;
+  enqueueBtn.disabled = isDemoSession;
+  playBtn.disabled = false;
 
   const bestLapOpt = exportRangeSelect.querySelector('option[value="best-lap"]');
   if (bestLapOpt) {
@@ -1115,17 +1188,26 @@ async function loadProject(projectId) {
       cleanup();
       resolve(false);
     };
+    const onAbort = () => {
+      cleanup();
+      resolve(false);
+    };
     const cleanup = () => {
       videoEl.removeEventListener('loadeddata', onReady);
       videoEl.removeEventListener('error', onErr);
+      abortController.signal.removeEventListener('abort', onAbort);
     };
     videoEl.addEventListener('loadeddata', onReady);
     videoEl.addEventListener('error', onErr);
+    abortController.signal.addEventListener('abort', onAbort);
   });
   if (seq !== loadSeq) return;
   if (!videoOk) {
+    syncErrorKey = 'syncVideoFail';
     syncBadge.classList.add('error');
     syncBadge.textContent = t().syncVideoFail;
+    playBtn.disabled = true;
+    enqueueBtn.disabled = true;
     return;
   }
 
@@ -1201,8 +1283,8 @@ scrubSlider.addEventListener('pointerdown', () => {
 const endScrub = () => {
   isScrubbing = false;
 };
-scrubSlider.addEventListener('pointerup', endScrub);
-scrubSlider.addEventListener('pointercancel', endScrub);
+window.addEventListener('pointerup', endScrub);
+window.addEventListener('pointercancel', endScrub);
 scrubSlider.addEventListener('blur', endScrub);
 
 scrubSlider.addEventListener('input', () => {
@@ -1244,7 +1326,7 @@ themeFileInput.addEventListener('change', async () => {
     populateThemes(result.themes);
     applyThemeSelection(result.theme.id, true);
   } catch (err) {
-    alert(`主題匯入失敗：${err.message}`);
+    alert(t().alertThemeImportFail(err.message));
   } finally {
     themeFileInput.value = '';
   }
@@ -1309,6 +1391,7 @@ speedUnitSelect.addEventListener('change', () => {
 
 tempUnitSelect.addEventListener('change', () => {
   config.tempUnit = tempUnitSelect.value === 'f' ? 'f' : 'c';
+  updateCoolantFHint();
   savePrefs();
   scheduleRender();
 });
@@ -1484,16 +1567,26 @@ async function closeImportDialogSmooth() {
 }
 
 // Fallback for browsers without native `closedby="any"` light-dismiss (e.g. Safari)
+// Only dismiss when BOTH pointerdown and click occurred outside the dialog rect (prevents drag-select dismissal!)
 if (!('closedBy' in HTMLDialogElement.prototype)) {
-  importDialog.addEventListener('click', (event) => {
-    if (event.target !== importDialog) return;
+  let pointerDownOutside = false;
+  const isOutsideDialog = (ev) => {
     const rect = importDialog.getBoundingClientRect();
-    const inside =
-      rect.top <= event.clientY &&
-      event.clientY <= rect.top + rect.height &&
-      rect.left <= event.clientX &&
-      event.clientX <= rect.left + rect.width;
-    if (!inside) closeImportDialogSmooth();
+    return !(
+      rect.top <= ev.clientY &&
+      ev.clientY <= rect.top + rect.height &&
+      rect.left <= ev.clientX &&
+      ev.clientX <= rect.left + rect.width
+    );
+  };
+  importDialog.addEventListener('pointerdown', (event) => {
+    pointerDownOutside = event.target === importDialog && isOutsideDialog(event);
+  });
+  importDialog.addEventListener('click', (event) => {
+    if (pointerDownOutside && event.target === importDialog && isOutsideDialog(event)) {
+      closeImportDialogSmooth();
+    }
+    pointerDownOutside = false;
   });
 }
 
@@ -1508,7 +1601,7 @@ openImportBtn.addEventListener('click', () => {
   importMp4Input.value = '';
   importVboInput.value = '';
   importLabelInput.value = '';
-  importDialog.showModal();
+  if (!importDialog.open) importDialog.showModal();
 });
 closeImportBtn.addEventListener('click', () => closeImportDialogSmooth());
 cancelImportBtn.addEventListener('click', () => closeImportDialogSmooth());
@@ -1528,14 +1621,14 @@ async function triggerNativePick(kind) {
       body: JSON.stringify({ kind }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || '無法開啟選檔視窗');
+    if (!res.ok) throw new Error(data.error || t().errPickDialog);
     if (data.cancelled) return;
     if (kind === 'folder') {
       if (data.mp4Path) importMp4Input.value = data.mp4Path;
       if (data.vboPath) importVboInput.value = data.vboPath;
       if (data.label && !importLabelInput.value) importLabelInput.value = data.label;
       if (!data.mp4Path || !data.vboPath) {
-        showImportError('資料夾內未同時找到影片 (.MP4/.MOV) 與數據檔 (.vbo/.csv)，請手動補選缺少的檔案。');
+        showImportError(t().errFolderIncomplete);
       }
     } else if (kind === 'video' && data.path) {
       importMp4Input.value = data.path;
@@ -1570,7 +1663,12 @@ confirmImportBtn.addEventListener('click', async () => {
       }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || '匯入失敗');
+    if (!res.ok) throw new Error(data.error || t().errImportFail);
+    // If user cancelled/closed the dialog while registration was in flight, update dropdown without hijacking playback
+    if (!importDialog.open || importDialog.hasAttribute('data-closing')) {
+      populateProjectsSelect(data.projects, activeProjectId);
+      return;
+    }
     populateProjectsSelect(data.projects, data.project.id);
     await closeImportDialogSmooth();
     await loadProject(data.project.id);
@@ -1648,6 +1746,7 @@ function applySyncOffset() {
   syncRangeCss(syncSlider);
   syncVal.textContent = `${total >= 0 ? '+' : ''}${total.toFixed(3)}s`;
   refreshPreviewClipSummary();
+  updateScrubRangeMarkers();
   scheduleRender();
 }
 
@@ -1685,6 +1784,8 @@ async function updateStartFinishGate(reset = false) {
   if (!engine || !currentPayload || isDemoSession) return;
   const sample = engine.sampleAtVideoTime(getCurrentMediaTime(), config.syncOffsetSec);
   if (!reset && (!sample || !Number.isFinite(sample.lat))) return;
+  const reqProjectId = activeProjectId;
+  const reqSeq = loadSeq;
   setSfBtn.disabled = true;
   resetSfBtn.disabled = true;
   try {
@@ -1693,11 +1794,12 @@ async function updateStartFinishGate(reset = false) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(
         reset
-          ? { projectId: activeProjectId, reset: true }
-          : { projectId: activeProjectId, lat: sample.lat, lon: sample.lon, headingDeg: sample.heading }
+          ? { projectId: reqProjectId, reset: true }
+          : { projectId: reqProjectId, lat: sample.lat, lon: sample.lon, headingDeg: sample.heading }
       ),
     });
     const updated = await res.json();
+    if (reqProjectId !== activeProjectId || reqSeq !== loadSeq) return;
     if (!res.ok) throw new Error(updated.error || 'S/F update failed');
     currentPayload = updated;
     engine = new TelemetryEngine(updated);
@@ -1714,10 +1816,14 @@ async function updateStartFinishGate(reset = false) {
     updateSyncStatusLabels();
     showFooterToast(reset ? t().toastSfReset : t().toastSfSet(updated.laps.length));
   } catch (err) {
-    showFooterToast(t().toastSfFail(err.message));
+    if (reqProjectId === activeProjectId && reqSeq === loadSeq) {
+      showFooterToast(t().toastSfFail(err.message));
+    }
   } finally {
-    setSfBtn.disabled = isDemoSession;
-    resetSfBtn.disabled = isDemoSession || !currentPayload?.track?.customSf;
+    if (reqProjectId === activeProjectId && reqSeq === loadSeq) {
+      setSfBtn.disabled = isDemoSession;
+      resetSfBtn.disabled = isDemoSession || !currentPayload?.track?.customSf;
+    }
   }
 }
 
@@ -1747,18 +1853,19 @@ const bindNumberInput = (el, key, minVal, maxVal, fallback, onUserEdit = null) =
 bindNumberInput(redlineInput, 'redlineRpm', 3000, 12000, 6350, () => {
   redlineCustomized = true;
 });
-bindNumberInput(coolantWarnInput, 'coolantWarnC', 60, 130, 98);
-bindNumberInput(coolantAlertInput, 'coolantAlertC', 65, 140, 105);
+bindNumberInput(coolantWarnInput, 'coolantWarnC', 60, 130, 98, updateCoolantFHint);
+bindNumberInput(coolantAlertInput, 'coolantAlertC', 65, 140, 105, updateCoolantFHint);
 
 enqueueBtn.addEventListener('click', enqueueCurrentRender);
 clearQueueBtn.addEventListener('click', async () => {
   clearQueueBtn.disabled = true;
   try {
     const res = await fetch('/api/jobs/clear', { method: 'POST' });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || t().toastClearFail);
     if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
   } catch {
-    showFooterToast('清除失敗，請稍後再試');
+    showFooterToast(t().toastClearFail);
   } finally {
     clearQueueBtn.disabled = false;
   }
@@ -1778,8 +1885,9 @@ window.addEventListener(
       (tag === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(inputType));
 
     if (isTextEntry) return;
+    const noMod = !e.metaKey && !e.ctrlKey && !e.altKey;
 
-    if (e.code === 'Space') {
+    if (noMod && e.code === 'Space') {
       e.preventDefault();
       e.stopPropagation();
       // Blur clicked buttons/checkboxes so releasing Space can never re-trigger them
@@ -1787,19 +1895,19 @@ window.addEventListener(
         active.blur();
       }
       togglePlayPause();
-    } else if (e.code === 'ArrowLeft' && inputType !== 'range') {
+    } else if (noMod && e.code === 'ArrowLeft' && inputType !== 'range') {
       e.preventDefault();
       stepBackBtn.click();
-    } else if (e.code === 'ArrowRight' && inputType !== 'range') {
+    } else if (noMod && e.code === 'ArrowRight' && inputType !== 'range') {
       e.preventDefault();
       stepFwdBtn.click();
-    } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyI') {
+    } else if (noMod && e.code === 'KeyI') {
       e.preventDefault();
       markInBtn.click();
-    } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyO') {
+    } else if (noMod && e.code === 'KeyO') {
       e.preventDefault();
       markOutBtn.click();
-    } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyM') {
+    } else if (noMod && e.code === 'KeyM') {
       e.preventDefault();
       toggleMute();
     }
@@ -1890,9 +1998,12 @@ async function init() {
     if (projects && projects.length > 0) {
       await loadProject(projects[0].id);
     } else {
+      syncErrorKey = 'syncNoFiles';
       syncBadge.textContent = t().syncNoFiles;
+      syncDetail.textContent = t().syncDetailEmpty;
     }
   } catch (err) {
+    syncErrorKey = 'syncServerFail';
     syncBadge.classList.add('error');
     syncBadge.textContent = t().syncServerFail;
     syncDetail.textContent = err?.message || t().syncServerFail;

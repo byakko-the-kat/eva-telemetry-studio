@@ -2,6 +2,7 @@
   "name": "eva-telemetry-studio",
   "version": "1.0.0",
   "description": "Evangelion Entry-Plug Telemetry HUD Studio & Multi-Threaded Video Renderer for Track Day Footage (GoPro / Dragy Lap VBO / RaceChrono CSV)",
+  "author": "byakko-the-kat",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -10,6 +11,10 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/byakko-the-kat/eva-telemetry-studio.git"
+  },
+  "homepage": "https://github.com/byakko-the-kat/eva-telemetry-studio#readme",
+  "bugs": {
+    "url": "https://github.com/byakko-the-kat/eva-telemetry-studio/issues"
   },
   "keywords": [
     "telemetry",

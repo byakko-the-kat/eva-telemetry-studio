@@ -15,12 +15,15 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const SHARED_DIR = path.join(__dirname, 'shared');
 const THEMES_DIR = path.join(__dirname, 'themes');
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
-const EXPORTS_DIR = path.join(WORKSPACE_ROOT, 'exports');
+const EXPORTS_DIR = process.env.EXPORTS_DIR
+  ? path.resolve(process.env.EXPORTS_DIR)
+  : path.join(__dirname, 'exports');
 const HISTORY_FILE = path.join(__dirname, '.jobs-history.json');
 const REGISTRY_FILE = path.join(__dirname, '.sessions-registry.json');
 const SF_OVERRIDES_FILE = path.join(__dirname, '.sf-overrides.json');
 
 const PORT = Number(process.env.PORT || 4000);
+const MAX_PROJECT_CACHE = 8;
 const projectCache = new Map();
 let demoPayloadCache = null;
 
@@ -80,15 +83,18 @@ function getThemeById(id) {
   return themes.find((t) => t.id === id) || themes[0] || null;
 }
 
-function loadSessionRegistry() {
+function readSessionRegistryRaw() {
   if (!fs.existsSync(REGISTRY_FILE)) return [];
   try {
     const raw = JSON.parse(fs.readFileSync(REGISTRY_FILE, 'utf8'));
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((item) => item && item.mp4Path && item.vboPath && fs.existsSync(item.mp4Path) && fs.existsSync(item.vboPath));
+    return Array.isArray(raw) ? raw.filter((item) => item && item.mp4Path && item.vboPath) : [];
   } catch {
     return [];
   }
+}
+
+function loadSessionRegistry() {
+  return readSessionRegistryRaw().filter((item) => fs.existsSync(item.mp4Path) && fs.existsSync(item.vboPath));
 }
 
 function saveSessionRegistry(entries) {
@@ -115,7 +121,7 @@ function pickMacOsPath(kind) {
     execFile('osascript', ['-e', script], { timeout: 120000 }, (err, stdout) => {
       if (err) {
         if (/User canceled|-128/i.test(err.message || '')) return resolve(null);
-        return reject(new Error('無法開啟系統選檔視窗'));
+        return reject(new Error('Failed to open native file dialog.'));
       }
       resolve(stdout.trim());
     });
@@ -129,6 +135,7 @@ function discoverProjects(forceRefresh = false) {
   }
   const projects = [];
   const seen = new Set();
+  const usedIds = new Set();
   const skipDirs = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports', 'themes', 'public', 'shared']);
 
   // 1. User-imported local sessions from .sessions-registry.json (shown first!)
@@ -136,6 +143,7 @@ function discoverProjects(forceRefresh = false) {
     const key = `${item.mp4Path}|${item.vboPath}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    usedIds.add(item.id);
     projects.push({
       id: item.id,
       label: item.label || path.basename(path.dirname(item.mp4Path)),
@@ -168,12 +176,21 @@ function discoverProjects(forceRefresh = false) {
       }
     }
     if (mp4s.length && vbos.length) {
+      mp4s.sort((a, b) => a.localeCompare(b));
+      vbos.sort((a, b) => a.localeCompare(b));
       const key = `${mp4s[0]}|${vbos[0]}`;
       if (seen.has(key)) return;
       seen.add(key);
       const rel = path.relative(rootBase, dir) || path.basename(dir);
+      const baseId = rel.replace(/[^a-zA-Z0-9_-]/g, '_') || 'session';
+      let id = baseId;
+      let suffix = 2;
+      while (usedIds.has(id)) {
+        id = `${baseId}_${suffix++}`;
+      }
+      usedIds.add(id);
       projects.push({
-        id: rel.replace(/[^a-zA-Z0-9_-]/g, '_'),
+        id,
         label: rel,
         mp4Path: mp4s[0],
         vboPath: vbos[0],
@@ -216,7 +233,11 @@ function getProjectData(projectId) {
 
   const cacheKey = `${proj.mp4Path}|${proj.vboPath}`;
   if (projectCache.has(cacheKey)) {
-    return { project: proj, data: projectCache.get(cacheKey) };
+    const cached = projectCache.get(cacheKey);
+    // Refresh LRU order
+    projectCache.delete(cacheKey);
+    projectCache.set(cacheKey, cached);
+    return { project: proj, data: cached };
   }
 
   const video = probeGoProVideo(proj.mp4Path);
@@ -228,6 +249,10 @@ function getProjectData(projectId) {
     video,
     ...vbo,
   };
+  if (projectCache.size >= MAX_PROJECT_CACHE) {
+    const oldestKey = projectCache.keys().next().value;
+    if (oldestKey !== undefined) projectCache.delete(oldestKey);
+  }
   projectCache.set(cacheKey, payload);
   return { project: proj, data: payload };
 }
@@ -264,15 +289,25 @@ const MIME_TYPES = {
 };
 
 /**
- * Cross-platform safe containment check (works reliably with Windows case-insensitive drive letters!).
+ * Cross-platform safe containment check (works reliably with Windows case-insensitive drive letters,
+ * allows filenames starting with `..` like `..mp4`, and blocks symlink escapes).
  */
 function isPathInside(baseDir, targetPath) {
-  const rel = path.relative(path.resolve(baseDir), path.resolve(targetPath));
-  return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+  let resolvedBase = path.resolve(baseDir);
+  let resolvedTarget = path.resolve(targetPath);
+  try {
+    if (fs.existsSync(resolvedBase)) resolvedBase = fs.realpathSync(resolvedBase);
+    if (fs.existsSync(resolvedTarget)) resolvedTarget = fs.realpathSync(resolvedTarget);
+  } catch {
+    return false;
+  }
+  const rel = path.relative(resolvedBase, resolvedTarget);
+  return Boolean(rel) && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
 /**
- * Clean pasted local file paths (strips Windows "Copy as path" quotes and file:// prefixes).
+ * Clean pasted local file paths (strips Windows "Copy as path" quotes and local file:// prefixes;
+ * rejects remote UNC / SMB paths for security).
  */
 function normalizeUserPath(input) {
   let s = String(input || '').trim();
@@ -281,10 +316,17 @@ function normalizeUserPath(input) {
   }
   if (/^file:\/\//i.test(s)) {
     try {
-      s = fileURLToPath(s);
-    } catch {
-      // keep raw
+      const parsed = new URL(s);
+      if (parsed.hostname && parsed.hostname.toLowerCase() !== 'localhost') {
+        throw new Error('Remote file:// network paths are not allowed.');
+      }
+      s = fileURLToPath(parsed);
+    } catch (err) {
+      if (err?.message?.includes('Remote file://')) throw err;
     }
+  }
+  if (/^\\\\/.test(s)) {
+    throw new Error('Network UNC paths are not allowed. Please use a local drive path.');
   }
   return s ? path.resolve(s) : '';
 }
@@ -332,16 +374,22 @@ function readJsonBody(req, limitBytes = 1024 * 1024) {
   });
 }
 
-function isAllowedLocalMutation(req) {
+function isAllowedLocalHostAndOrigin(req) {
   const host = String(req.headers.host || '').toLowerCase();
   if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return false;
   const origin = req.headers.origin;
   if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) return false;
+  return true;
+}
+
+function isAllowedLocalMutation(req) {
+  if (!isAllowedLocalHostAndOrigin(req)) return false;
   if (req.method === 'POST') {
     const ct = String(req.headers['content-type'] || '').toLowerCase();
-    // Allow empty-body POST (e.g. /api/jobs/clear) or JSON content-type
+    // Allow empty-body POST (e.g. /api/jobs/clear) or JSON content-type; guard chunked bodies too
     const len = parseInt(req.headers['content-length'] || '0', 10);
-    if (len > 0 && !ct.includes('application/json')) return false;
+    const hasBody = len > 0 || Boolean(req.headers['transfer-encoding']);
+    if (hasBody && !ct.includes('application/json')) return false;
   }
   return true;
 }
@@ -411,7 +459,17 @@ function streamVideoWithRange(req, res, filePath) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+    let url;
+    try {
+      url = new URL(req.url || '/', `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+    } catch {
+      return sendJson(res, 400, { error: 'Malformed request URL or Host header.' });
+    }
+
+    // Protect ALL /api/* routes (including GET & SSE) against DNS rebinding and cross-origin access
+    if (url.pathname.startsWith('/api/') && !isAllowedLocalHostAndOrigin(req)) {
+      return sendJson(res, 403, { error: 'Forbidden non-local Host or cross-origin API request.' });
+    }
 
     if ((req.method === 'POST' || req.method === 'DELETE') && !isAllowedLocalMutation(req)) {
       return sendJson(res, 403, { error: 'Forbidden cross-origin or non-JSON mutation request.' });
@@ -429,7 +487,10 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/projects/set-sf' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
-        const loaded = getProjectData(body.projectId || '');
+        if (typeof body.projectId !== 'string' || !body.projectId.trim()) {
+          return sendJson(res, 400, { error: 'Missing required projectId.' });
+        }
+        const loaded = getProjectData(body.projectId.trim());
         if (!loaded) return sendJson(res, 404, { error: 'Project not found' });
         if (loaded.project.isDemo) {
           return sendJson(res, 400, { error: 'Built-in Demo uses a fixed test circuit.' });
@@ -440,11 +501,14 @@ const server = http.createServer(async (req, res) => {
         if (body.reset) {
           delete overrides[cacheKey];
         } else {
-          const lat = Number(body.lat);
-          const lon = Number(body.lon);
-          const headingDeg = Number(body.headingDeg);
-          if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-            return sendJson(res, 400, { error: 'Invalid lat/lon for Start/Finish gate.' });
+          if (typeof body.lat !== 'number' || typeof body.lon !== 'number') {
+            return sendJson(res, 400, { error: 'lat and lon must be finite numbers.' });
+          }
+          const lat = body.lat;
+          const lon = body.lon;
+          const headingDeg = typeof body.headingDeg === 'number' ? body.headingDeg : 0;
+          if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+            return sendJson(res, 400, { error: 'Invalid lat/lon bounds for Start/Finish gate.' });
           }
           customSf = { lat, lon, headingDeg: Number.isFinite(headingDeg) ? headingDeg : 0 };
           overrides[cacheKey] = customSf;
@@ -491,9 +555,9 @@ const server = http.createServer(async (req, res) => {
 
         if (folderPath && (!mp4Path || !vboPath)) {
           if (!fs.existsSync(folderPath) || !fs.statSync(folderPath).isDirectory()) {
-            return sendJson(res, 400, { error: `找不到資料夾：${folderPath}` });
+            return sendJson(res, 400, { error: `Folder not found: ${folderPath}` });
           }
-          const entries = fs.readdirSync(folderPath);
+          const entries = fs.readdirSync(folderPath).filter((f) => !f.startsWith('.')).sort((a, b) => a.localeCompare(b));
           if (!mp4Path) {
             const m = entries.find((f) => /\.(mp4|mov)$/i.test(f));
             if (m) mp4Path = path.join(folderPath, m);
@@ -510,7 +574,7 @@ const server = http.createServer(async (req, res) => {
           !fs.existsSync(mp4Path) ||
           !fs.statSync(mp4Path).isFile()
         ) {
-          return sendJson(res, 400, { error: '請提供有效的本地影片檔路徑 (.MP4 / .MOV)' });
+          return sendJson(res, 400, { error: 'Please provide a valid local video file path (.MP4 / .MOV).' });
         }
         if (
           !vboPath ||
@@ -518,12 +582,13 @@ const server = http.createServer(async (req, res) => {
           !fs.existsSync(vboPath) ||
           !fs.statSync(vboPath).isFile()
         ) {
-          return sendJson(res, 400, { error: '請提供有效的本地數據檔路徑 (.vbo / .csv)' });
+          return sendJson(res, 400, { error: 'Please provide a valid local telemetry file path (.vbo / .csv).' });
         }
 
         const label = (body.label || path.basename(path.dirname(mp4Path)) || path.basename(mp4Path)).trim();
         const id = `imp_${Date.now().toString(36)}`;
-        const reg = loadSessionRegistry().filter((x) => !(x.mp4Path === mp4Path && x.vboPath === vboPath));
+        // Preserve unplugged external-drive sessions when updating registry
+        const reg = readSessionRegistryRaw().filter((x) => !(x.mp4Path === mp4Path && x.vboPath === vboPath));
         const entry = { id, label, mp4Path, vboPath };
         reg.unshift(entry);
         saveSessionRegistry(reg);
@@ -538,8 +603,12 @@ const server = http.createServer(async (req, res) => {
     const projDelMatch = url.pathname.match(/^\/api\/projects\/([a-zA-Z0-9_-]+)$/);
     if (projDelMatch && req.method === 'DELETE') {
       const targetId = projDelMatch[1];
-      const reg = loadSessionRegistry();
+      const reg = readSessionRegistryRaw();
+      const removed = reg.find((x) => x.id === targetId);
       const next = reg.filter((x) => x.id !== targetId);
+      if (removed) {
+        projectCache.delete(`${removed.mp4Path}|${removed.vboPath}`);
+      }
       saveSessionRegistry(next);
       invalidateProjectsCache();
       return sendJson(res, 200, { ok: next.length < reg.length, projects: discoverProjects(true) });
@@ -555,7 +624,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/video' && req.method === 'GET') {
       const id = url.searchParams.get('project') || '';
       const loaded = getProjectData(id);
-      if (!loaded) {
+      if (!loaded || !loaded.project.mp4Path) {
         res.writeHead(404);
         return res.end('Video not found');
       }
@@ -592,7 +661,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/jobs' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
-        const job = renderQueue.enqueue(body);
+        // Never allow HTTP clients to bypass overwrite protection
+        const safeSpec = body && typeof body === 'object' ? { ...body, overwrite: false } : {};
+        const job = renderQueue.enqueue(safeSpec);
         return sendJson(res, 201, { job, jobs: renderQueue.listJobs() });
       } catch (err) {
         return sendJson(res, 400, { error: err.message });
@@ -636,9 +707,22 @@ const server = http.createServer(async (req, res) => {
     // Stream a finished exported video directly in browser (sandboxed strictly to EXPORTS_DIR)
     const expMatch = url.pathname.match(/^\/api\/exports\/([^/]+)$/);
     if (expMatch && req.method === 'GET') {
-      const safeFile = path.basename(decodeURIComponent(expMatch[1]));
+      let decoded;
+      try {
+        decoded = decodeURIComponent(expMatch[1]);
+      } catch {
+        res.writeHead(400);
+        return res.end('Invalid export filename encoding');
+      }
+      const safeFile = path.basename(decoded);
       const fullPath = path.resolve(EXPORTS_DIR, safeFile);
-      if (!isPathInside(EXPORTS_DIR, fullPath) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+      if (
+        !safeFile ||
+        !/\.(mp4|mov)$/i.test(safeFile) ||
+        !isPathInside(EXPORTS_DIR, fullPath) ||
+        !fs.existsSync(fullPath) ||
+        !fs.statSync(fullPath).isFile()
+      ) {
         res.writeHead(404);
         return res.end('Export file not found');
       }
@@ -651,28 +735,41 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         const safeFile = path.basename(String(body.filename || ''));
         const fullPath = path.resolve(EXPORTS_DIR, safeFile);
-        if (!safeFile || !isPathInside(EXPORTS_DIR, fullPath) || !fs.existsSync(fullPath)) {
-          return sendJson(res, 404, { error: '找不到已導出的影片檔案' });
+        if (
+          !safeFile ||
+          !/\.(mp4|mov)$/i.test(safeFile) ||
+          !isPathInside(EXPORTS_DIR, fullPath) ||
+          !fs.existsSync(fullPath) ||
+          !fs.statSync(fullPath).isFile()
+        ) {
+          return sendJson(res, 404, { error: 'Exported video file not found.' });
         }
         const revealOnly = Boolean(body.reveal);
         let cmd;
         let args;
+        let execOpts = undefined;
         if (process.platform === 'darwin') {
           cmd = 'open';
           args = revealOnly ? ['-R', fullPath] : [fullPath];
         } else if (process.platform === 'win32') {
           if (revealOnly) {
+            if (fullPath.includes('"')) {
+              return sendJson(res, 400, { error: 'Unsupported quote character in export path.' });
+            }
             cmd = 'explorer.exe';
-            args = [`/select,${fullPath}`];
+            args = [`/select,"${fullPath}"`];
+            execOpts = { windowsVerbatimArguments: true };
           } else {
+            // Pass path via env var so spaces & PowerShell metacharacters can never inject or break
             cmd = 'powershell.exe';
-            args = ['-NoProfile', '-Command', 'Start-Process', '-LiteralPath', fullPath];
+            args = ['-NoProfile', '-Command', 'Invoke-Item -LiteralPath $env:EVA_OPEN_PATH'];
+            execOpts = { env: { ...process.env, EVA_OPEN_PATH: fullPath } };
           }
         } else {
           cmd = 'xdg-open';
           args = [revealOnly ? path.dirname(fullPath) : fullPath];
         }
-        execFile(cmd, args, (err) => {
+        execFile(cmd, args, execOpts, (err) => {
           if (err) console.warn('[open export]', err.message);
         });
         return sendJson(res, 200, { ok: true, path: fullPath });
