@@ -355,7 +355,7 @@ function updateSyncStatusLabels() {
       ? (data.video.videoStartUtcSec - data.meta.startUtcSec).toFixed(2)
       : null;
   const dStr = autoDelta !== null ? `${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}` : '';
-  if (isDemoSession) {
+  if (isDemoSession || data.video.syncMethod === 'demo-exact') {
     syncBadge.textContent = t().syncDemo;
   } else if (data.video.syncMethod === 'gopro-gps9' && autoDelta !== null) {
     syncBadge.textContent = t().syncGps9(dStr);
@@ -1479,7 +1479,8 @@ async function loadProject(projectId) {
 
   currentPayload = data;
   activeProjectId = data.project.id;
-  isDemoSession = Boolean(data.project.isDemo || data.video?.isDemo);
+  // Synthetic 2D fallback mode only when the built-in Demo has no real MP4 video asset
+  isDemoSession = Boolean((data.project.isDemo || data.video?.isDemo) && !data.project.hasVideo);
   engine = new TelemetryEngine(data);
 
   // Reset per-session state cleanly so previous project's sync offset / scrub / pills never leak

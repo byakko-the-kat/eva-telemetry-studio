@@ -14,6 +14,9 @@ const WORKSPACE_ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SHARED_DIR = path.join(__dirname, 'shared');
 const THEMES_DIR = path.join(__dirname, 'themes');
+const DEMO_DIR = path.join(__dirname, 'demo');
+const DEMO_MP4_PATH = path.join(DEMO_DIR, 'nerv-tmp-demo.mp4');
+const DEMO_VBO_PATH = path.join(DEMO_DIR, 'nerv-tmp-demo.vbo');
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
 const EXPORTS_DIR = process.env.EXPORTS_DIR
   ? path.resolve(process.env.EXPORTS_DIR)
@@ -136,7 +139,7 @@ function discoverProjects(forceRefresh = false) {
   const projects = [];
   const seen = new Set();
   const usedIds = new Set();
-  const skipDirs = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports', 'themes', 'public', 'shared']);
+  const skipDirs = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports', 'themes', 'public', 'shared', 'demo']);
 
   // 1. User-imported local sessions from .sessions-registry.json (shown first!)
   for (const item of loadSessionRegistry()) {
@@ -204,17 +207,34 @@ function discoverProjects(forceRefresh = false) {
   if (fs.existsSync(SESSIONS_DIR)) walk(SESSIONS_DIR, SESSIONS_DIR, 0);
   walk(WORKSPACE_ROOT, WORKSPACE_ROOT, 0);
 
-  // Always include built-in Zero-Friction Synthetic Demo so open-source users can preview immediately!
-  projects.push({
-    id: DEMO_PROJECT_ID,
-    label: 'DEMO // TOKYO-3 TEST CIRCUIT',
-    mp4Path: null,
-    vboPath: null,
-    mp4Name: 'Built-in Synthetic Demo',
-    vboName: '20Hz Simulated',
-    imported: false,
-    isDemo: true,
-  });
+  // Always include built-in Demo: real 3D NERV Simulator MP4 + anonymized 2-lap TMP VBO when present,
+  // or zero-asset synthetic 2D fallback otherwise.
+  const hasRealDemo = fs.existsSync(DEMO_MP4_PATH) && fs.existsSync(DEMO_VBO_PATH);
+  if (hasRealDemo) {
+    projects.push({
+      id: DEMO_PROJECT_ID,
+      label: 'DEMO // NERV SIMULATOR · TMP CAYUGA',
+      mp4Path: DEMO_MP4_PATH,
+      vboPath: DEMO_VBO_PATH,
+      mp4Name: path.basename(DEMO_MP4_PATH),
+      vboName: path.basename(DEMO_VBO_PATH),
+      imported: false,
+      isDemo: true,
+      hasVideo: true,
+    });
+  } else {
+    projects.push({
+      id: DEMO_PROJECT_ID,
+      label: 'DEMO // TOKYO-3 TEST CIRCUIT',
+      mp4Path: null,
+      vboPath: null,
+      mp4Name: 'Built-in Synthetic Demo',
+      vboName: '20Hz Simulated',
+      imported: false,
+      isDemo: true,
+      hasVideo: false,
+    });
+  }
 
   projectsListCache = projects;
   projectsListCacheTs = Date.now();
@@ -226,7 +246,7 @@ function getProjectData(projectId) {
   const proj = projectId ? projects.find((p) => p.id === projectId) : projects[0];
   if (!proj) return null;
 
-  if (proj.isDemo || proj.id === DEMO_PROJECT_ID) {
+  if ((proj.isDemo || proj.id === DEMO_PROJECT_ID) && !proj.hasVideo) {
     if (!demoPayloadCache) demoPayloadCache = buildDemoSessionPayload();
     return { project: demoPayloadCache.project, data: demoPayloadCache };
   }
@@ -244,6 +264,11 @@ function getProjectData(projectId) {
   const overrides = loadSfOverrides();
   const customSf = overrides[cacheKey] || null;
   const vbo = parseTelemetryFile(proj.vboPath, { customSf });
+  if (proj.isDemo && proj.hasVideo) {
+    // 3D Blender NERV Simulator Demo is rendered frame-locked to vbo.meta.startUtcSec (t=0)
+    video.videoStartUtcSec = vbo.meta.startUtcSec;
+    video.syncMethod = 'demo-exact';
+  }
   const payload = {
     project: proj,
     video,
@@ -492,8 +517,8 @@ const server = http.createServer(async (req, res) => {
         }
         const loaded = getProjectData(body.projectId.trim());
         if (!loaded) return sendJson(res, 404, { error: 'Project not found' });
-        if (loaded.project.isDemo) {
-          return sendJson(res, 400, { error: 'Built-in Demo uses a fixed test circuit.' });
+        if (loaded.project.isDemo && !loaded.project.hasVideo) {
+          return sendJson(res, 400, { error: 'Built-in synthetic demo uses a fixed test circuit.' });
         }
         const cacheKey = `${loaded.project.mp4Path}|${loaded.project.vboPath}`;
         const overrides = loadSfOverrides();
