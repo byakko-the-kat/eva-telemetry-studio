@@ -15,7 +15,7 @@
   浏览器 60fps 实时曲面预览 · 原生多线程 Skia + FFmpeg 极速导出 · 无需无头浏览器。
 </p>
 
-<!-- VIDEO_PLACEHOLDER: 在此处粘贴 GitHub 上传生成的视频链接 -->
+https://github.com/user-attachments/assets/16edacb3-9f71-4561-b51e-31cfa5412f98
 
 ---
 

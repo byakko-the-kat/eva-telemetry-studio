@@ -15,7 +15,7 @@
   60fps WebGL 曲面プレビュー · マルチスレッド Skia + FFmpeg 高速書き出し · ヘッドレスブラウザ不要。
 </p>
 
-<!-- VIDEO_PLACEHOLDER: GitHub にアップロードした動画リンクをここに貼り付け -->
+https://github.com/user-attachments/assets/16edacb3-9f71-4561-b51e-31cfa5412f98
 
 ---
 
