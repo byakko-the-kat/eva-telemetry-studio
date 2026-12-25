@@ -556,9 +556,8 @@ function updateScrubRangeMarkers() {
 }
 
 function updateRangeDisplay() {
-  const startNorm = Math.min(inPointSec, outPointSec);
-  const endNorm = Math.max(inPointSec, outPointSec);
-  rangeReadout.textContent = `${fmtMMSS(startNorm)} → ${fmtMMSS(endNorm)}`;
+  const { startSec, endSec } = computeSelectedExportRange();
+  rangeReadout.textContent = `${fmtMMSS(startSec)} → ${fmtMMSS(endSec)}`;
   updateScrubRangeMarkers();
   updateFooterSummary();
 }
@@ -566,16 +565,17 @@ function updateRangeDisplay() {
 function computeSelectedExportRange() {
   if (!engine || !currentPayload) return { startSec: 0, endSec: 0 };
   const vid = currentPayload.video;
+  const dur = vid.durationSec || 0;
   const rangeMode = exportRangeSelect.value;
   let startSec = 0;
-  let endSec = vid.durationSec;
+  let endSec = dur;
   if (rangeMode === 'best-lap' && currentPayload.bestLapIndex >= 0) {
     const best = currentPayload.laps[currentPayload.bestLapIndex];
     startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - 1.5);
-    endSec = Math.min(vid.durationSec, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + 4.5);
+    endSec = Math.min(dur, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + 4.5);
   } else if (rangeMode === 'custom') {
-    startSec = Math.max(0, Math.min(inPointSec, outPointSec));
-    endSec = Math.min(vid.durationSec, Math.max(inPointSec, outPointSec));
+    startSec = Math.max(0, Math.min(dur, inPointSec));
+    endSec = Math.max(startSec, Math.min(dur, outPointSec));
   }
   return { startSec, endSec };
 }
@@ -588,13 +588,12 @@ function refreshPreviewClipSummary() {
 
 function updateFooterSummary() {
   refreshPreviewClipSummary();
-  const startNorm = Math.min(inPointSec, outPointSec);
-  const endNorm = Math.max(inPointSec, outPointSec);
+  const { startSec, endSec } = computeSelectedExportRange();
   const rangeTxt =
     exportRangeSelect.value === 'best-lap'
       ? t().rangeBestShort
       : exportRangeSelect.value === 'custom'
-        ? `${fmtMMSS(startNorm)}→${fmtMMSS(endNorm)}`
+        ? `${fmtMMSS(startSec)}→${fmtMMSS(endSec)}`
         : t().rangeFullShort;
   const codecTxt = codecSelect.value === 'hevc' ? 'HEVC' : 'H.264';
   const nativeFps = currentPayload?.video?.fps;
@@ -1294,18 +1293,46 @@ scrubSlider.addEventListener('input', () => {
   scheduleRender(t);
 });
 
-markInBtn.addEventListener('click', () => {
-  inPointSec = getCurrentMediaTime();
+function markInAt(sec) {
+  if (!currentPayload) return;
+  const dur = currentPayload.video?.durationSec || 0;
+  if (exportRangeSelect.value !== 'custom') {
+    const cur = computeSelectedExportRange();
+    inPointSec = cur.startSec;
+    outPointSec = cur.endSec;
+  }
+  const t = Math.max(0, Math.min(dur, sec));
+  inPointSec = t;
+  // Standard NLE rule (Premiere / DaVinci): placing IN past OUT opens OUT to the end of the timeline
+  if (inPointSec > outPointSec) {
+    outPointSec = dur;
+  }
   exportRangeSelect.value = 'custom';
   updateRangeDisplay();
-});
-markOutBtn.addEventListener('click', () => {
-  outPointSec = getCurrentMediaTime();
-  exportRangeSelect.value = 'custom';
-  updateRangeDisplay();
-});
+}
 
-exportRangeSelect.addEventListener('change', updateFooterSummary);
+function markOutAt(sec) {
+  if (!currentPayload) return;
+  const dur = currentPayload.video?.durationSec || 0;
+  if (exportRangeSelect.value !== 'custom') {
+    const cur = computeSelectedExportRange();
+    inPointSec = cur.startSec;
+    outPointSec = cur.endSec;
+  }
+  const t = Math.max(0, Math.min(dur, sec));
+  outPointSec = t;
+  // Standard NLE rule (Premiere / DaVinci): placing OUT before IN opens IN to the start of the timeline
+  if (outPointSec < inPointSec) {
+    inPointSec = 0;
+  }
+  exportRangeSelect.value = 'custom';
+  updateRangeDisplay();
+}
+
+markInBtn.addEventListener('click', () => markInAt(getCurrentMediaTime()));
+markOutBtn.addEventListener('click', () => markOutAt(getCurrentMediaTime()));
+
+exportRangeSelect.addEventListener('change', updateRangeDisplay);
 codecSelect.addEventListener('change', updateFooterSummary);
 fpsModeSelect.addEventListener('change', updateFooterSummary);
 
@@ -1745,8 +1772,7 @@ function applySyncOffset() {
   syncSlider.value = String(fineSyncSec);
   syncRangeCss(syncSlider);
   syncVal.textContent = `${total >= 0 ? '+' : ''}${total.toFixed(3)}s`;
-  refreshPreviewClipSummary();
-  updateScrubRangeMarkers();
+  updateRangeDisplay();
   scheduleRender();
 }
 
