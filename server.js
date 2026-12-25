@@ -263,6 +263,32 @@ const MIME_TYPES = {
   '.png': 'image/png',
 };
 
+/**
+ * Cross-platform safe containment check (works reliably with Windows case-insensitive drive letters!).
+ */
+function isPathInside(baseDir, targetPath) {
+  const rel = path.relative(path.resolve(baseDir), path.resolve(targetPath));
+  return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+/**
+ * Clean pasted local file paths (strips Windows "Copy as path" quotes and file:// prefixes).
+ */
+function normalizeUserPath(input) {
+  let s = String(input || '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  if (/^file:\/\//i.test(s)) {
+    try {
+      s = fileURLToPath(s);
+    } catch {
+      // keep raw
+    }
+  }
+  return s ? path.resolve(s) : '';
+}
+
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(status, {
@@ -459,9 +485,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/projects/register' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
-        let mp4Path = (body.mp4Path || '').trim();
-        let vboPath = (body.vboPath || '').trim();
-        const folderPath = (body.folderPath || '').trim();
+        let mp4Path = normalizeUserPath(body.mp4Path);
+        let vboPath = normalizeUserPath(body.vboPath);
+        const folderPath = normalizeUserPath(body.folderPath);
 
         if (folderPath && (!mp4Path || !vboPath)) {
           if (!fs.existsSync(folderPath) || !fs.statSync(folderPath).isDirectory()) {
@@ -612,7 +638,7 @@ const server = http.createServer(async (req, res) => {
     if (expMatch && req.method === 'GET') {
       const safeFile = path.basename(decodeURIComponent(expMatch[1]));
       const fullPath = path.resolve(EXPORTS_DIR, safeFile);
-      if (!fullPath.startsWith(EXPORTS_DIR + path.sep) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+      if (!isPathInside(EXPORTS_DIR, fullPath) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
         res.writeHead(404);
         return res.end('Export file not found');
       }
@@ -625,7 +651,7 @@ const server = http.createServer(async (req, res) => {
         const body = await readJsonBody(req);
         const safeFile = path.basename(String(body.filename || ''));
         const fullPath = path.resolve(EXPORTS_DIR, safeFile);
-        if (!safeFile || !fullPath.startsWith(EXPORTS_DIR + path.sep) || !fs.existsSync(fullPath)) {
+        if (!safeFile || !isPathInside(EXPORTS_DIR, fullPath) || !fs.existsSync(fullPath)) {
           return sendJson(res, 404, { error: '找不到已導出的影片檔案' });
         }
         const revealOnly = Boolean(body.reveal);
@@ -635,8 +661,13 @@ const server = http.createServer(async (req, res) => {
           cmd = 'open';
           args = revealOnly ? ['-R', fullPath] : [fullPath];
         } else if (process.platform === 'win32') {
-          cmd = revealOnly ? 'explorer' : 'cmd';
-          args = revealOnly ? [`/select,${fullPath}`] : ['/c', 'start', '', fullPath];
+          if (revealOnly) {
+            cmd = 'explorer.exe';
+            args = [`/select,${fullPath}`];
+          } else {
+            cmd = 'powershell.exe';
+            args = ['-NoProfile', '-Command', 'Start-Process', '-LiteralPath', fullPath];
+          }
         } else {
           cmd = 'xdg-open';
           args = [revealOnly ? path.dirname(fullPath) : fullPath];
@@ -655,7 +686,7 @@ const server = http.createServer(async (req, res) => {
       const rel = url.pathname.slice('/shared/'.length);
       const safePath = path.resolve(SHARED_DIR, rel);
       if (
-        !safePath.startsWith(SHARED_DIR + path.sep) ||
+        !isPathInside(SHARED_DIR, safePath) ||
         !fs.existsSync(safePath) ||
         fs.statSync(safePath).isDirectory()
       ) {
@@ -671,7 +702,7 @@ const server = http.createServer(async (req, res) => {
     const relPath = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
     const safePath = path.resolve(PUBLIC_DIR, relPath);
     if (
-      !safePath.startsWith(PUBLIC_DIR + path.sep) ||
+      !isPathInside(PUBLIC_DIR, safePath) ||
       !fs.existsSync(safePath) ||
       fs.statSync(safePath).isDirectory()
     ) {

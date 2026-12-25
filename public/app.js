@@ -1862,7 +1862,7 @@ async function init() {
     const { projects, platform } = await projRes.json();
     const { jobs } = await jobsRes.json();
 
-    // Adapt UI cleanly on Linux / Windows (hide macOS-only AppleScript file pickers & update codec labels)
+    // Adapt UI cleanly on Linux / Windows (hide macOS-only AppleScript file pickers, update codec labels & OS path hints)
     if (platform && platform !== 'darwin') {
       pickFolderBtn.hidden = true;
       pickVideoBtn.hidden = true;
@@ -1871,6 +1871,13 @@ async function init() {
       const hevcOpt = codecSelect.querySelector('option[value="hevc"]');
       if (h264Opt) h264Opt.textContent = 'H.264 (libx264)';
       if (hevcOpt) hevcOpt.textContent = 'H.265 (libx265)';
+      if (platform === 'win32') {
+        importMp4Input.placeholder = 'C:\\Users\\...\\GX010034.MP4';
+        importVboInput.placeholder = 'C:\\Users\\...\\dragylap.vbo';
+      } else {
+        importMp4Input.placeholder = '/home/.../GX010034.MP4';
+        importVboInput.placeholder = '/home/.../dragylap.vbo';
+      }
     }
 
     populateThemes(themes || [BASE_THEME]);
