@@ -937,7 +937,7 @@ export class EvaHudRenderer {
 
         // Primary Purple PB outer laser beam
         ctx.strokeStyle = '#D87CFF';
-        ctx.shadowColor = '#C864FF';
+        ctx.shadowColor = '#C85CFF';
         ctx.shadowBlur = 22 * gs;
         ctx.lineWidth = 4.5;
         ctx.beginPath();
@@ -945,9 +945,9 @@ export class EvaHudRenderer {
         ctx.lineTo(cx + halfSpan, beamY);
         ctx.stroke();
 
-        // Secondary Emerald-White razor core
-        ctx.strokeStyle = '#E8FFF4';
-        ctx.shadowColor = '#3EE896';
+        // Crisp white-lavender razor core
+        ctx.strokeStyle = '#FFF2FF';
+        ctx.shadowColor = '#E5A8FF';
         ctx.shadowBlur = 12 * gs;
         ctx.lineWidth = 2.0;
         ctx.beginPath();
@@ -975,7 +975,7 @@ export class EvaHudRenderer {
         ctx.globalAlpha = env * 0.82;
         ctx.lineWidth = 3.2;
         ctx.strokeStyle = '#D87CFF';
-        ctx.shadowColor = '#C864FF';
+        ctx.shadowColor = '#C85CFF';
         ctx.shadowBlur = 18 * gs;
         for (const dir of [-1, 1]) {
           const xTop = cx + dir * (W * 0.08 + wingX);
@@ -985,82 +985,6 @@ export class EvaHudRenderer {
           ctx.lineTo(xBot, isVertical ? 540 : 410);
           ctx.stroke();
         }
-        ctx.restore();
-      }
-
-      // 2. TWIN LASER LOCK-ON BANNER IN UPPER CENTER GAP (0.12s -> 3.85s, zero panel collision!)
-      const envIn = smoothstep(0.08, 0.36, age);
-      const envOut = age > 3.35 ? 1 - smoothstep(3.35, 3.9, age) : 1;
-      const bannerAlpha = envIn * envOut;
-      if (bannerAlpha > 0.01) {
-        const typ = theme.typography;
-        const vt = this._visorT || 0;
-        const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
-        const by = isVertical ? Math.round(522 + m.topY) : Math.max(76, Math.round(80 - vt * 6 + m.topY));
-        const gapLeft = this._topGap?.leftEdge ?? 696;
-        const gapRight = this._topGap?.rightEdge ?? 1176;
-        const gapCx = isVertical ? cx : (gapLeft + gapRight) * 0.5;
-        const maxW = isVertical ? 540 : Math.min(404, Math.max(300, Math.round(gapRight - gapLeft - 24)));
-        const railW = maxW * (0.25 + 0.75 * envIn);
-        const bh = 62;
-        const pulse = 0.85 + 0.15 * Math.sin(age * 9.0);
-
-        ctx.save();
-        ctx.globalAlpha = bannerAlpha;
-
-        // Translucent dark-violet tactical plate
-        const plateGrad = ctx.createLinearGradient(gapCx - railW / 2, by, gapCx + railW / 2, by);
-        plateGrad.addColorStop(0, 'rgba(18, 6, 34, 0.15)');
-        plateGrad.addColorStop(0.18, 'rgba(18, 6, 34, 0.84)');
-        plateGrad.addColorStop(0.82, 'rgba(8, 28, 24, 0.84)');
-        plateGrad.addColorStop(1, 'rgba(8, 28, 24, 0.15)');
-        ctx.fillStyle = plateGrad;
-        ctx.fillRect(gapCx - railW / 2, by, railW, bh);
-
-        // Top & bottom glowing purple-to-emerald laser rails
-        const railGrad = ctx.createLinearGradient(gapCx - railW / 2, by, gapCx + railW / 2, by);
-        railGrad.addColorStop(0, 'rgba(216, 124, 255, 0)');
-        railGrad.addColorStop(0.2, '#D87CFF');
-        railGrad.addColorStop(0.5, '#FFFFFF');
-        railGrad.addColorStop(0.8, '#3EE896');
-        railGrad.addColorStop(1, 'rgba(62, 232, 150, 0)');
-        ctx.strokeStyle = railGrad;
-        ctx.shadowColor = '#D87CFF';
-        ctx.shadowBlur = 14 * gs * pulse;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(gapCx - railW / 2, by);
-        ctx.lineTo(gapCx + railW / 2, by);
-        ctx.moveTo(gapCx - railW / 2, by + bh);
-        ctx.lineTo(gapCx + railW / 2, by + bh);
-        ctx.stroke();
-
-        // Crisp PB title + time delta readout
-        const deltaPart = frame.hasDelta && Number.isFinite(frame.deltaSec)
-          ? `  ${formatDeltaSeconds(frame.deltaSec)}`
-          : '';
-        this.drawHudText(ctx, `★ NEW RECORD // PB`, gapCx, by + 23, {
-          font: typ.numericFont,
-          size: 19,
-          scaleX: 1,
-          color: '#E9BDFF',
-          glow: '#C864FF',
-          glowBlur: 10,
-          align: 'center',
-          weight: '700',
-          glowStrength: gs,
-        });
-        this.drawHudText(ctx, `${formatLapTime(hold.durationSec)}${deltaPart}`, gapCx, by + 51, {
-          font: typ.numericFont,
-          size: 27,
-          scaleX: 1,
-          color: '#D8FFE9',
-          glow: '#3EE896',
-          glowBlur: 12,
-          align: 'center',
-          weight: '700',
-          glowStrength: gs,
-        });
         ctx.restore();
       }
     });
@@ -2658,13 +2582,17 @@ export class EvaHudRenderer {
     let timerGlow = pal.primary;
     let lapStr = frame.lapNumber > 0 ? formatLapTime(frame.lapTimeSec) : '00:00.000';
 
+    const isPbHold = Boolean(hold && hold.isNewBest);
+    const pbFlashHigh = isPbHold && hold.ageSec < 2.4 ? Math.sin(hold.ageSec * Math.PI * 6.0) > -0.1 : true;
+    const pbPulse = isPbHold ? 0.82 + 0.18 * Math.sin(hold.ageSec * 8.5) : 1;
+
     if (hold) {
       lapStr = formatLapTime(hold.durationSec);
       if (hold.isNewBest) {
         lapLabel = hl.newRecord(hold.lapNumber);
-        labelColor = pal.magiOk;
-        timerLit = '#D8FFE9';
-        timerGlow = pal.magiOk;
+        labelColor = '#E7AFFF';
+        timerLit = pbFlashHigh ? '#FFFFFF' : '#DDA0FF';
+        timerGlow = '#D46CFF';
       } else {
         lapLabel = hl.lapFinished(hold.lapNumber);
         labelColor = pal.accentYellow;
@@ -2673,23 +2601,48 @@ export class EvaHudRenderer {
       }
     }
 
-    // Adaptive daylight scrim behind Lap Timer + BEST + DELTA so bright clouds NEVER wash out digits!
+    // Adaptive daylight scrim behind Lap Timer + BEST + DELTA (turns F1-Purple PB mode on NEW RECORD!)
     const isLightTiming = theme.chrome.plateTheme === 'light';
     const timingDimCol = isLightTiming ? (pal.textOnLight || '#223E8A') : pal.textDim;
-    if (backdropMode === 'none' && (theme.chrome.floatingScrim !== false || isLightTiming)) {
+    const scX = tx - 14;
+    const scY = ty - 2;
+    const scW = x + w - 8 - scX;
+    const scH = isLightTiming ? 228 : 224;
+    if (backdropMode === 'none' && (theme.chrome.floatingScrim !== false || isLightTiming || isPbHold)) {
       ctx.save();
-      const scX = tx - 14;
-      const scY = ty - 2;
-      const scW = x + w - 8 - scX;
-      const scH = isLightTiming ? 228 : 224;
       if (isLightTiming) {
-        ctx.fillStyle = pal.panelBg;
+        ctx.fillStyle = isPbHold ? 'rgba(246, 236, 255, 0.94)' : pal.panelBg;
         ctx.fillRect(scX, scY, scW, scH);
-        ctx.strokeStyle = pal.panelBorder;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = isPbHold ? '#9D4EDD' : pal.panelBorder;
+        ctx.lineWidth = isPbHold ? 2.2 : 1.6;
         ctx.strokeRect(scX, scY, scW, scH);
-        ctx.fillStyle = pal.primary;
-        ctx.fillRect(scX, scY, scW, 3);
+        ctx.fillStyle = isPbHold ? '#9D4EDD' : pal.primary;
+        ctx.fillRect(scX, scY, scW, isPbHold ? 4 : 3);
+      } else if (isPbHold) {
+        const pbFadeOut = hold.ageSec > 3.45 ? clamp01((3.95 - hold.ageSec) / 0.5) : 1;
+        const scGrad = ctx.createLinearGradient(scX, scY, scX, scY + scH);
+        scGrad.addColorStop(0, `rgba(42, 12, 78, ${(0.76 * pbFadeOut).toFixed(3)})`);
+        scGrad.addColorStop(0.75, `rgba(22, 8, 44, ${(0.62 * pbFadeOut).toFixed(3)})`);
+        scGrad.addColorStop(1, `rgba(12, 5, 24, ${(0.28 * pbFadeOut).toFixed(3)})`);
+        ctx.fillStyle = scGrad;
+        ctx.fillRect(scX, scY, scW, scH);
+
+        // Glowing F1-Purple top & bottom laser rails on the Timing Panel!
+        const railGrad = ctx.createLinearGradient(scX, scY, scX + scW, scY);
+        railGrad.addColorStop(0, 'rgba(216, 124, 255, 0.25)');
+        railGrad.addColorStop(0.5, '#F5D6FF');
+        railGrad.addColorStop(1, '#C85CFF');
+        ctx.globalAlpha = pbFadeOut * pbPulse;
+        ctx.strokeStyle = railGrad;
+        ctx.shadowColor = '#D46CFF';
+        ctx.shadowBlur = 14 * gs;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(scX, scY);
+        ctx.lineTo(scX + scW, scY);
+        ctx.moveTo(scX, scY + scH);
+        ctx.lineTo(scX + scW, scY + scH);
+        ctx.stroke();
       } else {
         const scGrad = ctx.createLinearGradient(scX, scY, scX, scY + scH);
         scGrad.addColorStop(0, 'rgba(3, 7, 15, 0.56)');
@@ -2705,9 +2658,9 @@ export class EvaHudRenderer {
       font: typ.labelFont || typ.kanjiFont,
       size: 17,
       scaleX: typ.labelFont ? 0.96 : 0.88,
-      color: isLightTiming && !hold ? pal.primary : labelColor,
+      color: isLightTiming ? (isPbHold ? '#7B2CBF' : (hold ? labelColor : pal.primary)) : labelColor,
       glow: hold ? timerGlow : null,
-      glowBlur: 8,
+      glowBlur: isPbHold ? 11 : 8,
       weight: '900',
       halo: !isLightTiming,
       glowStrength: gs,
@@ -2735,6 +2688,10 @@ export class EvaHudRenderer {
       ctx.restore();
     }
 
+    ctx.save();
+    if (isPbHold && !pbFlashHigh) {
+      ctx.globalAlpha = opacity * 0.52;
+    }
     this.drawSevenSegString(
       ctx,
       lapStr,
@@ -2744,11 +2701,12 @@ export class EvaHudRenderer {
       54,
       5.2,
       8.2,
-      isLightTiming && !hold ? '#0A1638' : timerLit,
-      isLightTiming ? 'rgba(18, 72, 232, 0.10)' : pal.unlitSeg,
+      isLightTiming ? (isPbHold ? (pbFlashHigh ? '#7B2CBF' : '#B57EDC') : (hold ? timerLit : '#0A1638')) : timerLit,
+      isLightTiming ? 'rgba(18, 72, 232, 0.10)' : (isPbHold ? 'rgba(216, 124, 255, 0.16)' : pal.unlitSeg),
       timerGlow,
-      isLightTiming ? 0 : gs
+      isLightTiming ? 0 : (isPbHold ? gs * (pbFlashHigh ? 1.45 : 0.8) : gs)
     );
+    ctx.restore();
 
     // Diagonal Prism Laser Sweep + Corner Lock-On Brackets across timer during 4s Lap Hold!
     if (hold && hold.ageSec < 3.95) {
@@ -2757,20 +2715,21 @@ export class EvaHudRenderer {
       const boxW = x + w - 12 - boxX;
       const boxH = 72;
       const sweepCol = hold.isNewBest ? '#D87CFF' : pal.accentYellow;
-      const coreCol = hold.isNewBest ? '#3EE896' : '#FFF8D6';
+      const coreCol = hold.isNewBest ? '#E7AFFF' : '#FFF8D6';
 
       // Corner targeting brackets locking onto the frozen lap time
       const lockIn = clamp01(hold.ageSec / 0.28);
       const lockOut = hold.ageSec > 3.45 ? clamp01((3.95 - hold.ageSec) / 0.5) : 1;
-      const bAlpha = lockIn * lockOut * 0.92;
+      const bAlpha = lockIn * lockOut * (isPbHold ? (pbFlashHigh ? 0.98 : 0.58) : 0.88);
       const spread = (1 - lockIn) * 18;
       if (bAlpha > 0.01) {
         ctx.save();
         ctx.globalAlpha = bAlpha;
-        ctx.strokeStyle = hold.isNewBest ? coreCol : sweepCol;
-        ctx.lineWidth = 2.4;
-        const bl = 14;
-        // Top-left & Bottom-right + Top-right & Bottom-left targeting corners
+        ctx.strokeStyle = isLightTiming && hold.isNewBest ? '#7B2CBF' : coreCol;
+        ctx.shadowColor = sweepCol;
+        ctx.shadowBlur = isLightTiming ? 0 : 10 * gs;
+        ctx.lineWidth = 2.6;
+        const bl = 15;
         ctx.beginPath();
         ctx.moveTo(boxX - spread, boxY + bl);
         ctx.lineTo(boxX - spread, boxY - spread);
@@ -2804,28 +2763,28 @@ export class EvaHudRenderer {
           ctx.beginPath();
           ctx.rect(boxX, boxY - 4, boxW, boxH + 8);
           ctx.clip();
-          const grad = ctx.createLinearGradient(beamX - 48, boxY, beamX + 26, boxY);
+          const grad = ctx.createLinearGradient(beamX - 52, boxY, beamX + 28, boxY);
           grad.addColorStop(0, 'rgba(216, 124, 255, 0)');
-          grad.addColorStop(0.55, hold.isNewBest ? 'rgba(216, 124, 255, 0.42)' : 'rgba(255, 232, 120, 0.34)');
-          grad.addColorStop(0.85, hold.isNewBest ? 'rgba(62, 232, 150, 0.72)' : 'rgba(255, 255, 255, 0.65)');
+          grad.addColorStop(0.55, hold.isNewBest ? 'rgba(200, 92, 255, 0.48)' : 'rgba(255, 232, 120, 0.34)');
+          grad.addColorStop(0.85, hold.isNewBest ? 'rgba(246, 212, 255, 0.80)' : 'rgba(255, 255, 255, 0.65)');
           grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          ctx.globalAlpha = fade * 0.95;
+          ctx.globalAlpha = fade * 0.96;
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.moveTo(beamX - 48, boxY + boxH + 4);
+          ctx.moveTo(beamX - 52, boxY + boxH + 4);
           ctx.lineTo(beamX - 24, boxY - 4);
-          ctx.lineTo(beamX + 26, boxY - 4);
+          ctx.lineTo(beamX + 28, boxY - 4);
           ctx.lineTo(beamX + 2, boxY + boxH + 4);
           ctx.closePath();
           ctx.fill();
 
           ctx.strokeStyle = '#FFFFFF';
           ctx.shadowColor = sweepCol;
-          ctx.shadowBlur = 16;
-          ctx.lineWidth = 3;
+          ctx.shadowBlur = 18;
+          ctx.lineWidth = 3.2;
           ctx.beginPath();
           ctx.moveTo(beamX - 10, boxY + boxH + 4);
-          ctx.lineTo(beamX + 14, boxY - 4);
+          ctx.lineTo(beamX + 16, boxY - 4);
           ctx.stroke();
           ctx.restore();
         }
@@ -2834,7 +2793,6 @@ export class EvaHudRenderer {
 
     // Best Lap & Delta (avoid repeating the exact same timestamp during NEW RECORD hold!)
     const bestY = ty + 118;
-    const isPbHold = Boolean(hold && hold.isNewBest);
     const bestRowLabel = isPbHold ? 'PREV BEST' : hl.bestLap;
     const bestStr = isPbHold
       ? (hold.prevBestSec ? formatLapTime(hold.prevBestSec) : 'SESSION PB')
@@ -2852,9 +2810,9 @@ export class EvaHudRenderer {
       font: typ.numericFont,
       size: 31,
       scaleX: 1,
-      color: isLightTiming ? '#0A1638' : pal.primary,
-      glow: isLightTiming ? null : pal.primary,
-      glowBlur: 8,
+      color: isLightTiming ? (isPbHold ? '#7B2CBF' : '#0A1638') : (isPbHold ? '#E7AFFF' : pal.primary),
+      glow: isLightTiming ? null : (isPbHold ? '#C85CFF' : pal.primary),
+      glowBlur: 9,
       align: 'right',
       weight: '700',
       halo: !isLightTiming,
@@ -2864,7 +2822,7 @@ export class EvaHudRenderer {
     const dy = ty + 154;
     const hasDelta = hold ? Boolean(frame.hasDelta) : Boolean(frame.hasLiveDelta ?? frame.hasDelta);
     const dSec = hasDelta ? (hold ? frame.deltaSec : (frame.liveDeltaSec ?? frame.deltaSec)) : 0;
-    const dCol = !hasDelta ? timingDimCol : dSec <= 0 ? pal.magiOk : pal.danger;
+    const dCol = !hasDelta ? timingDimCol : isPbHold ? (isLightTiming ? '#7B2CBF' : '#E7AFFF') : (dSec <= 0 ? pal.magiOk : pal.danger);
     const displayLapNum = hold ? hold.lapNumber : frame.lapNumber;
     const dText = hasDelta ? formatDeltaSeconds(dSec) : displayLapNum === 1 ? 'BASE LAP' : '±0.00s';
 
@@ -2940,25 +2898,25 @@ export class EvaHudRenderer {
           const px = tx + idx * (pillW + pillGap);
           const isBest = lapItem.isBestSoFar;
           const pillFill = isLightTiming
-            ? (isBest ? pal.primary : 'rgba(18, 72, 232, 0.10)')
+            ? (isBest ? (isPbHold ? '#7B2CBF' : pal.primary) : 'rgba(18, 72, 232, 0.10)')
             : isMonolithPill
               ? (isBest ? 'rgba(46, 36, 15, 0.90)' : 'rgba(10, 9, 12, 0.82)')
-              : (isBest ? 'rgba(12, 46, 30, 0.82)' : 'rgba(4, 10, 20, 0.72)');
+              : (isBest ? 'rgba(64, 18, 108, 0.86)' : 'rgba(4, 10, 20, 0.72)');
           const borderCol = isLightTiming
-            ? (isBest ? pal.primary : 'rgba(18, 72, 232, 0.36)')
+            ? (isBest ? (isPbHold ? '#9D4EDD' : pal.primary) : 'rgba(18, 72, 232, 0.36)')
             : isMonolithPill
               ? (isBest ? pal.secondary : 'rgba(200, 164, 86, 0.32)')
-              : (isBest ? pal.magiOk : 'rgba(255, 255, 255, 0.28)');
+              : (isBest ? '#D87CFF' : 'rgba(255, 255, 255, 0.28)');
           const lapNumCol = isLightTiming
             ? (isBest ? '#D6FF00' : timingDimCol)
             : isMonolithPill
               ? (isBest ? pal.secondary : pal.textDim)
-              : (isBest ? pal.magiOk : pal.textDim);
+              : (isBest ? '#E7AFFF' : pal.textDim);
           const textCol = isLightTiming
             ? (isBest ? '#FFFFFF' : '#0A1638')
             : isMonolithPill
               ? (isBest ? '#FFF2CC' : pal.primaryBright)
-              : (isBest ? '#D8FFE9' : pal.primaryBright);
+              : (isBest ? '#F8EBFF' : pal.primaryBright);
 
           ctx.save();
           ctx.fillStyle = pillFill;
@@ -5634,13 +5592,16 @@ export class EvaHudRenderer {
     let timerGlow = pal.primary;
     let lapStr = frame.lapNumber > 0 ? formatLapTime(frame.lapTimeSec) : '00:00.000';
 
+    const isPbHold = Boolean(hold && hold.isNewBest);
+    const pbFlashHigh = isPbHold && hold.ageSec < 2.4 ? Math.sin(hold.ageSec * Math.PI * 6.0) > -0.1 : true;
+
     if (hold) {
       lapStr = formatLapTime(hold.durationSec);
       if (hold.isNewBest) {
         lapLabel = hl.newRecord(hold.lapNumber);
-        labelColor = pal.magiOk;
-        timerLit = '#D8FFE9';
-        timerGlow = pal.magiOk;
+        labelColor = '#E7AFFF';
+        timerLit = pbFlashHigh ? '#FFFFFF' : '#DDA0FF';
+        timerGlow = '#D46CFF';
       } else {
         lapLabel = hl.lapFinished(hold.lapNumber);
         labelColor = pal.accentYellow;
@@ -5655,13 +5616,31 @@ export class EvaHudRenderer {
 
     ctx.save();
     if (isLightTiming) {
-      ctx.fillStyle = pal.panelBg;
+      ctx.fillStyle = isPbHold ? 'rgba(246, 236, 255, 0.94)' : pal.panelBg;
       ctx.fillRect(tx, ty, tw, th);
-      ctx.strokeStyle = pal.panelBorder;
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = isPbHold ? '#9D4EDD' : pal.panelBorder;
+      ctx.lineWidth = isPbHold ? 2.2 : 1.6;
       ctx.strokeRect(tx, ty, tw, th);
-      ctx.fillStyle = pal.primary;
-      ctx.fillRect(tx, ty, tw, 3.5);
+      ctx.fillStyle = isPbHold ? '#9D4EDD' : pal.primary;
+      ctx.fillRect(tx, ty, tw, isPbHold ? 4 : 3.5);
+    } else if (isPbHold) {
+      const pbFadeOut = hold.ageSec > 3.45 ? clamp01((3.95 - hold.ageSec) / 0.5) : 1;
+      const scGrad = ctx.createLinearGradient(tx, ty, tx, ty + th);
+      scGrad.addColorStop(0, `rgba(42, 12, 78, ${(0.80 * pbFadeOut).toFixed(3)})`);
+      scGrad.addColorStop(0.85, `rgba(22, 8, 44, ${(0.64 * pbFadeOut).toFixed(3)})`);
+      scGrad.addColorStop(1, `rgba(12, 5, 24, ${(0.30 * pbFadeOut).toFixed(3)})`);
+      ctx.fillStyle = scGrad;
+      ctx.fillRect(tx, ty, tw, th);
+      ctx.strokeStyle = '#D87CFF';
+      ctx.shadowColor = '#D46CFF';
+      ctx.shadowBlur = 12 * gs;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx + tw, ty);
+      ctx.moveTo(tx, ty + th);
+      ctx.lineTo(tx + tw, ty + th);
+      ctx.stroke();
     } else if (isMonolithPill) {
       ctx.fillStyle = pal.panelBg;
       ctx.fillRect(tx, ty, tw, th);
@@ -5685,17 +5664,21 @@ export class EvaHudRenderer {
       font: typ.labelFont || typ.kanjiFont,
       size: 16,
       scaleX: typ.labelFont ? 0.96 : 0.88,
-      color: isLightTiming && !hold ? pal.primary : labelColor,
+      color: isLightTiming ? (isPbHold ? '#7B2CBF' : (hold ? labelColor : pal.primary)) : labelColor,
       glow: hold ? timerGlow : null,
-      glowBlur: 8,
+      glowBlur: isPbHold ? 11 : 8,
       weight: '900',
       halo: !isLightTiming,
       glowStrength: gs,
     });
 
-    // Scale 7-segment timer width cleanly to fit iw
+    // Scale 7-segment timer width cleanly to fit iw (flashes on NEW RECORD PB!)
     const segDigitW = Math.min(28, Math.floor((iw - 62) / 9.2));
     const segDigitH = Math.round(segDigitW * 1.92);
+    ctx.save();
+    if (isPbHold && !pbFlashHigh) {
+      ctx.globalAlpha = opacity * 0.52;
+    }
     this.drawSevenSegString(
       ctx,
       lapStr,
@@ -5705,21 +5688,21 @@ export class EvaHudRenderer {
       segDigitH,
       Math.max(4.4, segDigitW * 0.19),
       Math.max(6.5, segDigitW * 0.28),
-      isLightTiming ? (hold?.isNewBest ? pal.primary : '#0A1638') : timerLit,
-      isLightTiming ? 'rgba(18, 72, 232, 0.10)' : pal.unlitSeg,
+      isLightTiming ? (isPbHold ? (pbFlashHigh ? '#7B2CBF' : '#B57EDC') : '#0A1638') : timerLit,
+      isLightTiming ? 'rgba(18, 72, 232, 0.10)' : (isPbHold ? 'rgba(216, 124, 255, 0.16)' : pal.unlitSeg),
       timerGlow,
-      isLightTiming ? 0 : gs
+      isLightTiming ? 0 : (isPbHold ? gs * (pbFlashHigh ? 1.45 : 0.8) : gs)
     );
+    ctx.restore();
 
     // BEST + DELTA compact two-column telemetry row
     const rowY = ty + 38 + segDigitH + 22;
-    const isPbHold = Boolean(hold && hold.isNewBest);
     const bestStr = isPbHold
       ? (hold.prevBestSec ? formatLapTime(hold.prevBestSec) : 'SESSION PB')
       : (frame.bestLapSec ? formatLapTime(frame.bestLapSec) : '--:--.---');
     const hasDelta = hold ? Boolean(frame.hasDelta) : Boolean(frame.hasLiveDelta ?? frame.hasDelta);
     const dSec = hasDelta ? (hold ? frame.deltaSec : (frame.liveDeltaSec ?? frame.deltaSec)) : 0;
-    const dCol = !hasDelta ? timingDimCol : dSec <= 0 ? pal.magiOk : pal.danger;
+    const dCol = !hasDelta ? timingDimCol : isPbHold ? (isLightTiming ? '#7B2CBF' : '#E7AFFF') : (dSec <= 0 ? pal.magiOk : pal.danger);
     const displayLapNum = hold ? hold.lapNumber : frame.lapNumber;
     const dText = hasDelta ? formatDeltaSeconds(dSec) : displayLapNum === 1 ? 'BASE LAP' : '±0.00s';
 
