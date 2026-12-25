@@ -9,11 +9,11 @@ const videoEl = document.getElementById('videoEl');
 const demoBgCanvas = document.getElementById('demoBgCanvas');
 const demoBgCtx = demoBgCanvas ? demoBgCanvas.getContext('2d') : null;
 const hudCanvas = document.getElementById('hudCanvas');
-// Preview runs at crisp 1280x720 (2.25x faster WebGL texture upload & 2D raster at 60fps);
-// Backend Skia Render Queue always renders full native 1920x1080!
+// Full native 1920x1080 preview matching Backend Skia export 1:1 in sharpness
+// (runs at silky 60fps thanks to axis-aligned offscreen panel caching & zero-MSAA WebGL visor warp!)
 const hudSourceCanvas = document.createElement('canvas');
-hudSourceCanvas.width = 1280;
-hudSourceCanvas.height = 720;
+hudSourceCanvas.width = 1920;
+hudSourceCanvas.height = 1080;
 const ctx = hudSourceCanvas.getContext('2d', { alpha: true });
 const visorGl = new VisorWarpGL(hudCanvas);
 const fallback2dCtx = visorGl.ready ? null : hudCanvas.getContext('2d');

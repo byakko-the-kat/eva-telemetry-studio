@@ -235,9 +235,9 @@ const HUD_LOCALE = {
     gearTitleZh: '主変速機',
     speedLabel: 'SPEED // 速度',
     rpmLabel: '回転数 RPM',
-    thrLabel: 'アクセル THR',
-    brkLabel: 'ブレーキ BRK',
-    traceLabel: '5s ペダル波形 INPUT TRACE',
+    thrLabel: '出力 THR',
+    brkLabel: '制動 BRK',
+    traceLabel: '5s 入力波形 INPUT TRACE',
     gRadarLabel: 'G-FORCE // 加速度レーダー',
     latLabel: '横G LAT',
     lonLabel: '縦G LON',
@@ -2871,7 +2871,7 @@ export class EvaHudRenderer {
 
     ctx.shadowBlur = 0;
     ctx.fillStyle = 'rgba(2, 6, 14, 0.72)';
-    ctx.fillRect(tx + 4, ty + 3, 128, 14);
+    ctx.fillRect(tx + 4, ty + 3, 140, 14);
     this.drawHudText(ctx, hl.traceLabel, tx + 8, ty + 13, {
       font: typ.numericFont,
       size: 11,
@@ -2897,17 +2897,18 @@ export class EvaHudRenderer {
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
 
+    const labelScale = label.length > 7 ? 0.72 : 0.85;
     this.drawHudText(ctx, label, x, y + 17, {
       font: typ.kanjiFont,
       size: 14,
-      scaleX: 0.85,
+      scaleX: labelScale,
       color: pal.textDim,
       weight: '800',
       glowStrength: gs,
     });
 
-    const barX = x + 74;
-    const barW = w - 122;
+    const barX = x + 76;
+    const barW = w - 124;
     const barH = 18;
     const segs = 16;
     const gap = 3;
