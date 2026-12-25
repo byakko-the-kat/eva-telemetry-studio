@@ -83,26 +83,31 @@ export class TelemetryEngine {
       rawSectorsByLap.push({ lapNumber: lap.lapNumber, secs });
     }
 
-    // Reference sector times from overall best lap (for green/amber/purple color coding)
-    const refLapSectors =
-      this.bestLap
-        ? rawSectorsByLap.find((x) => x.lapNumber === this.bestLap.lapNumber)?.secs
-        : null;
-
+    // Chronological + Session-Purple F1 Sector Coloring:
+    //  - 'purple': Overall fastest sector of the entire session
+    //  - 'green':  New personal best sector so far (or initial Lap 1 baseline)
+    //  - 'amber':  Slower than best sector achieved so far
+    const runningBestSector = [Infinity, Infinity, Infinity];
     this.allSectorEvents = [];
     for (const entry of rawSectorsByLap) {
       const enriched = entry.secs.map((s, idx) => {
-        const bestSec = this.bestSectorTimes[idx];
-        const refSec = refLapSectors ? refLapSectors[idx].durationSec : bestSec;
-        const isPurple = Math.abs(s.durationSec - bestSec) < 0.005;
-        const deltaSec = s.durationSec - refSec;
+        const sessionBest = this.bestSectorTimes[idx];
+        const prevBest = runningBestSector[idx];
+        const isPurple = Math.abs(s.durationSec - sessionBest) < 0.005;
+        const isFirstLap = !Number.isFinite(prevBest);
+        const deltaSec = isFirstLap ? 0 : s.durationSec - prevBest;
+        const isPersonalBest = isFirstLap || s.durationSec <= prevBest + 0.005;
+        if (s.durationSec > 5 && s.durationSec < runningBestSector[idx]) {
+          runningBestSector[idx] = s.durationSec;
+        }
         const ev = {
           lapNumber: entry.lapNumber,
           sector: s.sector,
           endUtc: s.endUtc,
           durationSec: s.durationSec,
           deltaSec,
-          colorState: isPurple ? 'purple' : deltaSec <= 0 ? 'green' : 'amber',
+          hasPrevRef: !isFirstLap,
+          colorState: isPurple ? 'purple' : isPersonalBest ? 'green' : 'amber',
         };
         this.allSectorEvents.push(ev);
         return ev;
@@ -193,13 +198,20 @@ export class TelemetryEngine {
       }
     }
 
-    // Current lap's completed sector states (for persistent S1/S2/S3 pips)
-    const activeLapNum = activeLap ? activeLap.lapNumber : lapHold ? lapHold.lapNumber : 0;
-    const lapSecList = this.lapSectors.get(activeLapNum) || [];
+    // Keep S1/S2/S3 strictly synchronized with `lapHold` during the 4s Start/Finish freeze!
+    // Otherwise crossing S/F immediately wipes S1/S2/S3 to blank grey while the timer & S3 popup still show the finished lap.
+    const displayLapNum = lapHold ? lapHold.lapNumber : activeLap ? activeLap.lapNumber : 0;
+    const lapSecList = this.lapSectors.get(displayLapNum) || [];
+    let currentSectorIdx = -1;
     const sectorStates = [0, 1, 2].map((idx) => {
       const secEv = lapSecList[idx];
-      if (!secEv || utcSec < secEv.endUtc) return 'pending';
-      return secEv.colorState;
+      if (!secEv) return 'pending';
+      if (lapHold || utcSec >= secEv.endUtc) return secEv.colorState;
+      if (currentSectorIdx === -1) {
+        currentSectorIdx = idx;
+        return 'active';
+      }
+      return 'pending';
     });
 
     const speedKph = lerp(s0.speedKph, s1.speedKph, f);

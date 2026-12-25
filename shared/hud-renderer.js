@@ -2051,26 +2051,36 @@ export class EvaHudRenderer {
       const sy = barY + 20;
       const states = frame.sectorStates || ['pending', 'pending', 'pending'];
       const colorForState = (s) =>
-        s === 'purple' ? pal.sectorPurple : s === 'green' ? pal.magiOk : s === 'amber' ? pal.magiWarn : 'rgba(255,255,255,0.24)';
+        s === 'purple'
+          ? pal.sectorPurple
+          : s === 'green'
+            ? pal.magiOk
+            : s === 'amber'
+              ? pal.magiWarn
+              : s === 'active'
+                ? pal.primary
+                : 'rgba(255,255,255,0.24)';
 
       states.forEach((stState, idx) => {
         const px = tx + idx * 46;
         const sc = colorForState(stState);
+        const isDone = stState === 'purple' || stState === 'green' || stState === 'amber';
+        const isActive = stState === 'active';
         ctx.save();
-        ctx.fillStyle = stState === 'pending' ? 'rgba(0,0,0,0.42)' : sc;
-        ctx.globalAlpha = stState === 'pending' ? opacity : 0.24 * opacity;
+        ctx.fillStyle = isDone ? sc : isActive ? pal.primary : 'rgba(0,0,0,0.42)';
+        ctx.globalAlpha = isDone ? 0.30 * opacity : isActive ? 0.14 * opacity : opacity;
         ctx.fillRect(px, sy, 40, 22);
         ctx.globalAlpha = opacity;
         ctx.strokeStyle = sc;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = isActive ? 1.8 : 1.5;
         ctx.strokeRect(px, sy, 40, 22);
         this.drawHudText(ctx, `S${idx + 1}`, px + 20, sy + 16, {
           font: typ.numericFont,
           size: 15,
           scaleX: 1,
-          color: stState === 'pending' ? pal.textDim : '#FFFFFF',
-          glow: stState === 'pending' ? null : sc,
-          glowBlur: 6,
+          color: isDone ? '#FFFFFF' : isActive ? pal.primaryBright : pal.textDim,
+          glow: isDone || isActive ? sc : null,
+          glowBlur: isDone ? 7 : 5,
           align: 'center',
           weight: '700',
           halo: false,
@@ -2084,7 +2094,9 @@ export class EvaHudRenderer {
         const fade = sp.ageSec > 2.5 ? 1 - (sp.ageSec - 2.5) / 0.5 : 1;
         const sc = colorForState(sp.colorState);
         const sign = sp.deltaSec <= 0 ? '-' : '+';
-        const splitStr = `S${sp.sector} ${sp.durationSec.toFixed(2)}s (${sign}${Math.abs(sp.deltaSec).toFixed(2)})`;
+        const splitStr = sp.hasPrevRef
+          ? `S${sp.sector} ${sp.durationSec.toFixed(2)}s (${sign}${Math.abs(sp.deltaSec).toFixed(2)})`
+          : `S${sp.sector} ${sp.durationSec.toFixed(2)}s (BASE)`;
         ctx.save();
         ctx.globalAlpha = fade * opacity;
         this.drawHudText(ctx, splitStr, x + w - 18, sy + 17, {
