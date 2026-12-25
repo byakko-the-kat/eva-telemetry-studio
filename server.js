@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseTelemetryFile, recomputeLapsForPayload } from './lib/vbo-parser.js';
 import { probeGoProVideo } from './lib/gopro-sync.js';
+import { extractGoProTelemetry } from './lib/gopro-telemetry.js';
 import { RenderQueue } from './lib/render-queue.js';
 import { DEMO_PROJECT_ID, buildDemoSessionPayload } from './lib/demo-session.js';
 
@@ -107,14 +108,16 @@ function readSessionRegistryRaw() {
   if (!fs.existsSync(REGISTRY_FILE)) return [];
   try {
     const raw = JSON.parse(fs.readFileSync(REGISTRY_FILE, 'utf8'));
-    return Array.isArray(raw) ? raw.filter((item) => item && item.mp4Path && item.vboPath) : [];
+    return Array.isArray(raw) ? raw.filter((item) => item && item.mp4Path) : [];
   } catch {
     return [];
   }
 }
 
 function loadSessionRegistry() {
-  return readSessionRegistryRaw().filter((item) => fs.existsSync(item.mp4Path) && fs.existsSync(item.vboPath));
+  return readSessionRegistryRaw().filter(
+    (item) => fs.existsSync(item.mp4Path) && (!item.vboPath || fs.existsSync(item.vboPath))
+  );
 }
 
 function saveSessionRegistry(entries) {
@@ -132,11 +135,11 @@ function pickMacOsPath(kind) {
     }
     let script;
     if (kind === 'folder') {
-      script = 'POSIX path of (choose folder with prompt "選擇包含 GoPro MP4 與 VBO/CSV 的資料夾")';
+      script = 'POSIX path of (choose folder with prompt "選擇包含賽道影片與遙測檔的資料夾")';
     } else if (kind === 'video') {
       script = 'POSIX path of (choose file with prompt "選擇 GoPro / 賽道影片 (.MP4 / .MOV)" of type {"public.mpeg-4", "com.apple.quicktime-movie", "mp4", "mov"})';
     } else {
-      script = 'POSIX path of (choose file with prompt "選擇 Dragy (.vbo) 或 RaceChrono (.csv) 數據檔")';
+      script = 'POSIX path of (choose file with prompt "選擇遙測數據檔 (.vbo / .csv / .gpx)")';
     }
     execFile('osascript', ['-e', script], { timeout: 120000 }, (err, stdout) => {
       if (err) {
@@ -160,7 +163,7 @@ function discoverProjects(forceRefresh = false) {
 
   // 1. User-imported local sessions from .sessions-registry.json (shown first!)
   for (const item of loadSessionRegistry()) {
-    const key = `${item.mp4Path}|${item.vboPath}`;
+    const key = `${item.mp4Path}|${item.vboPath || 'gopro-gpmf'}`;
     if (seen.has(key)) continue;
     seen.add(key);
     usedIds.add(item.id);
@@ -168,10 +171,11 @@ function discoverProjects(forceRefresh = false) {
       id: item.id,
       label: item.label || path.basename(path.dirname(item.mp4Path)),
       mp4Path: item.mp4Path,
-      vboPath: item.vboPath,
+      vboPath: item.vboPath || null,
       mp4Name: path.basename(item.mp4Path),
-      vboName: path.basename(item.vboPath),
+      vboName: item.vboPath ? path.basename(item.vboPath) : 'GoPro GPMF (GPS+IMU)',
       imported: true,
+      goproStandalone: !item.vboPath,
     });
   }
 
@@ -192,7 +196,7 @@ function discoverProjects(forceRefresh = false) {
         if (!skipDirs.has(ent.name)) walk(rootBase, full, depth + 1);
       } else if (ent.isFile()) {
         if (/\.(mp4|mov)$/i.test(ent.name)) mp4s.push(full);
-        else if (/\.(vbo|csv)$/i.test(ent.name)) vbos.push(full);
+        else if (/\.(vbo|csv|gpx)$/i.test(ent.name)) vbos.push(full);
       }
     }
     if (mp4s.length && vbos.length) {
@@ -268,7 +272,7 @@ function getProjectData(projectId) {
     return { project: demoPayloadCache.project, data: demoPayloadCache };
   }
 
-  const cacheKey = `${proj.mp4Path}|${proj.vboPath}`;
+  const cacheKey = `${proj.mp4Path}|${proj.vboPath || 'gopro-gpmf'}`;
   if (projectCache.has(cacheKey)) {
     const cached = projectCache.get(cacheKey);
     // Refresh LRU order
@@ -280,7 +284,15 @@ function getProjectData(projectId) {
   const video = probeGoProVideo(proj.mp4Path);
   const overrides = loadSfOverrides();
   const customSf = overrides[cacheKey] || null;
-  const vbo = parseTelemetryFile(proj.vboPath, { customSf });
+  let vbo;
+  if (proj.vboPath) {
+    vbo = parseTelemetryFile(proj.vboPath, { customSf });
+  } else {
+    const gp = extractGoProTelemetry(proj.mp4Path, video, { customSf });
+    vbo = gp.payload;
+    video.videoStartUtcSec = gp.videoStartUtcSec;
+    video.syncMethod = gp.syncMethod;
+  }
   if (proj.isDemo && proj.hasVideo) {
     // 3D Blender NERV Simulator Demo is rendered frame-locked to vbo.meta.startUtcSec (t=0)
     video.videoStartUtcSec = vbo.meta.startUtcSec;
@@ -537,7 +549,7 @@ const server = http.createServer(async (req, res) => {
         if (loaded.project.isDemo && !loaded.project.hasVideo) {
           return sendJson(res, 400, { error: 'Built-in synthetic demo uses a fixed test circuit.' });
         }
-        const cacheKey = `${loaded.project.mp4Path}|${loaded.project.vboPath}`;
+        const cacheKey = `${loaded.project.mp4Path}|${loaded.project.vboPath || 'gopro-gpmf'}`;
         const overrides = loadSfOverrides();
         let customSf = null;
         if (body.reset) {
@@ -571,9 +583,9 @@ const server = http.createServer(async (req, res) => {
         if (!selected) return sendJson(res, 200, { cancelled: true });
 
         if (kind === 'folder') {
-          const entries = fs.readdirSync(selected);
+          const entries = fs.readdirSync(selected).filter((f) => !f.startsWith('.')).sort((a, b) => a.localeCompare(b));
           const mp4 = entries.find((f) => /\.(mp4|mov)$/i.test(f));
-          const vbo = entries.find((f) => /\.(vbo|csv)$/i.test(f));
+          const vbo = entries.find((f) => /\.(vbo|csv|gpx)$/i.test(f));
           return sendJson(res, 200, {
             cancelled: false,
             folderPath: selected,
@@ -605,7 +617,7 @@ const server = http.createServer(async (req, res) => {
             if (m) mp4Path = path.join(folderPath, m);
           }
           if (!vboPath) {
-            const v = entries.find((f) => /\.(vbo|csv)$/i.test(f));
+            const v = entries.find((f) => /\.(vbo|csv|gpx)$/i.test(f));
             if (v) vboPath = path.join(folderPath, v);
           }
         }
@@ -618,19 +630,35 @@ const server = http.createServer(async (req, res) => {
         ) {
           return sendJson(res, 400, { error: 'Please provide a valid local video file path (.MP4 / .MOV).' });
         }
-        if (
-          !vboPath ||
-          !/\.(vbo|csv)$/i.test(vboPath) ||
-          !fs.existsSync(vboPath) ||
-          !fs.statSync(vboPath).isFile()
-        ) {
-          return sendJson(res, 400, { error: 'Please provide a valid local telemetry file path (.vbo / .csv).' });
+
+        if (vboPath) {
+          if (
+            !/\.(vbo|csv|gpx)$/i.test(vboPath) ||
+            !fs.existsSync(vboPath) ||
+            !fs.statSync(vboPath).isFile()
+          ) {
+            return sendJson(res, 400, {
+              error: 'Please provide a valid local telemetry file (.vbo / .csv / .gpx), or leave blank for GoPro GPMF built-in GPS+IMU.',
+            });
+          }
+        } else {
+          // Standalone GoPro GPMF mode: verify the video actually contains an embedded gpmd stream
+          const video = probeGoProVideo(mp4Path);
+          if (!video.hasGpmd) {
+            return sendJson(res, 400, {
+              error: 'No embedded GoPro GPMF telemetry found in this video. Please provide a .vbo / .csv / .gpx telemetry file.',
+            });
+          }
+          vboPath = null;
         }
 
-        const label = (body.label || path.basename(path.dirname(mp4Path)) || path.basename(mp4Path)).trim();
+        const defaultBaseLabel = path.basename(path.dirname(mp4Path)) || path.basename(mp4Path);
+        const label = (body.label || (vboPath ? defaultBaseLabel : `${path.parse(mp4Path).name} (GoPro GPMF)`)).trim();
         const id = `imp_${Date.now().toString(36)}`;
         // Preserve unplugged external-drive sessions when updating registry
-        const reg = readSessionRegistryRaw().filter((x) => !(x.mp4Path === mp4Path && x.vboPath === vboPath));
+        const reg = readSessionRegistryRaw().filter(
+          (x) => !(x.mp4Path === mp4Path && (x.vboPath || null) === (vboPath || null))
+        );
         const entry = { id, label, mp4Path, vboPath };
         reg.unshift(entry);
         saveSessionRegistry(reg);
@@ -649,7 +677,7 @@ const server = http.createServer(async (req, res) => {
       const removed = reg.find((x) => x.id === targetId);
       const next = reg.filter((x) => x.id !== targetId);
       if (removed) {
-        projectCache.delete(`${removed.mp4Path}|${removed.vboPath}`);
+        projectCache.delete(`${removed.mp4Path}|${removed.vboPath || 'gopro-gpmf'}`);
       }
       saveSessionRegistry(next);
       invalidateProjectsCache();

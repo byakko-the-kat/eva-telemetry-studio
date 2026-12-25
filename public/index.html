@@ -484,10 +484,10 @@
         <button type="button" class="btn btn-icon-close" id="closeImportBtn" aria-label="Close">✕</button>
       </div>
       <div class="dialog-body">
-        <p class="hint" data-i18n="importHint">直接讀取本機檔案路徑（不複製大檔），支援 GoPro / DJI / Insta360 MP4/MOV、Dragy Lap .vbo 與 RaceChrono .csv，自動辨識全球 46 條熱門賽道。</p>
+        <p class="hint" data-i18n="importHint">直接讀取本機檔案路徑（不複製大檔）：純 GoPro 影片可留空遙測欄直接提取內建 GPS + 陀螺儀；亦支援 Dragy .vbo、RaceChrono / AiM / RaceBox .csv 與 .gpx，自動辨識全球 46 條賽道。</p>
 
         <div class="import-quick">
-          <button type="button" class="btn btn-play" id="pickFolderBtn" data-i18n="pickFolder">從資料夾一鍵配對 MP4 + VBO/CSV…</button>
+          <button type="button" class="btn btn-play" id="pickFolderBtn" data-i18n="pickFolder">從資料夾一鍵配對 MP4 + 遙測檔…</button>
         </div>
 
         <div class="field">
@@ -499,9 +499,9 @@
         </div>
 
         <div class="field">
-          <label for="importVboInput" data-i18n="lblImportVbo">遙測數據路徑 (Dragy .vbo / RaceChrono .csv)</label>
+          <label for="importVboInput" data-i18n="lblImportVbo">遙測數據路徑（純 GoPro 可留空 · .vbo / .csv / .gpx）</label>
           <div class="path-row">
-            <input type="text" id="importVboInput" placeholder="/Users/.../dragylap.vbo" />
+            <input type="text" id="importVboInput" placeholder="留空自動讀取 GoPro GPMF，或填 /Users/.../dragylap.vbo" />
             <button type="button" class="btn btn-inline" id="pickTelemetryBtn" data-i18n="pickFile">選擇…</button>
           </div>
         </div>

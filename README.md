@@ -17,10 +17,10 @@
 
 <p align="center">
   <code>10 Built-in Themes</code> &nbsp;·&nbsp;
-  <code>5 UI &amp; HUD Languages</code> &nbsp;·&nbsp;
-  <code>46 Circuits</code> &nbsp;·&nbsp;
-  <code>Built-in 3D Simulator Demo</code> &nbsp;·&nbsp;
-  <code>macOS / Windows / Linux</code>
+  <code>16:9 &amp; 9:16 Reels</code> &nbsp;·&nbsp;
+  <code>Standalone GoPro GPS+IMU</code> &nbsp;·&nbsp;
+  <code>5 Languages</code> &nbsp;·&nbsp;
+  <code>46 Circuits</code>
 </p>
 
 https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
@@ -38,7 +38,7 @@ npm install
 npm start
 ```
 
-Open **http://127.0.0.1:4000** — Studio boots straight into a built-in **3D NERV Simulator Demo** (with cockpit steering & telemetry-driven audio so you can test all 10 themes and real FFmpeg export immediately), then click **`+ Import`** to load your local footage & telemetry with zero file uploads.
+Open **http://127.0.0.1:4000** — or simply double-click **`Start EVA Studio.command`** (macOS) / **`Start EVA Studio.bat`** (Windows) to auto-install dependencies, launch the server, and open Studio in your browser! Studio boots straight into a built-in **3D NERV Simulator Demo** (with cockpit steering & telemetry-driven audio so you can test all 10 themes and real FFmpeg export immediately), then click **`+ Import`** to load your local footage (standalone GoPro `.MP4` works with zero external telemetry file!).
 
 ---
 
@@ -122,7 +122,9 @@ Every preset ships with its own color system, typography, RPM bar geometry, gear
 | **NERV Tactical Timeline** | Scrubber with per-lap segments, F1-purple PB indicator, speed-terrain sparkline, auto-clustered brake/apex/overheat pins, hover telemetry readout, and magnetic draggable `IN / OUT` handles. |
 | **Works With Any Car** | Auto-clusters `RPM / Speed` peaks to learn gearbox ratios and redline for any vehicle (5MT–10AT or EV). Degrades cleanly on GPS-only sessions without OBD. |
 | **Combat FX & PB Outro Card** | Full-throttle speed streaks, hard-braking crimson tunnel, apex centrifugal arc, upshift/downshift pulses, 4s S/F lap freeze + `NEW RECORD` laser, and 3.2s MAGI PB Session Report outro. |
-| **Multi-Threaded Skia Export** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + zero-copy `SharedArrayBuffer` piped into FFmpeg (`VideoToolbox` on macOS, `libx264`/`libx265` on Windows & Linux) — background render queue included. |
+| **16:9 &amp; 9:16 Vertical Reels Mode** | Dedicated `1080×1920` vertical layouts tailored to all 10 themes (full-bleed crop with horizontal pan, or 16:9 window fit) for Instagram Reels, TikTok, YouTube Shorts &amp; Xiaohongshu. |
+| **Standalone GoPro GPMF Mode** | Drop in a standalone GoPro Hero 5–13 `.MP4` with **no external telemetry file** — extracts embedded `GPS9`/`GPS5` + 200Hz `ACCL` IMU and auto-calibrates mount orientation via 3-axis ridge regression (`0.00s` sync!). |
+| **Multi-Threaded Skia Export** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + `SharedArrayBuffer` parallel LUT Visor+CA warper piped into FFmpeg (`VideoToolbox` on macOS, `libx264`/`libx265` on Windows &amp; Linux) — 60fps real-time export with background queue. |
 
 ---
 
@@ -135,17 +137,18 @@ Every preset ships with its own color system, typography, RPM bar geometry, gear
 ---
 
 <details>
-<summary><strong>Camera &amp; Telemetry Sync (GoPro / DJI / Insta360 / Dragy / RaceChrono)</strong></summary>
+<summary><strong>Camera &amp; Telemetry Sync (Standalone GoPro / DJI / Insta360 / Dragy / RaceChrono / AiM / GPX)</strong></summary>
 
 <br />
 
 | Source | Auto-Sync Method | Notes |
 | :--- | :--- | :--- |
-| **GoPro Hero 11 / 12 / 13** | Embedded `gpmd` `GPS9` UTC | Millisecond-accurate auto-sync out of the box |
-| **GoPro Hero 5–10** | Embedded `gpmd` `GPSU` UTC | Automatic UTC alignment |
+| **GoPro Hero 5–13 (Standalone, No Logger!)** | Built-in `gpmd` `GPS9`/`GPS5` + `ACCL` IMU | Leave Telemetry blank! Auto-calibrates camera mount orientation via 3-axis regression (`0.00s` sync) |
+| **GoPro Hero 11 / 12 / 13 + External Logger** | Embedded `gpmd` `GPS9` UTC | Millisecond-accurate auto-sync with OBD/Dragy/RaceChrono |
+| **GoPro Hero 5–10 + External Logger** | Embedded `gpmd` `GPSU` UTC | Automatic UTC alignment |
 | **DJI / Insta360 / iPhone / Dashcam** | Container `creation_time` + Offset | Coarse second offset + `±2.0s` fine slider &amp; `±10ms`/`±50ms` nudges |
 
-**Telemetry files:** Dragy Lap (`.vbo`), RaceLogic VBOX / Harry's LapTimer / TrackAddict (`.vbo` with `[laptiming]`), and RaceChrono v3 (`.csv`).
+**Telemetry files:** Dragy Lap (`.vbo`), RaceLogic VBOX / Harry's LapTimer / TrackAddict (`.vbo` with `[laptiming]`), RaceChrono v3 (`.csv`), AiM Race Studio / Solo / MyChron (`.csv`), RaceBox / TrackAddict / Generic (`.csv`), and GPX 1.0/1.1 (`.gpx`).
 
 </details>
 
@@ -158,8 +161,8 @@ Every preset ships with its own color system, typography, RPM bar geometry, gear
 # Export Best Lap with EVA-00 KAI curved visor
 node scripts/cli-export.js --best-lap --theme eva00-kai --out EVA00_BestLap.mp4
 
-# Export a custom slice (seconds) with 90s JDM VFD Cluster at 30fps
-node scripts/cli-export.js --start 245 --end 265 --fps 30 --theme jdm-90s-vfd --out VFD_Clip.mp4
+# Export 9:16 Vertical Reels directly from a standalone GoPro MP4 (zero external telemetry!)
+node scripts/cli-export.js --mp4 /path/to/GX010034.MP4 --best-lap --aspect 9:16 --theme eva00-kai --out Reels_GoPro.mp4
 ```
 
 Drop any `.theme.json` into `themes/` (or click **Import JSON** in Studio) — full schema & structural chrome options in [`THEME_SPEC.md`](./THEME_SPEC.md).

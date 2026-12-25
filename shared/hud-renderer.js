@@ -5027,8 +5027,8 @@ export class EvaHudRenderer {
       : ['MELCHIOR·1', 'BALTHASAR·2', 'CASPER·3'];
     const nodes = [
       { id: customNodes[0], label: hl.coolant, val: hasCoolant ? fmtTempVal(frame.coolantC, tempUnit) : '--', state: coolState, col: coolColor, warnBlend },
-      { id: customNodes[1], label: hl.intake, val: hasIntake ? fmtTempVal(frame.intakeC, tempUnit) : '--', state: intakeState, col: intakeState === 'danger' ? pal.danger : intakeState === 'warn' ? pal.magiWarn : pal.magiOk },
-      { id: customNodes[2], label: hl.load, val: hasLoad ? `${frame.engineLoad}%` : '--', state: loadState, col: loadState === 'warn' ? pal.magiWarn : pal.magiOk },
+      { id: customNodes[1], label: hl.intake, val: hasIntake ? fmtTempVal(frame.intakeC, tempUnit) : '--', state: intakeState, col: !hasIntake ? pal.textDim : intakeState === 'danger' ? pal.danger : intakeState === 'warn' ? pal.magiWarn : pal.magiOk },
+      { id: customNodes[2], label: hl.load, val: hasLoad ? `${frame.engineLoad}%` : '--', state: loadState, col: !hasLoad ? pal.textDim : loadState === 'warn' ? pal.magiWarn : pal.magiOk },
     ];
 
     const gap = 12;

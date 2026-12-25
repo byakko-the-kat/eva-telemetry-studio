@@ -368,6 +368,8 @@ function updateSyncStatusLabels() {
   const dStr = autoDelta !== null ? `${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}` : '';
   if (isDemoSession || data.video.syncMethod === 'demo-exact') {
     syncBadge.textContent = t().syncDemo;
+  } else if (data.video.syncMethod === 'gopro-gpmf') {
+    syncBadge.textContent = t().syncGpmf;
   } else if (data.video.syncMethod === 'gopro-gps9' && autoDelta !== null) {
     syncBadge.textContent = t().syncGps9(dStr);
   } else if (data.video.syncMethod === 'gopro-gpsu' && autoDelta !== null) {
@@ -2211,7 +2213,7 @@ async function triggerNativePick(kind) {
       if (data.mp4Path) importMp4Input.value = data.mp4Path;
       if (data.vboPath) importVboInput.value = data.vboPath;
       if (data.label && !importLabelInput.value) importLabelInput.value = data.label;
-      if (!data.mp4Path || !data.vboPath) {
+      if (!data.mp4Path) {
         showImportError(t().errFolderIncomplete);
       }
     } else if (kind === 'video' && data.path) {
@@ -2593,10 +2595,10 @@ async function init() {
       if (hevcOpt) hevcOpt.textContent = 'H.265 (libx265)';
       if (platform === 'win32') {
         importMp4Input.placeholder = 'C:\\Users\\...\\GX010034.MP4';
-        importVboInput.placeholder = 'C:\\Users\\...\\dragylap.vbo';
+        importVboInput.placeholder = 'Optional for GoPro · C:\\Users\\...\\dragylap.vbo';
       } else {
         importMp4Input.placeholder = '/home/.../GX010034.MP4';
-        importVboInput.placeholder = '/home/.../dragylap.vbo';
+        importVboInput.placeholder = 'Optional for GoPro · /home/.../dragylap.vbo';
       }
     }
 

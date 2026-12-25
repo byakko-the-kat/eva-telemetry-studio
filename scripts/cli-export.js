@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseTelemetryFile } from '../lib/vbo-parser.js';
 import { probeGoProVideo } from '../lib/gopro-sync.js';
+import { extractGoProTelemetry } from '../lib/gopro-telemetry.js';
 import { RenderQueue } from '../lib/render-queue.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -62,6 +63,8 @@ function parseArgs(argv) {
     else if (k === '--pilot') args.pilotLabel = argv[++i];
     else if (k === '--codec') args.codec = argv[++i];
     else if (k === '--fps') args.fpsMode = argv[++i];
+    else if (k === '--mp4') args.mp4 = argv[++i];
+    else if (k === '--vbo') args.vbo = argv[++i];
     else if (k === '--out') args.out = argv[++i];
   }
   return args;
@@ -88,7 +91,7 @@ function findFirstProject() {
         if (!skip.has(ent.name)) subdirs.push(full);
       } else if (ent.isFile()) {
         if (/\.(mp4|mov)$/i.test(ent.name)) mp4s.push(full);
-        else if (/\.(vbo|csv)$/i.test(ent.name)) vbos.push(full);
+        else if (/\.(vbo|csv|gpx)$/i.test(ent.name)) vbos.push(full);
       }
     }
     if (mp4s.length && vbos.length) {
@@ -124,11 +127,26 @@ function loadTheme(id) {
 
 async function main() {
   const opts = parseArgs(process.argv);
-  const proj = findFirstProject();
-  if (!proj) throw new Error('No MP4/MOV + VBO/CSV session folder found in sessions/ or workspace.');
+  const proj = opts.mp4
+    ? {
+        id: 'cli',
+        label: path.basename(opts.mp4),
+        mp4Path: path.resolve(opts.mp4),
+        vboPath: opts.vbo ? path.resolve(opts.vbo) : null,
+      }
+    : findFirstProject();
+  if (!proj) throw new Error('No MP4/MOV + telemetry session found. Pass --mp4 <video.mp4> [--vbo <file.vbo|.csv|.gpx>].');
 
   const video = probeGoProVideo(proj.mp4Path);
-  const vbo = parseTelemetryFile(proj.vboPath);
+  let vbo;
+  if (proj.vboPath) {
+    vbo = parseTelemetryFile(proj.vboPath);
+  } else {
+    const gp = extractGoProTelemetry(proj.mp4Path, video);
+    vbo = gp.payload;
+    video.videoStartUtcSec = gp.videoStartUtcSec;
+    video.syncMethod = gp.syncMethod;
+  }
   const payload = { project: proj, video, ...vbo };
   const theme = loadTheme(opts.theme);
 

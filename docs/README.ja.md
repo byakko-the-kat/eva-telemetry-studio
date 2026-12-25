@@ -17,10 +17,10 @@
 
 <p align="center">
   <code>10 内蔵テーマ</code> &nbsp;·&nbsp;
+  <code>16:9 &amp; 9:16 縦型対応</code> &nbsp;·&nbsp;
+  <code>GoPro 単体 GPS+IMU</code> &nbsp;·&nbsp;
   <code>5 言語対応</code> &nbsp;·&nbsp;
-  <code>46 サーキット内蔵</code> &nbsp;·&nbsp;
-  <code>3D シミュレーターデモ同梱</code> &nbsp;·&nbsp;
-  <code>macOS / Windows / Linux</code>
+  <code>46 サーキット</code>
 </p>
 
 https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
@@ -38,7 +38,7 @@ npm install
 npm start
 ```
 
-**http://127.0.0.1:4000** を開くと内蔵 **3D NERV シミュレーターデモ**（コックピットステアリング＆テレメトリ連動エンジンサウンド付）ですぐ全 10 テーマと書き出しを体験可能。右上の **`+ 読込`** から大容量コピーなしで自分の映像を読み込めます。
+**http://127.0.0.1:4000** を開くか、**`Start EVA Studio.command`**（macOS）／**`Start EVA Studio.bat`**（Windows）をダブルクリックするだけで依存インストールからブラウザ起動まで自動完了！内蔵 **3D NERV シミュレーターデモ** ですぐ全 10 テーマを体験でき、右上の **`+ 読込`** から GoPro 動画単体（外部ログ不要！）や自分の車載映像を読み込めます。
 
 ---
 
@@ -122,7 +122,9 @@ npm start
 | **NERV 戦術テレメトリタイムライン** | ラップ区切り・F1 パープル PB 表示・速度スパークライン・急制動/エイペックス/高温イベントピン自動クラスタリング・マグネット式 `IN / OUT` 範囲選択。 |
 | **全車種自動学習** | `RPM / 車速` からギア比・レッドラインを自動学習（5MT–10AT / EV 対応）。OBD なし GPS 単体ログでも破綻なく動作。 |
 | **戦闘演出＆リザルトカード** | 全開スピード線・急制動レッドトンネル・高G旋回アーク・シフト衝撃波・コントロールライン 4 秒固定＆記録更新レーザー・末尾 3.2 秒 MAGI リザルトカード。 |
-| **高速マルチスレッド出力** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + ゼロコピー `SharedArrayBuffer` → FFmpeg 直結（macOS VideoToolbox / Win・Linux x264・x265）、バックグラウンド書き出しキュー内蔵。 |
+| **16:9 &amp; 9:16 縦型ショート対応** | 全 10 テーマ専用の `1080×1920` 縦型レイアウト（フルクロップ＆横パン / 16:9 ウィンドウ切替）を内蔵し、Reels・Shorts・TikTok に対応。 |
+| **GoPro 単体 GPMF ゼロ設定モード** | 外部ロガーなしで GoPro Hero 5–13 の `.MP4` 単体から内蔵 `GPS9`/`GPS5`＋200Hz `ACCL` 加速度センサーを直接抽出し、取付角度を自動校正（`0.00s` 同期）。 |
+| **高速マルチスレッド出力** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + `SharedArrayBuffer` 並列 LUT 曲面/色収差処理 → FFmpeg 直結（macOS VideoToolbox / Win・Linux x264・x265）、60fps リアルタイム級書き出し。 |
 
 ---
 
@@ -135,17 +137,18 @@ npm start
 ---
 
 <details>
-<summary><strong>対応カメラ＆テレメトリ同期（GoPro / DJI / Insta360 / Dragy / RaceChrono）</strong></summary>
+<summary><strong>対応カメラ＆テレメトリ同期（GoPro 単体 / DJI / Insta360 / Dragy / RaceChrono / AiM / GPX）</strong></summary>
 
 <br />
 
 | ソース | 同期方式 | 備考 |
 | :--- | :--- | :--- |
-| **GoPro Hero 11 / 12 / 13** | 内蔵 `gpmd` `GPS9` UTC | そのままミリ秒精度で自動同期 |
-| **GoPro Hero 5–10** | 内蔵 `gpmd` `GPSU` UTC | UTC 自動同期 |
+| **GoPro Hero 5–13（動画単体・ログ不要）** | 内蔵 `gpmd` `GPS9`/`GPS5` + `ACCL` IMU | テレメトリ欄空欄でOK！3軸回帰でカメラ取付角を自動校正（`0.00s` 同期） |
+| **GoPro Hero 11 / 12 / 13 + 外部ログ** | 内蔵 `gpmd` `GPS9` UTC | ミリ秒精度で自動同期 |
+| **GoPro Hero 5–10 + 外部ログ** | 内蔵 `gpmd` `GPSU` UTC | UTC 自動同期 |
 | **DJI / Insta360 / iPhone / ドラレコ** | `creation_time` 粗同期＋手動補正 | 秒単位の粗調整＋`±2.0s` スライダー＆`±10ms`/`±50ms` 微調整 |
 
-**対応ログ形式：** Dragy Lap (`.vbo`)、RaceLogic VBOX / Harry's LapTimer / TrackAddict (`.vbo` / `[laptiming]` 対応)、RaceChrono v3 (`.csv`)。
+**対応ログ形式：** Dragy Lap (`.vbo`)、RaceLogic VBOX / Harry's LapTimer / TrackAddict (`.vbo` / `[laptiming]` 対応)、RaceChrono v3 (`.csv`)、AiM Race Studio / Solo / MyChron (`.csv`)、RaceBox / TrackAddict / 汎用 (`.csv`)、GPX 1.0/1.1 (`.gpx`)。
 
 </details>
 
@@ -158,8 +161,8 @@ npm start
 # ベストラップを零号機・改テーマで書き出し
 node scripts/cli-export.js --best-lap --theme eva00-kai --out EVA00_BestLap.mp4
 
-# 任意区間を 90s JDM VFD テーマ・30fps で書き出し
-node scripts/cli-export.js --start 245 --end 265 --fps 30 --theme jdm-90s-vfd --out VFD_Clip.mp4
+# GoPro 動画単体から 9:16 縦型ショートを直接書き出し（外部ログ不要！）
+node scripts/cli-export.js --mp4 /path/to/GX010034.MP4 --best-lap --aspect 9:16 --theme eva00-kai --out Reels_GoPro.mp4
 ```
 
 `themes/` に `.theme.json` を追加（または UI の **JSON読込**）するだけで独自テーマを作成可能です。スキーマ詳細は [`THEME_SPEC.md`](../THEME_SPEC.md) を参照してください。

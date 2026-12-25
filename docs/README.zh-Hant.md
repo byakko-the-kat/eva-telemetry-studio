@@ -17,10 +17,10 @@
 
 <p align="center">
   <code>10 款內建主題</code> &nbsp;·&nbsp;
-  <code>5 種介面與 HUD 語言</code> &nbsp;·&nbsp;
-  <code>46 條內建賽道</code> &nbsp;·&nbsp;
-  <code>內建 3D 模擬賽道 Demo</code> &nbsp;·&nbsp;
-  <code>macOS / Windows / Linux</code>
+  <code>16:9 &amp; 9:16 直式短影音</code> &nbsp;·&nbsp;
+  <code>純 GoPro 零遙測模式</code> &nbsp;·&nbsp;
+  <code>5 種語言</code> &nbsp;·&nbsp;
+  <code>46 條賽道</code>
 </p>
 
 https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
@@ -38,7 +38,7 @@ npm install
 npm start
 ```
 
-開啟 **http://127.0.0.1:4000** — 無需準備素材即可直接進入內建 **3D NERV 模擬賽道 Demo**（含第一人稱座艙轉向與遙測驅動聲浪，立即體驗全部 10 款主題與背景導出）；點擊右上角 **`+ 匯入`** 即可讀取本機影片與遙測檔（不複製大檔）。
+開啟 **http://127.0.0.1:4000** — 亦可直接雙擊 **`Start EVA Studio.command`**（macOS）或 **`Start EVA Studio.bat`**（Windows）一鍵自動安裝依賴並開啟工作台！無需素材即可進入內建 **3D NERV 模擬賽道 Demo**，點擊右上角 **`+ 匯入`** 即可讀取本機影片（純 GoPro `.MP4` 可留空遙測欄直接提取內建 GPS + 陀螺儀！）。
 
 ---
 
@@ -122,7 +122,9 @@ npm start
 | **NERV 戰術遙測時間軸** | 分圈區間段、F1 紫色 PB 標記、車速波形微圖、自動聚類高能事件釘（重煞/彎心/超溫）、懸停即時讀數與磁吸拖曳 `IN / OUT` 擷取手柄。 |
 | **跨車型自動適配** | 自動聚類 `RPM / 車速` 學習任意車款齒比與紅線（5MT–10AT 或電車）；無 OBD 純 GPS 檔案同樣優雅降級。 |
 | **戰鬥特效 & PB 結算卡** | 全油門速度線、重煞紅光隧道、高 G 離心光弧、升/降檔脈衝、過線 4 秒定格與新紀錄雷射、3.2 秒 MAGI 結算報告卡。 |
-| **多執行緒 Skia 極速導出** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 零拷貝 `SharedArrayBuffer` 直連 FFmpeg（macOS VideoToolbox，Win/Linux 自動 x264/x265），內建背景渲染佇列。 |
+| **16:9 &amp; 9:16 直式短影音模式** | 全部 10 款主題均配備專屬 `1080×1920` 直式排版（支援滿版裁切平移 / 16:9 視窗），完美適配 Reels / Shorts / TikTok。 |
+| **純 GoPro GPMF 零門檻模式** | 只需匯入 GoPro Hero 5–13 原片 `.MP4`（無需 Dragy/OBD 檔案），自動提取內嵌 `GPS9`/`GPS5` + 200Hz 三軸 `ACCL` 並自動標定安裝姿態（`0.00s` 精準對齊）。 |
+| **多執行緒 Skia 極速導出** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 共享記憶體 `SharedArrayBuffer` LUT 曲面/色差並行算圖直連 FFmpeg（macOS VideoToolbox / Win·Linux x264·x265），實測 60fps 即時級導出。 |
 
 ---
 
@@ -135,17 +137,18 @@ npm start
 ---
 
 <details>
-<summary><strong>攝影機與遙測檔案相容性（GoPro / DJI / Insta360 / Dragy / RaceChrono）</strong></summary>
+<summary><strong>攝影機與遙測檔案相容性（純 GoPro / DJI / Insta360 / Dragy / RaceChrono / AiM / GPX）</strong></summary>
 
 <br />
 
 | 裝置 / 來源 | 同步方式 | 說明 |
 | :--- | :--- | :--- |
-| **GoPro Hero 11 / 12 / 13** | 內嵌 `gpmd` `GPS9` UTC | 開箱即用，毫秒級自動同步 |
-| **GoPro Hero 5–10** | 內嵌 `gpmd` `GPSU` UTC | 自動 UTC 對齊 |
+| **GoPro Hero 5–13（純影片，免外部遙測）** | 內嵌 `gpmd` `GPS9`/`GPS5` + `ACCL` 陀螺儀 | 遙測欄留空即可！三軸回歸自動標定安裝角度，無需外接設備（`0.00s` 對齊） |
+| **GoPro Hero 11 / 12 / 13 + 外接遙測** | 內嵌 `gpmd` `GPS9` UTC | 開箱即用，毫秒級自動同步 OBD/Dragy/RaceChrono |
+| **GoPro Hero 5–10 + 外接遙測** | 內嵌 `gpmd` `GPSU` UTC | 自動 UTC 對齊 |
 | **DJI / Insta360 / iPhone / 行車記錄器** | 檔案 `creation_time` + 偏移微調 | 粗調秒數 + `±2.0s` 滑桿與 `±10ms`/`±50ms` 微調鍵 |
 
-**支援遙測格式：** Dragy Lap (`.vbo`)、RaceLogic VBOX / Harry's LapTimer / TrackAddict (`.vbo`，支援 `[laptiming]`)、RaceChrono v3 (`.csv`)。
+**支援遙測格式：** Dragy Lap (`.vbo`)、RaceLogic VBOX / Harry's LapTimer / TrackAddict (`.vbo`，支援 `[laptiming]`)、RaceChrono v3 (`.csv`)、AiM Race Studio / Solo / MyChron (`.csv`)、RaceBox / TrackAddict / 通用 (`.csv`)、GPX 1.0/1.1 (`.gpx`)。
 
 </details>
 
@@ -158,8 +161,8 @@ npm start
 # 導出最佳單圈（零號機・改）
 node scripts/cli-export.js --best-lap --theme eva00-kai --out EVA00_BestLap.mp4
 
-# 導出指定區間（90s JDM 復古螢光 / 30fps）
-node scripts/cli-export.js --start 245 --end 265 --fps 30 --theme jdm-90s-vfd --out VFD_Clip.mp4
+# 純 GoPro 影片直出 9:16 直式短影音（無需 .vbo 檔案！）
+node scripts/cli-export.js --mp4 /path/to/GX010034.MP4 --best-lap --aspect 9:16 --theme eva00-kai --out Reels_GoPro.mp4
 ```
 
 將任意 `.theme.json` 放入 `themes/` 資料夾或在介面點擊 **匯入 JSON** 即可新增主題，完整規格與結構參數請見 [`THEME_SPEC.md`](../THEME_SPEC.md)。
