@@ -18,12 +18,12 @@
 <p align="center">
   <code>10가지 내장 테마</code> &nbsp;·&nbsp;
   <code>16:9 &amp; 9:16 릴스</code> &nbsp;·&nbsp;
+  <code>좌/우핸들 배치</code> &nbsp;·&nbsp;
   <code>GoPro 단독 GPS+IMU</code> &nbsp;·&nbsp;
-  <code>5개 언어 지원</code> &nbsp;·&nbsp;
   <code>76개 서킷</code>
 </p>
 
-https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
+https://github.com/user-attachments/assets/33b7e1a3-3665-4b72-9abe-78efd27f9147
 
 ---
 
@@ -42,7 +42,16 @@ npm start
 
 ---
 
-## 10가지 내장 HUD 테마
+## 스튜디오 인터페이스
+
+<p align="center">
+  <img src="./studio-ko.jpg" alt="EVA Telemetry Studio — 실시간 곡면 프리뷰 및 MAGI 콘솔 (한국어)" width="100%" />
+</p>
+
+<details>
+<summary><strong>10가지 내장 HUD 테마 갤러리 보기 (클릭하여 펼치기)</strong></summary>
+
+<br />
 
 단순 색상 변경을 넘어 RPM 바 형태, 기어 표시 실루엣, 데이터 카드 구조, 주간 시인성 보호 레이어까지 테마별로 설계되었습니다. 원클릭으로 즉시 전환하거나 [`THEME_SPEC.md`](../THEME_SPEC.md) 가이드로 나만의 JSON 테마를 제작할 수 있습니다.
 
@@ -109,6 +118,8 @@ npm start
   </tr>
 </table>
 
+</details>
+
 ---
 
 ## 핵심 기능
@@ -121,18 +132,10 @@ npm start
 | **곡면 바이저 & 3D 자이로 맵** | 오목 캐노피 투영 + 방사형 색수차(WebGL↔FFmpeg 1:1 일치). 3D 홀로그램 서킷이 G포스에 맞춰 기울어지며 전 세계 76개 서킷 내장(인제·영암·용인 포함) + 원클릭 결승선 지정. |
 | **NERV 전술 텔레메트리 타임라인** | 랩별 구간 표시, F1 퍼플 PB 배지, 속도 스파크라인, 급제동/에이펙스/과열 이벤트 핀 자동 군집화, 호버 실시간 수치 및 자석식 `IN / OUT` 구간 핸들. |
 | **모든 차량 자동 학습** | `RPM / 속도`로 기어비와 레드라인 자동 학습(5MT–10AT / EV 지원). OBD 없는 GPS 단독 로그도 깔끔하게 표시. |
-| **전투 연출 & MAGI 결과 카드** | 풀스로틀 속도선, 급제동 레드 터널, 고G 아크, 업/다운시프트 펄스, 피니시 4초 고정 & 신기록 레이저, 3.2초 MAGI 결과 리포트 카드. |
-| **16:9 &amp; 9:16 세로 릴스 모드** | 10가지 테마 모두 전용 `1080×1920` 세로 레이아웃(풀 크롭 가로 팬 / 16:9 윈도우)을 제공하여 Reels·Shorts·TikTok에 최적화. |
+| **전투 연출 & 3D 퍼플 PB 레이저** | 풀스로틀 속도선, 급제동 레드 터널, 고G 아크, 업/다운시프트 펄스, 베스트 랩 경신 시 4초 고정 F1 퍼플 점멸 타이머 & 3D 입체 레이저 세리머니. |
+| **좌/우핸들 배치 &amp; 9:16 릴스 모드** | 원클릭 **좌핸들 LHD / 우핸들 RHD** 반전 및 모듈별 좌/중앙/우 자유 배치 지원(우핸들 차량 스티어링 간섭 회피), 10가지 테마 모두 전용 `1080×1920` 세로 릴스 레이아웃 포함. |
 | **GoPro 단독 GPMF 제로 로거 모드** | 외부 텔레메트리 없이 GoPro Hero 5–13 `.MP4`에서 내장 `GPS9`/`GPS5` + 200Hz `ACCL` IMU를 추출하고 3축 회귀로 거치 각도를 자동 보정(`0.00s` 동기화). |
 | **멀티스레드 Skia + 자동 GPU 가속** | Node `worker_threads` + `@napi-rs/canvas` + `SharedArrayBuffer` 병렬 LUT → FFmpeg 직결(**macOS VideoToolbox / Windows NVENC·AMF·QSV / Linux VA-API 자동 감지 및 CPU 안전 폴백**), 전체 랩 일괄 큐 및 PNG 스크린샷 지원. |
-
----
-
-## 스튜디오 인터페이스
-
-<p align="center">
-  <img src="./studio-ko.jpg" alt="EVA Telemetry Studio — 실시간 곡면 프리뷰 및 MAGI 콘솔 (한국어)" width="100%" />
-</p>
 
 ---
 

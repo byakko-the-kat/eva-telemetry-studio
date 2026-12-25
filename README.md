@@ -18,12 +18,12 @@
 <p align="center">
   <code>10 Built-in Themes</code> &nbsp;·&nbsp;
   <code>16:9 &amp; 9:16 Reels</code> &nbsp;·&nbsp;
+  <code>LHD / RHD</code> &nbsp;·&nbsp;
   <code>Standalone GoPro GPS+IMU</code> &nbsp;·&nbsp;
-  <code>5 Languages</code> &nbsp;·&nbsp;
   <code>76 Circuits</code>
 </p>
 
-https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
+https://github.com/user-attachments/assets/ef5de7e4-aa54-415d-a0d9-a3378f083a6f
 
 ---
 
@@ -42,7 +42,16 @@ Open **http://127.0.0.1:4000** — or simply double-click **`Start EVA Studio.co
 
 ---
 
-## 10 Built-in HUD Themes
+## Studio Interface
+
+<p align="center">
+  <img src="docs/studio-en.jpg" alt="EVA Telemetry Studio — Live WebGL Preview & MAGI Command Console (English)" width="100%" />
+</p>
+
+<details>
+<summary><strong>Gallery: All 10 Built-in HUD Themes (click to expand)</strong></summary>
+
+<br />
 
 Every preset ships with its own color system, typography, RPM bar geometry, gear indicator silhouette, and daylight-safe contrast plates — switch live in 1 click or author your own JSON preset via [`THEME_SPEC.md`](./THEME_SPEC.md).
 
@@ -109,6 +118,8 @@ Every preset ships with its own color system, typography, RPM bar geometry, gear
   </tr>
 </table>
 
+</details>
+
 ---
 
 ## Core Systems
@@ -121,18 +132,10 @@ Every preset ships with its own color system, typography, RPM bar geometry, gear
 | **Curved Visor & 3D Gyro Map** | Concave helmet-visor projection + radial optical CA matched 1:1 between WebGL and FFmpeg; 3D hologram track tilts dynamically with pitch/roll G-forces across 76 built-in circuits (incl. 19 Greater China tracks + 1-click S/F gate). |
 | **NERV Tactical Timeline** | Scrubber with per-lap segments, F1-purple PB indicator, speed-terrain sparkline, auto-clustered brake/apex/overheat pins, hover telemetry readout, and magnetic draggable `IN / OUT` handles. |
 | **Works With Any Car** | Auto-clusters `RPM / Speed` peaks to learn gearbox ratios and redline for any vehicle (5MT–10AT or EV). Degrades cleanly on GPS-only sessions without OBD. |
-| **Combat FX & PB Outro Card** | Full-throttle speed streaks, hard-braking crimson tunnel, apex centrifugal arc, upshift/downshift pulses, 4s S/F lap freeze + `NEW RECORD` laser, and 3.2s MAGI PB Session Report outro. |
-| **16:9 &amp; 9:16 Vertical Reels Mode** | Dedicated `1080×1920` vertical layouts tailored to all 10 themes (full-bleed crop with horizontal pan, or 16:9 window fit) for Instagram Reels, TikTok, YouTube Shorts &amp; Xiaohongshu. |
+| **Combat FX & 3D Purple PB Laser** | Full-throttle speed streaks, hard-braking crimson tunnel, apex centrifugal arc, upshift/downshift pulses, and 4s S/F lap freeze with flashing F1-purple 7-seg digits + 3D spatial laser burst emitted from the timing module. |
+| **LHD / RHD &amp; 9:16 Reels Layouts** | 1-click **LHD / RHD** flip plus per-module Left / Center / Right placement for 16:9 (clears right-hand steering wheels cleanly), plus dedicated `1080×1920` vertical layouts across all 10 themes for Reels, Shorts &amp; TikTok. |
 | **Standalone GoPro GPMF Mode** | Drop in a standalone GoPro Hero 5–13 `.MP4` with **no external telemetry file** — extracts embedded `GPS9`/`GPS5` + 200Hz `ACCL` IMU and auto-calibrates mount orientation via 3-axis ridge regression (`0.00s` sync!). |
 | **Multi-Threaded Skia Export** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + `SharedArrayBuffer` parallel LUT Visor+CA warper piped into FFmpeg with **automatic GPU acceleration & fallback** (macOS VideoToolbox, Windows NVENC / AMD AMF / Intel QSV, Linux NVENC / VA-API, CPU fallback) + batch per-lap queue. |
-
----
-
-## Studio Interface
-
-<p align="center">
-  <img src="docs/studio-en.jpg" alt="EVA Telemetry Studio — Live WebGL Preview & MAGI Command Console (English)" width="100%" />
-</p>
 
 ---
 

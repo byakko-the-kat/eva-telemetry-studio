@@ -18,12 +18,12 @@
 <p align="center">
   <code>10 款內建主題</code> &nbsp;·&nbsp;
   <code>16:9 &amp; 9:16 直式短影音</code> &nbsp;·&nbsp;
+  <code>左舵 / 右舵擺位</code> &nbsp;·&nbsp;
   <code>純 GoPro 零遙測模式</code> &nbsp;·&nbsp;
-  <code>5 種語言</code> &nbsp;·&nbsp;
   <code>76 條賽道</code>
 </p>
 
-https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
+https://github.com/user-attachments/assets/fd491a1c-98d9-42ac-bdd3-18427e5ce5b7
 
 ---
 
@@ -42,7 +42,16 @@ npm start
 
 ---
 
-## 10 款內建 HUD 主題
+## 工作台介面
+
+<p align="center">
+  <img src="./studio-zh-Hant.jpg" alt="EVA Telemetry Studio — 即時曲面預覽與 MAGI 控制台（繁體中文）" width="100%" />
+</p>
+
+<details>
+<summary><strong>展開查看全部 10 款內建 HUD 主題高畫質截圖</strong></summary>
+
+<br />
 
 每款主題不僅具備獨立配色與字體，更擁有專屬的轉速條幾何結構、檔位造型、資料卡外框與強光防洗白底襯 —— 一鍵即時切換，亦支援透過 [`THEME_SPEC.md`](../THEME_SPEC.md) 撰寫自訂 JSON 主題。
 
@@ -109,6 +118,8 @@ npm start
   </tr>
 </table>
 
+</details>
+
 ---
 
 ## 核心特色
@@ -121,18 +132,10 @@ npm start
 | **曲面頭盔 & 3D 陀螺儀沙盤** | 凹面球形護目鏡投影 + 徑向光學色差（WebGL 與 FFmpeg 1:1 一致）；3D 全息賽道隨 G 值動態俯仰/側傾，內建全球 76 條賽道（含上賽/天馬/浙賽/麗寶/GIC 等 19 條大中華賽道）+ 一鍵設起終點。 |
 | **NERV 戰術遙測時間軸** | 分圈區間段、F1 紫色 PB 標記、車速波形微圖、自動聚類高能事件釘（重煞/彎心/超溫）、懸停即時讀數與磁吸拖曳 `IN / OUT` 擷取手柄。 |
 | **跨車型自動適配** | 自動聚類 `RPM / 車速` 學習任意車款齒比與紅線（5MT–10AT 或電車）；無 OBD 純 GPS 檔案同樣優雅降級。 |
-| **戰鬥特效 & PB 結算卡** | 全油門速度線、重煞紅光隧道、高 G 離心光弧、升/降檔脈衝、過線 4 秒定格與新紀錄雷射、3.2 秒 MAGI 結算報告卡。 |
-| **16:9 &amp; 9:16 直式短影音模式** | 全部 10 款主題均配備專屬 `1080×1920` 直式排版（支援滿版裁切平移 / 16:9 視窗），完美適配 Reels / Shorts / TikTok。 |
+| **戰鬥特效 & 3D 紫圈 PB 雷射** | 全油門速度線、重煞紅光隧道、高 G 離心光弧、升/降檔脈衝，以及過線 4 秒定格 + 計時器閃爍 F1 紫圈數碼管與 3D 空間光束雷射慶祝。 |
+| **左/右舵擺位 &amp; 9:16 直式模式** | 支援一鍵切換 **左舵 LHD / 右舵 RHD** 與每塊 HUD 獨立左/中/右擺位（右舵車輕鬆避開方向盤）；全部 10 款主題另配專屬 `1080×1920` 直式排版，適配 Reels / Shorts / TikTok。 |
 | **純 GoPro GPMF 零門檻模式** | 只需匯入 GoPro Hero 5–13 原片 `.MP4`（無需 Dragy/OBD 檔案），自動提取內嵌 `GPS9`/`GPS5` + 200Hz 三軸 `ACCL` 並自動標定安裝姿態（`0.00s` 精準對齊）。 |
 | **多執行緒 Skia + 跨平台 GPU 加速** | Node `worker_threads` + `@napi-rs/canvas` + 共享記憶體 LUT 並行算圖直連 FFmpeg，**自動偵測並啟用硬體 GPU 加速（macOS VideoToolbox / Windows NVENC·AMF·QSV / Linux VA-API，異常自動回退 CPU）**，支援逐圈批次入隊與高畫質 PNG 截圖。 |
-
----
-
-## 工作台介面
-
-<p align="center">
-  <img src="./studio-zh-Hant.jpg" alt="EVA Telemetry Studio — 即時曲面預覽與 MAGI 控制台（繁體中文）" width="100%" />
-</p>
 
 ---
 

@@ -18,12 +18,12 @@
 <p align="center">
   <code>10 内蔵テーマ</code> &nbsp;·&nbsp;
   <code>16:9 &amp; 9:16 縦型対応</code> &nbsp;·&nbsp;
+  <code>右ハンドル RHD 対応</code> &nbsp;·&nbsp;
   <code>GoPro 単体 GPS+IMU</code> &nbsp;·&nbsp;
-  <code>5 言語対応</code> &nbsp;·&nbsp;
   <code>76 サーキット</code>
 </p>
 
-https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
+https://github.com/user-attachments/assets/a908bf07-5080-4181-ab9f-e55bdf884213
 
 ---
 
@@ -42,7 +42,16 @@ npm start
 
 ---
 
-## 10 内蔵 HUD テーマ
+## スタジオ画面
+
+<p align="center">
+  <img src="./studio-ja.jpg" alt="EVA Telemetry Studio — リアルタイム曲面プレビュー＆MAGI 操作コンソール（日本語）" width="100%" />
+</p>
+
+<details>
+<summary><strong>全 10 内蔵 HUD テーマギャラリーを見る（クリックで展開）</strong></summary>
+
+<br />
 
 色替えだけでなく、レブバー形状・シフト表示シルエット・データプレート構造・逆光対策コントラストまでテーマごとに個別設計。ワンクリックで即時切替でき、[`THEME_SPEC.md`](../THEME_SPEC.md) に沿って独自 JSON テーマも追加できます。
 
@@ -109,6 +118,8 @@ npm start
   </tr>
 </table>
 
+</details>
+
 ---
 
 ## 主な特徴
@@ -121,18 +132,10 @@ npm start
 | **曲面バイザー＆3D ジャイロマップ** | 凹面キャノピー投影＋放射状色収差（WebGL↔FFmpeg 1:1 一致）。3D コース図が G に応じて傾き、世界 76 サーキット内蔵（日本11・大中華19・北米27・欧州12 等）＋ワンクリック S/F 設定対応。 |
 | **NERV 戦術テレメトリタイムライン** | ラップ区切り・F1 パープル PB 表示・速度スパークライン・急制動/エイペックス/高温イベントピン自動クラスタリング・マグネット式 `IN / OUT` 範囲選択。 |
 | **全車種自動学習** | `RPM / 車速` からギア比・レッドラインを自動学習（5MT–10AT / EV 対応）。OBD なし GPS 単体ログでも破綻なく動作。 |
-| **戦闘演出＆リザルトカード** | 全開スピード線・急制動レッドトンネル・高G旋回アーク・シフト衝撃波・コントロールライン 4 秒固定＆記録更新レーザー・末尾 3.2 秒 MAGI リザルトカード。 |
-| **16:9 &amp; 9:16 縦型ショート対応** | 全 10 テーマ専用の `1080×1920` 縦型レイアウト（フルクロップ＆横パン / 16:9 ウィンドウ切替）を内蔵し、Reels・Shorts・TikTok に対応。 |
+| **戦闘演出＆3D パープル PB レーザー** | 全開スピード線・急制動レッドトンネル・高G旋回アーク・シフト衝撃波に加え、自己ベスト更新時にタイマーが F1 パープル点滅＆3D 立体レーザーを放射。 |
+| **右ハンドル RHD ＆ 9:16 縦型対応** | ワンクリックで **左/右ハンドル反転**＆モジュール別左/中央/右配置に対応（右ハンドル車のステアリング干渉を解消）。さらに全 10 テーマ専用の `1080×1920` 縦型レイアウトを内蔵。 |
 | **GoPro 単体 GPMF ゼロ設定モード** | 外部ロガーなしで GoPro Hero 5–13 の `.MP4` 単体から内蔵 `GPS9`/`GPS5`＋200Hz `ACCL` 加速度センサーを直接抽出し、取付角度を自動校正（`0.00s` 同期）。 |
 | **高速マルチスレッド＋自動 GPU 加速** | Node `worker_threads` + `@napi-rs/canvas` + `SharedArrayBuffer` 並列 LUT 処理 → FFmpeg 直結（macOS VideoToolbox / Windows NVENC・AMF・QSV / Linux VA-API を自動検出＆CPU 自動フォールバック）、ラップ別一括出力＆PNG スクショ対応。 |
-
----
-
-## スタジオ画面
-
-<p align="center">
-  <img src="./studio-ja.jpg" alt="EVA Telemetry Studio — リアルタイム曲面プレビュー＆MAGI 操作コンソール（日本語）" width="100%" />
-</p>
 
 ---
 
