@@ -6,11 +6,12 @@ const STORAGE_KEY = 'eva_telemetry_studio_prefs_v2';
 
 const videoEl = document.getElementById('videoEl');
 const hudCanvas = document.getElementById('hudCanvas');
-// Offscreen 2D canvas renders sharp EVA HUD -> WebGL VisorWarpGL applies real-time curved helmet distortion!
+// Preview runs at crisp 1280x720 (2.25x faster WebGL texture upload & 2D raster at 60fps);
+// Backend Skia Render Queue always renders full native 1920x1080!
 const hudSourceCanvas = document.createElement('canvas');
-hudSourceCanvas.width = 1920;
-hudSourceCanvas.height = 1080;
-const ctx = hudSourceCanvas.getContext('2d');
+hudSourceCanvas.width = 1280;
+hudSourceCanvas.height = 720;
+const ctx = hudSourceCanvas.getContext('2d', { alpha: true });
 const visorGl = new VisorWarpGL(hudCanvas);
 const fallback2dCtx = visorGl.ready ? null : hudCanvas.getContext('2d');
 
@@ -232,6 +233,21 @@ document.querySelectorAll('.dock-tab').forEach((btn) => {
 });
 topbarQueuePill.addEventListener('click', () => activateTab('queue'));
 
+let lastScrubSyncSec = -1;
+let pendingRenderRaf = null;
+let pendingRenderTime = null;
+
+function scheduleRender(videoTime = null) {
+  pendingRenderTime = videoTime;
+  if (pendingRenderRaf !== null) return;
+  pendingRenderRaf = requestAnimationFrame(() => {
+    pendingRenderRaf = null;
+    const t = pendingRenderTime ?? videoEl.currentTime;
+    pendingRenderTime = null;
+    renderCurrentFrame(t);
+  });
+}
+
 function renderCurrentFrame(videoTime = videoEl.currentTime) {
   if (!engine || !currentPayload) return;
   const sample = engine.sampleAtVideoTime(videoTime, config.syncOffsetSec);
@@ -253,7 +269,8 @@ function renderCurrentFrame(videoTime = videoEl.currentTime) {
   const dur = currentPayload.video.durationSec || videoEl.duration || 0;
   timecodeOut.textContent = `${fmtMMSS(videoTime)} / ${fmtMMSS(dur)}`;
 
-  if (!scrubSlider.matches(':active')) {
+  if (!scrubSlider.matches(':active') && Math.abs(videoTime - lastScrubSyncSec) >= 0.06) {
+    lastScrubSyncSec = videoTime;
     scrubSlider.value = String(videoTime);
     syncRangeCss(scrubSlider);
   }
@@ -577,8 +594,9 @@ stepFwdBtn.addEventListener('click', () => {
 
 scrubSlider.addEventListener('input', () => {
   syncRangeCss(scrubSlider);
-  videoEl.currentTime = parseFloat(scrubSlider.value);
-  renderCurrentFrame(videoEl.currentTime);
+  const t = parseFloat(scrubSlider.value);
+  videoEl.currentTime = t;
+  scheduleRender(t);
 });
 
 markInBtn.addEventListener('click', () => {
@@ -658,26 +676,26 @@ opacitySlider.addEventListener('input', () => {
   config.opacity = parseInt(opacitySlider.value, 10) / 100;
   opacityVal.textContent = `${opacitySlider.value}%`;
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 chkGSway.addEventListener('change', () => {
   config.gSwayEnabled = chkGSway.checked;
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 gSwaySlider.addEventListener('input', () => {
   syncRangeCss(gSwaySlider);
   config.gSwayIntensity = parseInt(gSwaySlider.value, 10);
   gSwayVal.textContent = `${config.gSwayIntensity}%`;
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 chkVisorCurve.addEventListener('change', () => {
   config.visorCurveEnabled = chkVisorCurve.checked;
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 visorCurveSlider.addEventListener('input', () => {
@@ -685,13 +703,13 @@ visorCurveSlider.addEventListener('input', () => {
   config.visorCurve = parseInt(visorCurveSlider.value, 10);
   visorCurveVal.textContent = `${config.visorCurve}%`;
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 chkVisorCA.addEventListener('change', () => {
   config.visorCAEnabled = chkVisorCA.checked;
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 visorCASlider.addEventListener('input', () => {
@@ -699,7 +717,7 @@ visorCASlider.addEventListener('input', () => {
   config.visorCA = parseInt(visorCASlider.value, 10);
   visorCAVal.textContent = `${config.visorCA}%`;
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 const bindToggle = (el, key, persist = true) => {
