@@ -4,6 +4,7 @@ import { VisorWarpGL } from '/visor-warp.js';
 import { I18N, detectDefaultLang } from '/i18n.js';
 
 const STORAGE_KEY = 'eva_telemetry_studio_prefs_v2';
+const TOUR_STORAGE_KEY = 'eva_telemetry_studio_tour_v1';
 
 const videoEl = document.getElementById('videoEl');
 const demoBgCanvas = document.getElementById('demoBgCanvas');
@@ -402,6 +403,7 @@ function applyUiLanguage(langCode) {
   updateFooterSummary();
   lastQueueStructSig = '';
   renderQueueUI(lastJobsSnapshot);
+  if (isTourOpen()) renderTourStep();
   if (isDemoSession) scheduleRender();
 }
 
@@ -2113,6 +2115,7 @@ importDialog.addEventListener('cancel', (event) => {
 });
 
 openImportBtn.addEventListener('click', () => {
+  if (isTourOpen()) closeTour(true);
   importDialog.removeAttribute('data-closing');
   showImportError('');
   importMp4Input.value = '';
@@ -2398,6 +2401,26 @@ clearQueueBtn.addEventListener('click', async () => {
 window.addEventListener(
   'keydown',
   (e) => {
+    if (isTourOpen()) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        closeTour(true);
+        return;
+      }
+      const inTour = onboardingTour && onboardingTour.contains(document.activeElement);
+      if (inTour && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.code === 'ArrowRight') {
+          e.preventDefault();
+          advanceTour(1);
+          return;
+        }
+        if (e.code === 'ArrowLeft') {
+          e.preventDefault();
+          advanceTour(-1);
+          return;
+        }
+      }
+    }
     if (importDialog.open) return;
     const active = document.activeElement;
     const tag = active?.tagName;
@@ -2526,6 +2549,15 @@ async function init() {
       syncBadge.textContent = t().syncNoFiles;
       syncDetail.textContent = t().syncDetailEmpty;
     }
+
+    // Launch first-time onboarding briefing smoothly after initial frame is visible
+    if (!hasCompletedTour()) {
+      setTimeout(() => {
+        if (!importDialog.open && !isTourOpen()) {
+          openTour({ manual: false });
+        }
+      }, 450);
+    }
   } catch (err) {
     syncErrorKey = 'syncServerFail';
     syncBadge.classList.add('error');
@@ -2533,5 +2565,314 @@ async function init() {
     syncDetail.textContent = err?.message || t().syncServerFail;
   }
 }
+
+// ===== FIRST-TIME PILOT BRIEFING GUIDED TOUR =====
+const openGuideBtn = document.getElementById('openGuideBtn');
+const tourBackdrop = document.getElementById('tourBackdrop');
+const tourMaskHole = document.getElementById('tourMaskHole');
+const tourSpotlight = document.getElementById('tourSpotlight');
+const onboardingTour = document.getElementById('onboardingTour');
+const tourStepBadge = document.getElementById('tourStepBadge');
+const tourKicker = document.getElementById('tourKicker');
+const tourTitle = document.getElementById('tourTitle');
+const tourBody = document.getElementById('tourBody');
+const tourTip = document.getElementById('tourTip');
+const tourSegments = document.getElementById('tourSegments');
+const tourCloseBtn = document.getElementById('tourCloseBtn');
+const tourSkipBtn = document.getElementById('tourSkipBtn');
+const tourPrevBtn = document.getElementById('tourPrevBtn');
+const tourNextBtn = document.getElementById('tourNextBtn');
+
+const TOUR_STEPS = [
+  {
+    selector: '.session-bar',
+    placement: 'bottom',
+    pad: 6,
+    tab: 'style',
+    titleKey: 'tourStep1Title',
+    bodyKey: 'tourStep1Body',
+    tipKey: 'tourStep1Tip',
+  },
+  {
+    selector: '[data-pane="style"] .group:first-child',
+    placement: 'left',
+    pad: 6,
+    tab: 'style',
+    titleKey: 'tourStep2Title',
+    bodyKey: 'tourStep2Body',
+    tipKey: 'tourStep2Tip',
+  },
+  {
+    selector: '[data-pane="mount"] .group:first-child',
+    placement: 'left',
+    pad: 6,
+    tab: 'mount',
+    titleKey: 'tourStep3Title',
+    bodyKey: 'tourStep3Body',
+    tipKey: 'tourStep3Tip',
+  },
+  {
+    selector: '.transport-dock',
+    placement: 'top',
+    pad: 6,
+    tab: 'style',
+    titleKey: 'tourStep4Title',
+    bodyKey: 'tourStep4Body',
+    tipKey: 'tourStep4Tip',
+  },
+  {
+    selector: '.dock-footer',
+    placement: 'left',
+    pad: 6,
+    tab: 'queue',
+    titleKey: 'tourStep5Title',
+    bodyKey: 'tourStep5Body',
+    tipKey: 'tourStep5Tip',
+  },
+];
+
+let tourActive = false;
+let tourStepIdx = 0;
+let tourOpenedManually = false;
+
+function supportsTopLayerExit() {
+  return Boolean(window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay());
+}
+
+function hasCompletedTour() {
+  try {
+    return localStorage.getItem(TOUR_STORAGE_KEY) === 'done';
+  } catch {
+    return false;
+  }
+}
+
+function markTourCompleted() {
+  try {
+    localStorage.setItem(TOUR_STORAGE_KEY, 'done');
+  } catch {}
+}
+
+function isTourOpen() {
+  return tourActive;
+}
+
+function positionTourCard(targetRect, preferredPlacement) {
+  if (!onboardingTour) return;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const margin = 14;
+  const gap = 14;
+  const cardRect = onboardingTour.getBoundingClientRect();
+  const cw = cardRect.width || 376;
+  const ch = cardRect.height || 240;
+
+  const tryPlace = (side) => {
+    if (side === 'bottom') {
+      return {
+        top: targetRect.bottom + gap,
+        left: targetRect.left + targetRect.width / 2 - cw / 2,
+        fits: targetRect.bottom + gap + ch + margin <= vh,
+      };
+    }
+    if (side === 'top') {
+      return {
+        top: targetRect.top - gap - ch,
+        left: targetRect.left + targetRect.width / 2 - cw / 2,
+        fits: targetRect.top - gap - ch >= margin,
+      };
+    }
+    if (side === 'left') {
+      return {
+        top: targetRect.top + targetRect.height / 2 - ch / 2,
+        left: targetRect.left - gap - cw,
+        fits: targetRect.left - gap - cw >= margin,
+      };
+    }
+    return {
+      top: targetRect.top + targetRect.height / 2 - ch / 2,
+      left: targetRect.right + gap,
+      fits: targetRect.right + gap + cw + margin <= vw,
+    };
+  };
+
+  const order = [preferredPlacement, 'left', 'bottom', 'top', 'right'].filter(
+    (v, i, arr) => arr.indexOf(v) === i
+  );
+  let chosen = tryPlace(order[0]);
+  for (const side of order) {
+    const candidate = tryPlace(side);
+    if (candidate.fits) {
+      chosen = candidate;
+      break;
+    }
+  }
+
+  const clampedLeft = Math.max(margin, Math.min(vw - cw - margin, Math.round(chosen.left)));
+  const clampedTop = Math.max(margin, Math.min(vh - ch - margin, Math.round(chosen.top)));
+  onboardingTour.style.left = `${clampedLeft}px`;
+  onboardingTour.style.top = `${clampedTop}px`;
+}
+
+function renderTourStep() {
+  if (!tourActive || !onboardingTour) return;
+  const step = TOUR_STEPS[tourStepIdx];
+  if (!step) return;
+  const dict = t();
+
+  if (step.tab) {
+    activateTab(step.tab);
+    const dockBody = document.querySelector('.dock-body');
+    if (dockBody) dockBody.scrollTop = 0;
+  }
+
+  tourStepBadge.textContent = `${String(tourStepIdx + 1).padStart(2, '0')} / ${String(TOUR_STEPS.length).padStart(2, '0')}`;
+  tourKicker.textContent = dict.tourKicker;
+  tourTitle.textContent = dict[step.titleKey] || '';
+  tourBody.textContent = dict[step.bodyKey] || '';
+  const tipText = dict[step.tipKey] || '';
+  tourTip.textContent = tipText;
+  tourTip.hidden = !tipText;
+
+  tourSkipBtn.textContent = dict.tourSkip;
+  tourPrevBtn.textContent = dict.tourPrev;
+  tourPrevBtn.hidden = tourStepIdx === 0;
+  tourNextBtn.textContent = tourStepIdx === TOUR_STEPS.length - 1 ? dict.tourDone : dict.tourNext;
+
+  // Rebuild clickable progress segments
+  tourSegments.innerHTML = '';
+  TOUR_STEPS.forEach((_, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `tour-seg${idx < tourStepIdx ? ' done' : ''}${idx === tourStepIdx ? ' active' : ''}`;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(idx === tourStepIdx));
+    btn.setAttribute('aria-label', `${idx + 1} / ${TOUR_STEPS.length}`);
+    btn.addEventListener('click', () => {
+      tourStepIdx = idx;
+      renderTourStep();
+    });
+    tourSegments.appendChild(btn);
+  });
+
+  // Compute target rect after tab layout settles
+  requestAnimationFrame(() => {
+    if (!tourActive) return;
+    const target = document.querySelector(step.selector);
+    if (!target) return;
+    const r = target.getBoundingClientRect();
+    const pad = step.pad || 6;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const x = Math.max(4, Math.round(r.left - pad));
+    const y = Math.max(4, Math.round(r.top - pad));
+    const w = Math.max(24, Math.min(vw - x - 4, Math.round(r.width + pad * 2)));
+    const h = Math.max(24, Math.min(vh - y - 4, Math.round(r.height + pad * 2)));
+
+    if (tourMaskHole) {
+      tourMaskHole.setAttribute('x', String(x));
+      tourMaskHole.setAttribute('y', String(y));
+      tourMaskHole.setAttribute('width', String(w));
+      tourMaskHole.setAttribute('height', String(h));
+    }
+    if (tourSpotlight) {
+      tourSpotlight.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      tourSpotlight.style.width = `${w}px`;
+      tourSpotlight.style.height = `${h}px`;
+    }
+    positionTourCard({ left: x, top: y, right: x + w, bottom: y + h, width: w, height: h }, step.placement);
+  });
+}
+
+function openTour({ manual = false } = {}) {
+  if (!onboardingTour) return;
+  tourActive = true;
+  tourStepIdx = 0;
+  tourOpenedManually = manual;
+  onboardingTour.removeAttribute('data-closing');
+
+  if (tourBackdrop) {
+    tourBackdrop.hidden = false;
+    requestAnimationFrame(() => tourBackdrop.classList.add('is-visible'));
+  }
+
+  if (typeof onboardingTour.showPopover === 'function') {
+    try {
+      if (!onboardingTour.matches(':popover-open')) onboardingTour.showPopover();
+    } catch {
+      onboardingTour.classList.add('is-fallback-open');
+    }
+  } else {
+    onboardingTour.classList.add('is-fallback-open');
+  }
+
+  renderTourStep();
+
+  // Route focus immediately only on explicit user invocation (avoid hijacking focus on initial page load)
+  if (manual && tourNextBtn) {
+    requestAnimationFrame(() => tourNextBtn.focus());
+  }
+}
+
+async function closeTour(persist = true) {
+  if (!tourActive || !onboardingTour) return;
+  tourActive = false;
+  if (persist) markTourCompleted();
+
+  if (tourBackdrop) {
+    tourBackdrop.classList.remove('is-visible');
+  }
+
+  if (!supportsTopLayerExit()) {
+    onboardingTour.setAttribute('data-closing', '');
+    const anims = onboardingTour.getAnimations({ subtree: true });
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 350)),
+      ]);
+    }
+    onboardingTour.removeAttribute('data-closing');
+  }
+
+  if (typeof onboardingTour.hidePopover === 'function') {
+    try {
+      if (onboardingTour.matches(':popover-open')) onboardingTour.hidePopover();
+    } catch {}
+  }
+  onboardingTour.classList.remove('is-fallback-open');
+
+  if (tourBackdrop) {
+    setTimeout(() => {
+      if (!tourActive) tourBackdrop.hidden = true;
+    }, 220);
+  }
+
+  activateTab('style');
+  if (tourOpenedManually && openGuideBtn) {
+    openGuideBtn.focus();
+  }
+}
+
+function advanceTour(delta) {
+  const next = tourStepIdx + delta;
+  if (next < 0) return;
+  if (next >= TOUR_STEPS.length) {
+    closeTour(true);
+    return;
+  }
+  tourStepIdx = next;
+  renderTourStep();
+}
+
+if (openGuideBtn) openGuideBtn.addEventListener('click', () => openTour({ manual: true }));
+if (tourCloseBtn) tourCloseBtn.addEventListener('click', () => closeTour(true));
+if (tourSkipBtn) tourSkipBtn.addEventListener('click', () => closeTour(true));
+if (tourPrevBtn) tourPrevBtn.addEventListener('click', () => advanceTour(-1));
+if (tourNextBtn) tourNextBtn.addEventListener('click', () => advanceTour(1));
+
+window.addEventListener('resize', () => {
+  if (tourActive) renderTourStep();
+});
 
 init();

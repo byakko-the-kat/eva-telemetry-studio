@@ -43,6 +43,8 @@
             <option value="ko">한국어</option>
           </select>
         </label>
+
+        <button type="button" class="btn-guide" id="openGuideBtn" data-i18n-title="guideBtnTitle" aria-label="Quick Guide">?</button>
       </div>
     </header>
 
@@ -488,6 +490,55 @@
       <div class="dialog-foot">
         <button type="button" class="btn btn-inline" id="cancelImportBtn" data-i18n="cancel">取消</button>
         <button type="button" class="btn btn-export" id="confirmImportBtn" data-i18n="confirmImport">載入並自動同步</button>
+      </div>
+    </dialog>
+
+    <!-- First-Time Pilot Briefing Spotlight & Persistent Guided Tour -->
+    <div class="tour-backdrop" id="tourBackdrop" hidden aria-hidden="true">
+      <svg class="tour-scrim-svg" width="100%" height="100%" preserveAspectRatio="none">
+        <defs>
+          <mask id="tourSpotlightMask">
+            <rect width="100%" height="100%" fill="#ffffff" />
+            <rect id="tourMaskHole" x="0" y="0" width="0" height="0" rx="4" fill="#000000" />
+          </mask>
+        </defs>
+        <rect width="100%" height="100%" fill="rgba(3, 6, 12, 0.70)" mask="url(#tourSpotlightMask)" />
+      </svg>
+      <div class="tour-spotlight" id="tourSpotlight">
+        <span class="tour-corner tl"></span>
+        <span class="tour-corner tr"></span>
+        <span class="tour-corner bl"></span>
+        <span class="tour-corner br"></span>
+      </div>
+    </div>
+
+    <dialog
+      class="tour-popover"
+      id="onboardingTour"
+      popover="manual"
+      aria-labelledby="tourTitle"
+      aria-describedby="tourBody"
+    >
+      <div class="tour-hazard" aria-hidden="true"></div>
+      <div class="tour-head">
+        <div class="tour-step-meta">
+          <span class="tour-step-badge" id="tourStepBadge">01 / 05</span>
+          <span class="tour-kicker" id="tourKicker">PILOT BRIEFING</span>
+        </div>
+        <button type="button" class="btn btn-icon-close" id="tourCloseBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="tour-content">
+        <h2 class="tour-title" id="tourTitle"></h2>
+        <p class="tour-body" id="tourBody"></p>
+        <p class="tour-tip" id="tourTip" hidden></p>
+      </div>
+      <div class="tour-foot">
+        <div class="tour-segments" id="tourSegments" role="tablist" aria-label="Guide Steps"></div>
+        <div class="tour-actions">
+          <button type="button" class="btn btn-ghost" id="tourSkipBtn" data-i18n="tourSkip">跳過</button>
+          <button type="button" class="btn btn-inline" id="tourPrevBtn" data-i18n="tourPrev" hidden>上一步</button>
+          <button type="button" class="btn btn-export tour-next-btn" id="tourNextBtn" data-i18n="tourNext">下一步</button>
+        </div>
       </div>
     </dialog>
 
