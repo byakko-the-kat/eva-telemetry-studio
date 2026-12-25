@@ -1118,18 +1118,18 @@ export class EvaHudRenderer {
           ctx.stroke();
         }
 
-        // Concentrated diamond optical flare right on the timer's leading edge
+        // Soft radial optical anamorphic flare at the timer's laser emitter edge (zero hard polygon edges!)
         const flareX = ox + emitDir * (boxW * 0.48);
-        const flareR = 14 + (1 - ease) * 18;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.shadowColor = '#D87CFF';
-        ctx.shadowBlur = 24 * gs;
+        const flareR = 26 + (1 - ease) * 32;
+        const flareGrad = ctx.createRadialGradient(flareX, oy, 0, flareX, oy, flareR);
+        flareGrad.addColorStop(0, 'rgba(255, 255, 255, 0.90)');
+        flareGrad.addColorStop(0.28, 'rgba(235, 185, 255, 0.55)');
+        flareGrad.addColorStop(0.65, 'rgba(200, 92, 255, 0.16)');
+        flareGrad.addColorStop(1, 'rgba(200, 92, 255, 0)');
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = flareGrad;
         ctx.beginPath();
-        ctx.moveTo(flareX, oy - flareR * 0.65);
-        ctx.lineTo(flareX + flareR * 1.4, oy);
-        ctx.lineTo(flareX, oy + flareR * 0.65);
-        ctx.lineTo(flareX - flareR * 1.4, oy);
-        ctx.closePath();
+        ctx.arc(flareX, oy, flareR, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
