@@ -2278,10 +2278,12 @@ export class EvaHudRenderer {
           ? '#FFFFFF'
           : pal.primary;
 
+    const gearFont = typ.gearFont || typ.kanjiFont;
+    const gearSize = typ.gearFont ? 196 : 178;
     ctx.save();
-    ctx.translate(gx + gw / 2, gy + gh * 0.54);
-    ctx.scale(popFactor * 0.9, popFactor);
-    ctx.font = `900 178px ${typ.kanjiFont}`;
+    ctx.translate(gx + gw / 2, gy + gh * (typ.gearFont ? 0.56 : 0.54));
+    ctx.scale(popFactor * (typ.gearFont ? 1.0 : 0.9), popFactor);
+    ctx.font = `900 ${gearSize}px ${gearFont}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
