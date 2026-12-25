@@ -27,11 +27,10 @@
     "reticle": "rgba(255, 255, 255, 0.18)"
   },
   "typography": {
-    "kanjiFont": "\"Avenir Next Condensed\", \"DIN Alternate\", \"Hiragino Sans GB\", \"PingFang TC\", sans-serif",
-    "gearFont": "\"DIN Condensed\", \"Avenir Next Condensed\", \"DIN Alternate\", sans-serif",
-    "numericFont": "\"DIN Condensed\", \"Avenir Next Condensed\", \"DIN Alternate\", sans-serif",
+    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
     "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
-    "kanjiScaleX": 0.98
+    "kanjiScaleX": 0.85
   },
   "chrome": {
     "backdrop": "none",
