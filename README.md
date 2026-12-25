@@ -101,8 +101,8 @@ Every visual parameter — palette, typography, G-sway physics, parallax depths,
 
 ## Roadmap
 
+- [x] 5-language Studio UI (`繁體中文`, `简体中文`, `English`, `日本語`, `한국어`) + authentic Anime Japanese/English HUD overlay script toggle
 - [ ] Side-by-side dual-lap video comparison synced by normalized track distance (`lapDistM`) with live delta overlay
-- [ ] Optional English / Japanese / Traditional Chinese UI language toggle in the Studio sidebar
 - [ ] Community track database PRs (`lib/tracks-db.js`)
 
 ---

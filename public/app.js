@@ -1,6 +1,7 @@
 import { TelemetryEngine, formatLapTime } from '/shared/telemetry-engine.js';
 import { EvaHudRenderer, BASE_THEME, resolveTheme } from '/shared/hud-renderer.js';
 import { VisorWarpGL } from '/visor-warp.js';
+import { I18N, detectDefaultLang } from '/i18n.js';
 
 const STORAGE_KEY = 'eva_telemetry_studio_prefs_v2';
 
@@ -24,6 +25,7 @@ const syncDetail = document.getElementById('syncDetail');
 const topbarQueuePill = document.getElementById('topbarQueuePill');
 const topbarQueueText = document.getElementById('topbarQueueText');
 const tabQueueCount = document.getElementById('tabQueueCount');
+const uiLangSelect = document.getElementById('uiLangSelect');
 
 const playBtn = document.getElementById('playBtn');
 const stepBackBtn = document.getElementById('stepBackBtn');
@@ -43,6 +45,7 @@ const backdropSelect = document.getElementById('backdropSelect');
 const unitNumberInput = document.getElementById('unitNumberInput');
 const pilotInput = document.getElementById('pilotInput');
 const trackInput = document.getElementById('trackInput');
+const hudLangSelect = document.getElementById('hudLangSelect');
 const speedUnitSelect = document.getElementById('speedUnitSelect');
 const tempUnitSelect = document.getElementById('tempUnitSelect');
 const opacitySlider = document.getElementById('opacitySlider');
@@ -161,13 +164,13 @@ function stopDemoPlayback() {
     cancelAnimationFrame(demoRafId);
     demoRafId = null;
   }
-  playBtn.textContent = '▶ 播放';
+  playBtn.textContent = t().play;
 }
 
 function startDemoPlayback() {
   if (!isDemoSession || demoPlaying) return;
   demoPlaying = true;
-  playBtn.textContent = '❚❚ 暫停';
+  playBtn.textContent = t().pause;
   demoLastTs = performance.now();
   const dur = currentPayload?.video?.durationSec || 28;
   const tick = (now) => {
@@ -257,10 +260,10 @@ function renderDemoBackdrop(sample) {
   gctx.lineTo(w, horizonY);
   gctx.stroke();
 
-  gctx.fillStyle = 'rgba(210, 240, 255, 0.32)';
+  gctx.fillStyle = 'rgba(210, 240, 255, 0.36)';
   gctx.font = '600 13px "DIN Alternate", "SF Mono", monospace';
   gctx.textAlign = 'center';
-  gctx.fillText('SYNTHETIC TRACK DEMO // CLICK "+ 匯入" TO LOAD YOUR GOPRO + DRAGY / RACECHRONO FOOTAGE', w / 2, h - 18);
+  gctx.fillText(t().demoWatermark, w / 2, h - 18);
 }
 
 // Migrate v1 saved prefs seamlessly if present (guard against JSON "null" or primitives)
@@ -276,6 +279,78 @@ const savedPrefs = (() => {
     return {};
   }
 })();
+
+let uiLang = savedPrefs.uiLang && I18N[savedPrefs.uiLang] ? savedPrefs.uiLang : detectDefaultLang();
+let lastJobsSnapshot = [];
+
+function t() {
+  return I18N[uiLang] || I18N['zh-Hant'];
+}
+
+function applyConsoleThemeAccent(themeObj) {
+  const th = resolveTheme(themeObj);
+  const root = document.documentElement;
+  if (th.palette?.primary) root.style.setProperty('--brand', th.palette.primary);
+  if (th.palette?.secondary) root.style.setProperty('--brand-deep', th.palette.secondary);
+}
+
+function updateSyncStatusLabels() {
+  if (!currentPayload) return;
+  const data = currentPayload;
+  const autoDelta =
+    typeof data.video.videoStartUtcSec === 'number'
+      ? (data.video.videoStartUtcSec - data.meta.startUtcSec).toFixed(2)
+      : null;
+  const dStr = autoDelta !== null ? `${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}` : '';
+  if (isDemoSession) {
+    syncBadge.textContent = t().syncDemo;
+  } else if (data.video.syncMethod === 'gopro-gps9' && autoDelta !== null) {
+    syncBadge.textContent = t().syncGps9(dStr);
+  } else if (data.video.syncMethod === 'gopro-gpsu' && autoDelta !== null) {
+    syncBadge.textContent = t().syncGpsu(dStr);
+  } else if (data.video.syncMethod === 'creation-time' && autoDelta !== null) {
+    syncBadge.textContent = t().syncCreation(dStr);
+  } else {
+    syncBadge.textContent = t().syncManual;
+  }
+  syncDetail.textContent = t().syncDetailFmt(
+    data.video.videoStartUtcSec?.toFixed(2) ?? 'N/A',
+    data.meta.sampleCount,
+    data.laps.length,
+    data.meta?.inferredGears?.length || 0
+  );
+  const nativeOpt = fpsModeSelect.querySelector('option[value="native"]');
+  if (nativeOpt && data.video.fps) {
+    nativeOpt.textContent = `${t().fpsNativePrefix} ${data.video.fps.toFixed(2).replace(/\.00$/, '')} fps`;
+  }
+}
+
+function applyUiLanguage(langCode) {
+  uiLang = I18N[langCode] ? langCode : 'zh-Hant';
+  document.documentElement.lang = uiLang;
+  if (uiLangSelect) uiLangSelect.value = uiLang;
+  const dict = t();
+
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n;
+    if (typeof dict[key] === 'string') el.textContent = dict[key];
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => {
+    const key = el.dataset.i18nTitle;
+    if (typeof dict[key] === 'string') el.title = dict[key];
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    const key = el.dataset.i18nPlaceholder;
+    if (typeof dict[key] === 'string') el.placeholder = dict[key];
+  });
+
+  playBtn.textContent = isMediaPaused() ? dict.play : dict.pause;
+  updateSyncStatusLabels();
+  updateFooterSummary();
+  lastQueueStructSig = '';
+  renderQueueUI(lastJobsSnapshot);
+  if (isDemoSession) scheduleRender();
+}
 
 let pilotCustomized = Boolean(
   savedPrefs.pilotCustomized ||
@@ -297,6 +372,7 @@ const config = {
   unitNumber: savedPrefs.unitNumber || '00',
   pilotLabel: savedPrefs.pilotLabel || 'EVA-00 零號機 // PILOT',
   trackLabel: '',
+  hudLang: savedPrefs.hudLang === 'ja' ? 'ja' : 'zh-Hant',
   speedUnit: savedPrefs.speedUnit === 'mph' ? 'mph' : 'kph',
   tempUnit: savedPrefs.tempUnit === 'f' ? 'f' : 'c',
   opacity: savedPrefs.opacity ?? 0.95,
@@ -349,6 +425,8 @@ function flushSavePrefs() {
       JSON.stringify({
         themeId: config.themeId,
         backdrop: config.backdrop,
+        uiLang,
+        hudLang: config.hudLang,
         unitNumber: config.unitNumber,
         pilotLabel: config.pilotLabel,
         pilotCustomized,
@@ -442,13 +520,13 @@ function updateFooterSummary() {
   refreshPreviewClipSummary();
   const rangeTxt =
     exportRangeSelect.value === 'best-lap'
-      ? '最佳單圈'
+      ? t().rangeBestShort
       : exportRangeSelect.value === 'custom'
         ? `${fmtMMSS(inPointSec)}→${fmtMMSS(outPointSec)}`
-        : '完整影片';
+        : t().rangeFullShort;
   const codecTxt = codecSelect.value === 'hevc' ? 'HEVC' : 'H.264';
   const nativeFps = currentPayload?.video?.fps;
-  const nativeFpsStr = nativeFps ? `${nativeFps.toFixed(2).replace(/\.00$/, '')}fps` : '原生幀率';
+  const nativeFpsStr = nativeFps ? `${nativeFps.toFixed(2).replace(/\.00$/, '')}fps` : t().fpsNativePrefix;
   const fpsTxt = fpsModeSelect.value === '30' ? '30fps' : nativeFpsStr;
   footerSummary.textContent = `${rangeTxt} · ${codecTxt} ${fpsTxt}`;
   if (config.previewOutro && isMediaPaused()) {
@@ -584,15 +662,16 @@ function populateThemes(themes) {
 
 function applyThemeSelection(themeId, updateDefaults = false) {
   config.themeId = themeId;
-  const t = resolveTheme(getActiveTheme());
+  const th = resolveTheme(getActiveTheme());
+  applyConsoleThemeAccent(th);
   if (updateDefaults) {
-    config.unitNumber = t.unitNumber;
+    config.unitNumber = th.unitNumber;
     unitNumberInput.value = config.unitNumber;
     topbarUnitChip.textContent = config.unitNumber;
-    config.showReticle = Boolean(t.chrome.showReticle);
+    config.showReticle = Boolean(th.chrome.showReticle);
     chkReticle.checked = config.showReticle;
     if (!pilotCustomized) {
-      config.pilotLabel = t.defaultPilotLabel;
+      config.pilotLabel = th.defaultPilotLabel;
       pilotInput.value = config.pilotLabel;
     }
   }
@@ -636,36 +715,40 @@ function renderLapPills() {
   });
 }
 
-// Decoupled Backend Render Queue UI (SSE)
-const STATUS_LABELS = {
-  queued: '排隊中',
-  rendering: '渲染中',
-  done: '已完成',
-  cancelled: '已取消',
-  failed: '失敗',
-};
+function getStatusLabel(status) {
+  const d = t();
+  if (status === 'queued') return d.statusQueued;
+  if (status === 'rendering') return d.statusRendering;
+  if (status === 'done') return d.statusDone;
+  if (status === 'cancelled') return d.statusCancelled;
+  if (status === 'failed') return d.statusFailed;
+  return status;
+}
 
 let lastQueueStructSig = '';
 const jobCardNodes = new Map();
 
 function formatJobStat(job) {
+  const d = t();
   if (job.status === 'rendering') {
-    return `${job.progressPct}% · ${job.fps} fps · 剩 ~${job.etaSec}s`;
+    return d.jobStatRendering(job.progressPct, job.fps, job.etaSec);
   }
   if (job.status === 'done') {
     const mb = (job.fileSizeBytes / (1024 * 1024)).toFixed(1);
     return `exports/${job.outputName} (${mb} MB)`;
   }
   if (job.status === 'failed') {
-    return job.error || '渲染失敗';
+    return job.error || d.jobStatFailed;
   }
   if (job.status === 'queued') {
-    return `等待中 (${job.totalFrames} 幀)`;
+    return d.jobStatQueued(job.totalFrames);
   }
-  return '已取消';
+  return d.statusCancelled;
 }
 
 function renderQueueUI(jobs) {
+  lastJobsSnapshot = jobs || [];
+  const d = t();
   const activeJobs = jobs.filter((j) => j.status === 'queued' || j.status === 'rendering');
   const rendering = jobs.find((j) => j.status === 'rendering');
 
@@ -674,17 +757,17 @@ function renderQueueUI(jobs) {
   topbarQueuePill.classList.toggle('active', activeJobs.length > 0);
 
   if (rendering) {
-    topbarQueueText.textContent = `渲染中 ${rendering.progressPct}% · ${rendering.fps}fps`;
+    topbarQueueText.textContent = d.queueRenderingSummary(rendering.progressPct, rendering.fps);
   } else if (activeJobs.length > 0) {
-    topbarQueueText.textContent = `${activeJobs.length} 個任務排隊中`;
+    topbarQueueText.textContent = d.queueQueuedSummary(activeJobs.length);
   } else {
-    topbarQueueText.textContent = jobs.length ? `隊列完成 (${jobs.length})` : '隊列空閒';
+    topbarQueueText.textContent = jobs.length ? d.queueDoneSummary(jobs.length) : d.queueIdle;
   }
 
-  queueSummary.textContent = `背景隊列 (${activeJobs.length} 進行中 / 共 ${jobs.length})`;
+  queueSummary.textContent = d.queueHeaderSummary(activeJobs.length, jobs.length);
 
   // Fast in-place patch when only progress/fps/eta changed (avoids tearing down DOM 4x/sec during SSE!)
-  const structSig = jobs.map((j) => `${j.id}:${j.status}`).join('|');
+  const structSig = `${uiLang}|` + jobs.map((j) => `${j.id}:${j.status}`).join('|');
   if (structSig === lastQueueStructSig && jobs.length > 0) {
     for (const job of jobs) {
       const refs = jobCardNodes.get(job.id);
@@ -702,7 +785,7 @@ function renderQueueUI(jobs) {
   if (!jobs.length) {
     const p = document.createElement('p');
     p.className = 'queue-empty';
-    p.textContent = '尚無排程任務 — 點擊下方按鈕即可把目前片段送進多核心背景隊列。';
+    p.textContent = d.queueEmpty;
     queueList.appendChild(p);
     return;
   }
@@ -719,7 +802,7 @@ function renderQueueUI(jobs) {
     nameEl.textContent = job.outputName;
     const badge = document.createElement('span');
     badge.className = 'job-badge';
-    badge.textContent = STATUS_LABELS[job.status] || job.status;
+    badge.textContent = getStatusLabel(job.status);
     top.append(nameEl, badge);
 
     const meta = document.createElement('div');
@@ -749,7 +832,7 @@ function renderQueueUI(jobs) {
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn btn-ghost';
-    delBtn.textContent = job.status === 'rendering' || job.status === 'queued' ? '取消' : '移除';
+    delBtn.textContent = job.status === 'rendering' || job.status === 'queued' ? d.btnCancel : d.btnRemove;
     delBtn.addEventListener('click', async () => {
       delBtn.disabled = true;
       try {
@@ -757,7 +840,7 @@ function renderQueueUI(jobs) {
         const data = await res.json();
         if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
       } catch {
-        showFooterToast('操作失敗，請稍後再試');
+        showFooterToast(t().toastOpFail);
       } finally {
         delBtn.disabled = false;
       }
@@ -818,7 +901,7 @@ async function enqueueCurrentRender() {
   if (!engine || !currentPayload) return;
   const { startSec, endSec } = computeSelectedExportRange();
   if (endSec - startSec < 0.05) {
-    showFooterToast('匯出區間至少需 0.05 秒，請先設好 IN / OUT 起終點');
+    showFooterToast(t().toastRangeTooShort);
     return;
   }
 
@@ -851,7 +934,7 @@ async function enqueueCurrentRender() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Enqueue failed');
     if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
-    showFooterToast(`已加入隊列 #${data.job.id}`);
+    showFooterToast(t().toastEnqueued(data.job.id));
   } catch (err) {
     alert(`無法加入渲染隊列：${err.message}`);
   } finally {
@@ -869,9 +952,9 @@ async function loadProject(projectId) {
 
   stopDemoPlayback();
   videoEl.pause();
-  playBtn.textContent = '▶ 播放';
+  playBtn.textContent = t().play;
   syncBadge.classList.remove('error');
-  syncBadge.textContent = '解析中...';
+  syncBadge.textContent = t().parsing;
 
   let data;
   try {
@@ -886,8 +969,8 @@ async function loadProject(projectId) {
   } catch (err) {
     if (err.name === 'AbortError' || seq !== loadSeq) return;
     syncBadge.classList.add('error');
-    syncBadge.textContent = '載入失敗';
-    syncDetail.textContent = err.message || '無法讀取數據檔';
+    syncBadge.textContent = t().syncLoadFail;
+    syncDetail.textContent = err.message || t().syncLoadFail;
     return;
   }
   if (seq !== loadSeq) return;
@@ -917,32 +1000,11 @@ async function loadProject(projectId) {
   config.trackLabel = data.track.shortName || data.track.name;
   trackInput.value = config.trackLabel;
 
-  const autoDelta =
-    typeof data.video.videoStartUtcSec === 'number'
-      ? (data.video.videoStartUtcSec - data.meta.startUtcSec).toFixed(2)
-      : null;
-  if (isDemoSession) {
-    syncBadge.textContent = '內建賽道模擬 Demo';
-  } else if (data.video.syncMethod === 'gopro-gps9' && autoDelta !== null) {
-    syncBadge.textContent = `GPS9 自動同步 (${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}s)`;
-  } else if (data.video.syncMethod === 'gopro-gpsu' && autoDelta !== null) {
-    syncBadge.textContent = `GPSU 自動同步 (${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}s)`;
-  } else if (data.video.syncMethod === 'creation-time' && autoDelta !== null) {
-    syncBadge.textContent = `時間戳粗對齊 (${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}s)`;
-  } else {
-    syncBadge.textContent = '手動同步模式';
-  }
-  const gearInfo = data.meta?.inferredGears?.length ? ` · 自動識別 ${data.meta.inferredGears.length} 檔` : '';
-  syncDetail.textContent = `起始 UTC ${data.video.videoStartUtcSec?.toFixed(2) ?? 'N/A'}s · 20Hz (${data.meta.sampleCount} 點) · ${data.laps.length} 圈${gearInfo}`;
+  updateSyncStatusLabels();
 
   setSfBtn.disabled = isDemoSession;
   resetSfBtn.disabled = isDemoSession || !data.track?.customSf;
 
-  // Update native FPS label & best-lap availability dynamically
-  const nativeOpt = fpsModeSelect.querySelector('option[value="native"]');
-  if (nativeOpt && data.video.fps) {
-    nativeOpt.textContent = `原生 ${data.video.fps.toFixed(2).replace(/\.00$/, '')}fps`;
-  }
   const bestLapOpt = exportRangeSelect.querySelector('option[value="best-lap"]');
   if (bestLapOpt) {
     bestLapOpt.disabled = data.bestLapIndex < 0;
@@ -998,7 +1060,7 @@ async function loadProject(projectId) {
   if (seq !== loadSeq) return;
   if (!videoOk) {
     syncBadge.classList.add('error');
-    syncBadge.textContent = '影片載入失敗';
+    syncBadge.textContent = t().syncVideoFail;
     return;
   }
 
@@ -1015,7 +1077,7 @@ function togglePlayPause() {
   }
   if (videoEl.paused) {
     videoEl.play().catch(() => {
-      playBtn.textContent = '▶ 播放';
+      playBtn.textContent = t().play;
     });
   } else {
     videoEl.pause();
@@ -1024,9 +1086,9 @@ function togglePlayPause() {
 
 // Event bindings
 playBtn.addEventListener('click', togglePlayPause);
-videoEl.addEventListener('play', () => (playBtn.textContent = '❚❚ 暫停'));
+videoEl.addEventListener('play', () => (playBtn.textContent = t().pause));
 videoEl.addEventListener('pause', () => {
-  playBtn.textContent = '▶ 播放';
+  playBtn.textContent = t().play;
   scheduleRender(videoEl.currentTime);
 });
 videoEl.addEventListener('seeked', () => scheduleRender(videoEl.currentTime));
@@ -1138,6 +1200,17 @@ pilotInput.addEventListener('input', () => {
 trackInput.addEventListener('input', () => {
   config.trackLabel = trackInput.value;
   scheduleRender();
+});
+
+hudLangSelect.addEventListener('change', () => {
+  config.hudLang = hudLangSelect.value === 'ja' ? 'ja' : 'zh-Hant';
+  savePrefs();
+  scheduleRender();
+});
+
+uiLangSelect.addEventListener('change', () => {
+  applyUiLanguage(uiLangSelect.value);
+  savePrefs();
 });
 
 speedUnitSelect.addEventListener('change', () => {
@@ -1289,15 +1362,68 @@ function populateProjectsSelect(projects, selectedId = null) {
   }
 }
 
+// Smooth top-layer dialog exit fallback for browsers without CSS `overlay` / discrete `display` transition (Safari/Firefox)
+let _canTransitionDisplay;
+function canTransitionDisplay() {
+  if (_canTransitionDisplay !== undefined) return _canTransitionDisplay;
+  if (!window.CSS?.supports?.('transition-behavior', 'allow-discrete') || !document.body) return false;
+  const probe = document.createElement('div');
+  probe.style.cssText = 'transition: display 1s allow-discrete !important; display: block;';
+  document.body.appendChild(probe);
+  getComputedStyle(probe).display;
+  probe.style.display = 'none';
+  _canTransitionDisplay = getComputedStyle(probe).display === 'block';
+  probe.remove();
+  return _canTransitionDisplay;
+}
+
+async function closeImportDialogSmooth() {
+  if (!importDialog.open) return;
+  const supportsTopLayerExit = window.CSS?.supports?.('overlay', 'auto') && canTransitionDisplay();
+  if (!supportsTopLayerExit) {
+    importDialog.setAttribute('data-closing', '');
+    const anims = importDialog.getAnimations({ subtree: true });
+    if (anims.length > 0) {
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => setTimeout(r, 400)),
+      ]);
+    }
+    if (!importDialog.hasAttribute('data-closing')) return;
+    importDialog.removeAttribute('data-closing');
+  }
+  importDialog.close();
+}
+
+// Fallback for browsers without native `closedby="any"` light-dismiss (e.g. Safari)
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  importDialog.addEventListener('click', (event) => {
+    if (event.target !== importDialog) return;
+    const rect = importDialog.getBoundingClientRect();
+    const inside =
+      rect.top <= event.clientY &&
+      event.clientY <= rect.top + rect.height &&
+      rect.left <= event.clientX &&
+      event.clientX <= rect.left + rect.width;
+    if (!inside) closeImportDialogSmooth();
+  });
+}
+
+importDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  closeImportDialogSmooth();
+});
+
 openImportBtn.addEventListener('click', () => {
+  importDialog.removeAttribute('data-closing');
   showImportError('');
   importMp4Input.value = '';
   importVboInput.value = '';
   importLabelInput.value = '';
   importDialog.showModal();
 });
-closeImportBtn.addEventListener('click', () => importDialog.close());
-cancelImportBtn.addEventListener('click', () => importDialog.close());
+closeImportBtn.addEventListener('click', () => closeImportDialogSmooth());
+cancelImportBtn.addEventListener('click', () => closeImportDialogSmooth());
 
 let nativePickerBusy = false;
 async function triggerNativePick(kind) {
@@ -1358,9 +1484,9 @@ confirmImportBtn.addEventListener('click', async () => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || '匯入失敗');
     populateProjectsSelect(data.projects, data.project.id);
-    importDialog.close();
+    await closeImportDialogSmooth();
     await loadProject(data.project.id);
-    showFooterToast(`已載入：${data.project.label}`);
+    showFooterToast(t().toastLoaded(data.project.label));
   } catch (err) {
     showImportError(err.message);
   } finally {
@@ -1497,11 +1623,10 @@ async function updateStartFinishGate(reset = false) {
     renderLapPills();
     updateFooterSummary();
     scheduleRender();
-    const gearInfo = updated.meta?.inferredGears?.length ? ` · 自動識別 ${updated.meta.inferredGears.length} 檔` : '';
-    syncDetail.textContent = `起始 UTC ${updated.video.videoStartUtcSec?.toFixed(2) ?? 'N/A'}s · 20Hz (${updated.meta.sampleCount} 點) · ${updated.laps.length} 圈${gearInfo}`;
-    showFooterToast(reset ? '已恢復預設起終點' : `已設為起終點（重算得 ${updated.laps.length} 圈）`);
+    updateSyncStatusLabels();
+    showFooterToast(reset ? t().toastSfReset : t().toastSfSet(updated.laps.length));
   } catch (err) {
-    showFooterToast(`設定起終點失敗：${err.message}`);
+    showFooterToast(t().toastSfFail(err.message));
   } finally {
     setSfBtn.disabled = isDemoSession;
     resetSfBtn.disabled = isDemoSession || !currentPayload?.track?.customSf;
@@ -1590,6 +1715,7 @@ async function init() {
   unitNumberInput.value = config.unitNumber;
   topbarUnitChip.textContent = config.unitNumber;
   pilotInput.value = config.pilotLabel;
+  hudLangSelect.value = config.hudLang;
   speedUnitSelect.value = config.speedUnit;
   tempUnitSelect.value = config.tempUnit;
   opacitySlider.value = String(Math.round(config.opacity * 100));
@@ -1625,7 +1751,7 @@ async function init() {
   syncRangeCss(visorCASlider);
   syncRangeCss(syncSlider);
   syncRangeCss(scrubSlider);
-  updateFooterSummary();
+  applyUiLanguage(uiLang);
   startRenderLoop();
   connectQueueEvents();
 
@@ -1651,6 +1777,7 @@ async function init() {
     }
 
     populateThemes(themes || [BASE_THEME]);
+    applyConsoleThemeAccent(getActiveTheme());
     renderQueueUI(jobs || []);
 
     populateProjectsSelect(projects || []);
@@ -1659,12 +1786,12 @@ async function init() {
     if (projects && projects.length > 0) {
       await loadProject(projects[0].id);
     } else {
-      syncBadge.textContent = '未找到 MP4 + VBO 檔案';
+      syncBadge.textContent = t().syncNoFiles;
     }
   } catch (err) {
     syncBadge.classList.add('error');
-    syncBadge.textContent = '伺服器連線失敗';
-    syncDetail.textContent = err?.message || '請確認本地 Studio 伺服器是否正在執行';
+    syncBadge.textContent = t().syncServerFail;
+    syncDetail.textContent = err?.message || t().syncServerFail;
   }
 }
 

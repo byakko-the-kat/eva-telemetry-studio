@@ -4,28 +4,45 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EVA Telemetry Studio</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <header class="topbar">
       <div class="brand">
+        <img class="brand-nerv" src="/favicon.svg" alt="NERV" width="28" height="28" />
         <span class="unit-chip" id="topbarUnitChip">00</span>
-        <h1 class="brand-title">EVA Telemetry Studio</h1>
+        <div class="brand-lockup">
+          <h1 class="brand-title">EVA Telemetry Studio</h1>
+        </div>
       </div>
 
       <div class="topbar-right">
         <div class="session-bar">
           <label class="session-picker" for="projectSelect">
-            <span class="sr-only">專案檔案</span>
+            <span class="sr-only" data-i18n="sessionPickerLabel">專案檔案</span>
             <select id="projectSelect"></select>
           </label>
-          <button type="button" class="btn btn-import" id="openImportBtn" title="匯入本機 GoPro 影片與 Dragy VBO / RaceChrono CSV">+ 匯入</button>
+          <button type="button" class="btn btn-import" id="openImportBtn" data-i18n="importBtn" data-i18n-title="importBtnTitle">+ 匯入</button>
         </div>
-        <div class="status-pill sync-pill" id="syncBadge" aria-live="polite">解析中...</div>
-        <button type="button" class="status-pill queue-pill" id="topbarQueuePill" title="檢視背景渲染隊列">
+
+        <div class="status-pill sync-pill" id="syncBadge" aria-live="polite" data-i18n="parsing">解析中...</div>
+
+        <button type="button" class="status-pill queue-pill" id="topbarQueuePill" data-i18n-title="queueBtnTitle">
           <span class="pulse-dot" id="queuePulseDot"></span>
-          <span id="topbarQueueText">隊列空閒</span>
+          <span id="topbarQueueText" data-i18n="queueIdle">隊列空閒</span>
         </button>
+
+        <label class="lang-picker" for="uiLangSelect" title="Language / 語言">
+          <span class="sr-only">Language</span>
+          <select id="uiLangSelect" aria-label="Interface Language">
+            <option value="zh-Hant">繁中</option>
+            <option value="zh-Hans">简中</option>
+            <option value="en">EN</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+          </select>
+        </label>
       </div>
     </header>
 
@@ -36,18 +53,22 @@
           <video id="videoEl" playsinline preload="auto"></video>
           <canvas id="demoBgCanvas" width="1280" height="720" hidden></canvas>
           <canvas id="hudCanvas" width="1280" height="720"></canvas>
+          <span class="stage-corner tl" aria-hidden="true"></span>
+          <span class="stage-corner tr" aria-hidden="true"></span>
+          <span class="stage-corner bl" aria-hidden="true"></span>
+          <span class="stage-corner br" aria-hidden="true"></span>
         </div>
 
         <div class="transport-dock">
           <div class="transport-main">
             <div class="transport-btns">
-              <button type="button" class="btn btn-play" id="playBtn" title="播放 / 暫停 (Space)">▶ 播放</button>
-              <button type="button" class="btn btn-icon" id="stepBackBtn" title="退一幀 (←)">◀</button>
-              <button type="button" class="btn btn-icon" id="stepFwdBtn" title="進一幀 (→)">▶</button>
+              <button type="button" class="btn btn-play" id="playBtn" data-i18n="play" data-i18n-title="playTitle">▶ 播放</button>
+              <button type="button" class="btn btn-icon" id="stepBackBtn" data-i18n-title="stepBackTitle">◀</button>
+              <button type="button" class="btn btn-icon" id="stepFwdBtn" data-i18n-title="stepFwdTitle">▶</button>
             </div>
 
             <div class="scrub-wrap">
-              <label class="sr-only" for="scrubSlider">影片時間軸</label>
+              <label class="sr-only" for="scrubSlider">Timeline</label>
               <input type="range" id="scrubSlider" min="0" max="100" step="0.01668" value="0" />
             </div>
 
@@ -55,24 +76,25 @@
           </div>
 
           <div class="transport-sub">
-            <div class="lap-pills" id="lapPills" aria-label="單圈快速跳轉"></div>
+            <div class="lap-pills" id="lapPills" aria-label="Lap Quick Jump"></div>
             <div class="range-tools">
-              <button type="button" class="btn btn-ghost" id="markInBtn">設起點 IN</button>
-              <button type="button" class="btn btn-ghost" id="markOutBtn">設終點 OUT</button>
+              <button type="button" class="btn btn-ghost" id="markInBtn" data-i18n="markIn">設起點 IN</button>
+              <button type="button" class="btn btn-ghost" id="markOutBtn" data-i18n="markOut">設終點 OUT</button>
               <span class="range-readout" id="rangeReadout">00:00.0 → 00:00.0</span>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Right: Clean 4-Tab Broadcast Command Dock + Pinned Export Footer -->
-      <aside class="command-dock" aria-label="控制台">
-        <nav class="dock-tabs" role="tablist" aria-label="設定分頁">
-          <button type="button" class="dock-tab active" role="tab" aria-selected="true" data-tab="style">樣式</button>
-          <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="mount">機位</button>
-          <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="fx">特效</button>
+      <!-- Right: NERV MAGI Operations Command Dock -->
+      <aside class="command-dock" aria-label="Control Console">
+        <nav class="dock-tabs" role="tablist" aria-label="Settings Tabs">
+          <button type="button" class="dock-tab active" role="tab" aria-selected="true" data-tab="style" data-i18n="tabStyle">樣式</button>
+          <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="mount" data-i18n="tabMount">機位</button>
+          <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="fx" data-i18n="tabFx">特效</button>
           <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="queue">
-            隊列 <span class="tab-count" id="tabQueueCount">0</span>
+            <span data-i18n="tabQueue">隊列</span>
+            <span class="tab-count" id="tabQueueCount">0</span>
           </button>
         </nav>
 
@@ -81,31 +103,31 @@
           <div class="tab-pane active" role="tabpanel" data-pane="style">
             <div class="group">
               <div class="group-head">
-                <h2>視覺主題</h2>
+                <h2 data-i18n="secTheme">視覺主題</h2>
                 <div class="mini-actions">
-                  <button type="button" class="btn btn-ghost" id="importThemeBtn">匯入 JSON</button>
-                  <button type="button" class="btn btn-ghost" id="exportThemeBtn">匯出</button>
+                  <button type="button" class="btn btn-ghost" id="importThemeBtn" data-i18n="importJson">匯入 JSON</button>
+                  <button type="button" class="btn btn-ghost" id="exportThemeBtn" data-i18n="exportJson">匯出</button>
                   <input type="file" id="themeFileInput" accept=".json,application/json" hidden />
                 </div>
               </div>
 
               <div class="field">
-                <label for="themeSelect">預設與自訂主題（themes/）</label>
+                <label for="themeSelect" data-i18n="lblThemeSelect">預設與自訂主題（themes/）</label>
                 <select id="themeSelect"></select>
               </div>
 
               <div class="field">
-                <label for="backdropSelect">HUD 投影底板</label>
+                <label for="backdropSelect" data-i18n="lblBackdrop">HUD 投影底板</label>
                 <select id="backdropSelect">
-                  <option value="none">無底板浮空投影（推薦）</option>
-                  <option value="vignette">柔和漸層襯底（強逆光）</option>
-                  <option value="hex">六角蜂巢戰術艙板</option>
+                  <option value="none" data-i18n="optBackdropNone">無底板浮空投影（推薦）</option>
+                  <option value="vignette" data-i18n="optBackdropVignette">柔和漸層襯底（強逆光）</option>
+                  <option value="hex" data-i18n="optBackdropHex">六角蜂巢戰術艙板</option>
                 </select>
               </div>
 
               <div class="field">
                 <div class="field-row">
-                  <label for="opacitySlider">整體不透明度</label>
+                  <label for="opacitySlider" data-i18n="lblOpacity">整體不透明度</label>
                   <output id="opacityVal">95%</output>
                 </div>
                 <input type="range" id="opacitySlider" min="40" max="100" step="1" value="95" />
@@ -114,35 +136,44 @@
 
             <div class="group">
               <div class="group-head">
-                <h2>機體與賽道文字</h2>
+                <h2 data-i18n="secIdentity">機體、語言與單位</h2>
               </div>
               <div class="field-pair-unit">
                 <label class="field">
-                  <span>機號</span>
+                  <span data-i18n="lblUnitNum">機號</span>
                   <input type="text" id="unitNumberInput" maxlength="2" value="00" />
                 </label>
                 <label class="field">
-                  <span>駕駛員 / 機體銘牌（僅存本機）</span>
+                  <span data-i18n="lblPilot">駕駛員 / 機體銘牌（僅存本機）</span>
                   <input type="text" id="pilotInput" value="EVA-00 零號機 // PILOT" />
                 </label>
               </div>
-              <div class="field">
-                <label for="trackInput">賽道顯示名稱（自動辨識）</label>
-                <input type="text" id="trackInput" value="CIRCUIT" />
+              <div class="field-pair">
+                <label class="field">
+                  <span data-i18n="lblTrack">賽道顯示名稱（自動辨識）</span>
+                  <input type="text" id="trackInput" value="CIRCUIT" />
+                </label>
+                <label class="field">
+                  <span data-i18n="lblHudLang">HUD 疊加文字風格</span>
+                  <select id="hudLangSelect">
+                    <option value="zh-Hant" data-i18n="optHudZh">繁中 + EN（預設）</option>
+                    <option value="ja" data-i18n="optHudJa">原作日文 + EN（日本語）</option>
+                  </select>
+                </label>
               </div>
               <div class="field-pair">
                 <label class="field">
-                  <span>速度單位</span>
+                  <span data-i18n="lblSpeedUnit">速度單位</span>
                   <select id="speedUnitSelect">
                     <option value="kph">KM/H</option>
                     <option value="mph">MPH</option>
                   </select>
                 </label>
                 <label class="field">
-                  <span>溫度單位</span>
+                  <span data-i18n="lblTempUnit">溫度單位</span>
                   <select id="tempUnitSelect">
-                    <option value="c">°C (攝氏)</option>
-                    <option value="f">°F (華氏)</option>
+                    <option value="c" data-i18n="optTempC">°C（攝氏）</option>
+                    <option value="f" data-i18n="optTempF">°F（華氏）</option>
                   </select>
                 </label>
               </div>
@@ -150,15 +181,15 @@
 
             <div class="group">
               <div class="group-head">
-                <h2>HUD 顯示模組</h2>
+                <h2 data-i18n="secModules">HUD 顯示模組</h2>
               </div>
               <div class="check-grid">
-                <label class="check-row"><input type="checkbox" id="chkMagi" checked /> <span>MAGI 機體狀態</span></label>
-                <label class="check-row"><input type="checkbox" id="chkMap" checked /> <span>戰術地圖與計時</span></label>
-                <label class="check-row"><input type="checkbox" id="chkTelemetry" checked /> <span>主遙測與 G 雷達</span></label>
-                <label class="check-row"><input type="checkbox" id="chkThermalMap" checked /> <span>地圖速度熱力色</span></label>
-                <label class="check-row"><input type="checkbox" id="chkSectors" checked /> <span>單圈圈速紀錄</span></label>
-                <label class="check-row"><input type="checkbox" id="chkAlerts" checked /> <span>高溫非常事態</span></label>
+                <label class="check-row"><input type="checkbox" id="chkMagi" checked /> <span data-i18n="chkMagi">MAGI 機體狀態</span></label>
+                <label class="check-row"><input type="checkbox" id="chkMap" checked /> <span data-i18n="chkMap">戰術地圖與計時</span></label>
+                <label class="check-row"><input type="checkbox" id="chkTelemetry" checked /> <span data-i18n="chkTelemetry">主遙測與 G 雷達</span></label>
+                <label class="check-row"><input type="checkbox" id="chkThermalMap" checked /> <span data-i18n="chkThermalMap">地圖速度熱力色</span></label>
+                <label class="check-row"><input type="checkbox" id="chkSectors" checked /> <span data-i18n="chkSectors">單圈圈速紀錄</span></label>
+                <label class="check-row"><input type="checkbox" id="chkAlerts" checked /> <span data-i18n="chkAlerts">高溫非常事態</span></label>
               </div>
             </div>
           </div>
@@ -167,18 +198,18 @@
           <div class="tab-pane" role="tabpanel" data-pane="mount" hidden>
             <div class="group">
               <div class="group-head">
-                <h2>機位排版預設</h2>
-                <button type="button" class="btn btn-ghost" id="resetMountBtn">恢復預設</button>
+                <h2 data-i18n="secMount">機位排版預設</h2>
+                <button type="button" class="btn btn-ghost" id="resetMountBtn" data-i18n="resetMount">恢復預設</button>
               </div>
-              <div class="preset-bar" role="group" aria-label="機位預設">
-                <button type="button" class="preset-btn active" data-mount="helmet">頭盔視角</button>
-                <button type="button" class="preset-btn" data-mount="headrest">頭枕機位</button>
-                <button type="button" class="preset-btn" data-mount="windshield">前擋吸盤</button>
+              <div class="preset-bar" role="group" aria-label="Mount Presets">
+                <button type="button" class="preset-btn active" data-mount="helmet" data-i18n="mountHelmet">頭盔視角</button>
+                <button type="button" class="preset-btn" data-mount="headrest" data-i18n="mountHeadrest">頭枕機位</button>
+                <button type="button" class="preset-btn" data-mount="windshield" data-i18n="mountWindshield">前擋吸盤</button>
               </div>
 
               <div class="field">
                 <div class="field-row">
-                  <label for="hudScaleSlider">HUD 整體縮放</label>
+                  <label for="hudScaleSlider" data-i18n="lblHudScale">HUD 整體縮放</label>
                   <output id="hudScaleVal">100%</output>
                 </div>
                 <input type="range" id="hudScaleSlider" min="80" max="115" step="1" value="100" />
@@ -187,14 +218,14 @@
               <div class="field-pair">
                 <div class="field">
                   <div class="field-row">
-                    <label for="topOffsetSlider">上區縱向</label>
+                    <label for="topOffsetSlider" data-i18n="lblTopOffset">上區縱向</label>
                     <output id="topOffsetVal">0px</output>
                   </div>
                   <input type="range" id="topOffsetSlider" min="-40" max="60" step="2" value="0" />
                 </div>
                 <div class="field">
                   <div class="field-row">
-                    <label for="bottomOffsetSlider">下區縱向</label>
+                    <label for="bottomOffsetSlider" data-i18n="lblBottomOffset">下區縱向</label>
                     <output id="bottomOffsetVal">0px</output>
                   </div>
                   <input type="range" id="bottomOffsetSlider" min="-60" max="40" step="2" value="0" />
@@ -203,7 +234,7 @@
 
               <div class="field">
                 <div class="field-row">
-                  <label for="sideInsetSlider">左右邊距內收</label>
+                  <label for="sideInsetSlider" data-i18n="lblSideInset">左右邊距內收</label>
                   <output id="sideInsetVal">0px</output>
                 </div>
                 <input type="range" id="sideInsetSlider" min="-30" max="50" step="2" value="0" />
@@ -212,15 +243,15 @@
 
             <div class="group">
               <div class="group-head">
-                <h2>曲面頭盔與光學色散</h2>
+                <h2 data-i18n="secVisor">曲面頭盔與光學色散</h2>
               </div>
               <label class="check-row">
                 <input type="checkbox" id="chkVisorCurve" checked />
-                <span>曲面頭盔球面投影</span>
+                <span data-i18n="chkVisorCurve">曲面頭盔球面投影</span>
               </label>
               <div class="field">
                 <div class="field-row">
-                  <label for="visorCurveSlider">曲面彎曲度</label>
+                  <label for="visorCurveSlider" data-i18n="lblVisorCurve">曲面彎曲度</label>
                   <output id="visorCurveVal">55%</output>
                 </div>
                 <input type="range" id="visorCurveSlider" min="0" max="100" step="1" value="55" />
@@ -228,11 +259,11 @@
 
               <label class="check-row">
                 <input type="checkbox" id="chkVisorCA" checked />
-                <span>光學鏡頭色散（Chromatic Aberration）</span>
+                <span data-i18n="chkVisorCA">光學鏡頭色散（CA）</span>
               </label>
               <div class="field">
                 <div class="field-row">
-                  <label for="visorCASlider">色散強度</label>
+                  <label for="visorCASlider" data-i18n="lblVisorCA">色散強度</label>
                   <output id="visorCAVal">55%</output>
                 </div>
                 <input type="range" id="visorCASlider" min="0" max="100" step="1" value="55" />
@@ -241,15 +272,15 @@
 
             <div class="group">
               <div class="group-head">
-                <h2>座艙 G 值慣性晃動</h2>
+                <h2 data-i18n="secSway">座艙 G 值慣性晃動</h2>
               </div>
               <label class="check-row">
                 <input type="checkbox" id="chkGSway" checked />
-                <span>啟用三層景深晃動與煞車前傾視差</span>
+                <span data-i18n="chkGSway">啟用三層景深晃動與煞車前傾視差</span>
               </label>
               <div class="field">
                 <div class="field-row">
-                  <label for="gSwaySlider">晃動強度</label>
+                  <label for="gSwaySlider" data-i18n="lblGSway">晃動強度</label>
                   <output id="gSwayVal">100%</output>
                 </div>
                 <input type="range" id="gSwaySlider" min="0" max="250" step="5" value="100" />
@@ -261,52 +292,52 @@
           <div class="tab-pane" role="tabpanel" data-pane="fx" hidden>
             <div class="group">
               <div class="group-head">
-                <h2>動態與空間特效</h2>
+                <h2 data-i18n="secFx">動態與空間特效</h2>
               </div>
               <div class="check-stack">
-                <label class="check-row"><input type="checkbox" id="chkSpatialMap3d" checked /> <span>3D 透視全息賽道沙盤與光柱信標</span></label>
-                <label class="check-row"><input type="checkbox" id="chkSpatialDepthGhost" checked /> <span>全息雙層 Z 軸玻璃重影視差</span></label>
-                <label class="check-row"><input type="checkbox" id="chkCombatFx" checked /> <span>全油門速度線 / 重煞紅光平滑過渡</span></label>
-                <label class="check-row"><input type="checkbox" id="chkApexFx" checked /> <span>高 G 過彎離心光弧 / 雷達 Peak-G</span></label>
-                <label class="check-row"><input type="checkbox" id="chkShiftFx" checked /> <span>升檔能量衝擊波 / 降檔補油脈衝</span></label>
-                <label class="check-row"><input type="checkbox" id="chkLapHoldFx" checked /> <span>過線單圈 4 秒定格 / 新紀錄雷射</span></label>
-                <label class="check-row"><input type="checkbox" id="chkReticle" checked /> <span>兩側第一人稱插入栓光學準星</span></label>
+                <label class="check-row"><input type="checkbox" id="chkSpatialMap3d" checked /> <span data-i18n="chkSpatialMap3d">3D 透視全息賽道沙盤與光柱信標</span></label>
+                <label class="check-row"><input type="checkbox" id="chkSpatialDepthGhost" checked /> <span data-i18n="chkSpatialDepthGhost">全息雙層 Z 軸玻璃重影視差</span></label>
+                <label class="check-row"><input type="checkbox" id="chkCombatFx" checked /> <span data-i18n="chkCombatFx">全油門速度線 / 重煞紅光平滑過渡</span></label>
+                <label class="check-row"><input type="checkbox" id="chkApexFx" checked /> <span data-i18n="chkApexFx">高 G 過彎離心光弧 / 雷達 Peak-G</span></label>
+                <label class="check-row"><input type="checkbox" id="chkShiftFx" checked /> <span data-i18n="chkShiftFx">升檔能量衝擊波 / 降檔補油脈衝</span></label>
+                <label class="check-row"><input type="checkbox" id="chkLapHoldFx" checked /> <span data-i18n="chkLapHoldFx">過線單圈 4 秒定格 / 新紀錄雷射</span></label>
+                <label class="check-row"><input type="checkbox" id="chkReticle" checked /> <span data-i18n="chkReticle">兩側第一人稱插入栓光學準星</span></label>
               </div>
             </div>
 
             <div class="group">
               <div class="group-head">
-                <h2>導出片頭與片尾結算卡</h2>
+                <h2 data-i18n="secOutro">導出片頭與片尾結算卡</h2>
               </div>
               <div class="check-stack">
-                <label class="check-row"><input type="checkbox" id="chkBootIntro" checked /> <span>片頭 1.2 秒神經連接啟動動畫</span></label>
-                <label class="check-row"><input type="checkbox" id="chkOutroCard" checked /> <span>片尾 3.2 秒 PB 單圈 MAGI 結算報告卡</span></label>
+                <label class="check-row"><input type="checkbox" id="chkBootIntro" checked /> <span data-i18n="chkBootIntro">片頭 1.2 秒神經連接啟動動畫</span></label>
+                <label class="check-row"><input type="checkbox" id="chkOutroCard" checked /> <span data-i18n="chkOutroCard">片尾 3.2 秒 PB 單圈 MAGI 結算報告卡</span></label>
               </div>
               <div class="preview-pair">
                 <label class="check-row preview-warn">
                   <input type="checkbox" id="chkPreviewAlert" />
-                  <span>預覽非常事態</span>
+                  <span data-i18n="chkPreviewAlert">預覽非常事態</span>
                 </label>
                 <label class="check-row preview-info">
                   <input type="checkbox" id="chkPreviewOutro" />
-                  <span>預覽片尾結算卡</span>
+                  <span data-i18n="chkPreviewOutro">預覽片尾結算卡</span>
                 </label>
               </div>
             </div>
 
             <div class="group">
               <div class="group-head">
-                <h2>時間軸同步、起終點與閾值</h2>
+                <h2 data-i18n="secSync">時間軸同步、起終點與閾值</h2>
               </div>
               <p class="hint" id="syncDetail">GoPro GPS9 自動同步。</p>
               <div class="field-pair-sync">
                 <label class="field">
-                  <span>粗調偏移（秒，非 GoPro 用）</span>
+                  <span data-i18n="lblCoarseSync">粗調偏移（秒）</span>
                   <input type="number" id="coarseSyncInput" step="0.5" value="0" />
                 </label>
                 <div class="field">
                   <div class="field-row">
-                    <label for="syncSlider">精細微調</label>
+                    <label for="syncSlider" data-i18n="lblFineSync">精細微調</label>
                     <output id="syncVal">+0.000s</output>
                   </div>
                   <input type="range" id="syncSlider" min="-2.0" max="2.0" step="0.01" value="0" />
@@ -315,27 +346,27 @@
               <div class="nudge-row">
                 <button type="button" class="btn btn-ghost" data-nudge="-0.05">-50ms</button>
                 <button type="button" class="btn btn-ghost" data-nudge="-0.01">-10ms</button>
-                <button type="button" class="btn btn-ghost" id="resetSyncBtn">歸零</button>
+                <button type="button" class="btn btn-ghost" id="resetSyncBtn" data-i18n="resetSync">歸零</button>
                 <button type="button" class="btn btn-ghost" data-nudge="0.01">+10ms</button>
                 <button type="button" class="btn btn-ghost" data-nudge="0.05">+50ms</button>
               </div>
 
               <div class="sf-row">
-                <button type="button" class="btn btn-ghost" id="setSfBtn" title="將目前畫面車輛所在 GPS 座標設為賽道起終點，立刻重算所有圈速">設目前位置為起終點 (S/F)</button>
-                <button type="button" class="btn btn-ghost" id="resetSfBtn" title="恢復預設賽道起終點">重置 S/F</button>
+                <button type="button" class="btn btn-inline" id="setSfBtn" data-i18n="setSf" data-i18n-title="setSfTitle">設目前位置為起終點 (S/F)</button>
+                <button type="button" class="btn btn-inline" id="resetSfBtn" data-i18n="resetSf">重置 S/F</button>
               </div>
 
               <div class="field-trio">
                 <label class="field">
-                  <span>紅線 RPM</span>
+                  <span data-i18n="lblRedline">紅線 RPM</span>
                   <input type="number" id="redlineInput" min="3000" max="12000" step="50" value="6350" />
                 </label>
                 <label class="field">
-                  <span>水溫黃警 °C</span>
+                  <span data-i18n="lblCoolantWarn">水溫黃警 °C</span>
                   <input type="number" id="coolantWarnInput" min="60" max="130" step="1" value="98" />
                 </label>
                 <label class="field">
-                  <span>水溫紅警 °C</span>
+                  <span data-i18n="lblCoolantAlert">水溫紅警 °C</span>
                   <input type="number" id="coolantAlertInput" min="65" max="140" step="1" value="105" />
                 </label>
               </div>
@@ -346,36 +377,36 @@
           <div class="tab-pane" role="tabpanel" data-pane="queue" hidden>
             <div class="group">
               <div class="group-head">
-                <h2>導出參數</h2>
+                <h2 data-i18n="secExport">導出參數</h2>
               </div>
               <div class="field">
-                <label for="exportRangeSelect">導出範圍</label>
+                <label for="exportRangeSelect" data-i18n="lblRange">導出範圍</label>
                 <select id="exportRangeSelect">
-                  <option value="best-lap">最佳單圈 Best Lap（自動含緩衝）</option>
-                  <option value="custom">自訂區間（IN → OUT）</option>
-                  <option value="full">完整影片 Full Session</option>
+                  <option value="best-lap" data-i18n="optRangeBest">最佳單圈 Best Lap（自動含緩衝）</option>
+                  <option value="custom" data-i18n="optRangeCustom">自訂區間（IN → OUT）</option>
+                  <option value="full" data-i18n="optRangeFull">完整影片 Full Session</option>
                 </select>
               </div>
 
               <div class="field-pair">
                 <label class="field">
-                  <span>硬體編碼器</span>
+                  <span data-i18n="lblCodec">編碼器</span>
                   <select id="codecSelect">
                     <option value="h264">H.264 VideoToolbox</option>
                     <option value="hevc">H.265 HEVC</option>
                   </select>
                 </label>
                 <label class="field">
-                  <span>幀率</span>
+                  <span data-i18n="lblFps">幀率</span>
                   <select id="fpsModeSelect">
-                    <option value="native">原片 59.94 fps</option>
-                    <option value="30">30 fps（快速）</option>
+                    <option value="native">原生 59.94 fps</option>
+                    <option value="30" data-i18n="optFps30">30 fps（快速）</option>
                   </select>
                 </label>
               </div>
 
               <div class="field">
-                <label for="outputNameInput">輸出檔名（存於 exports/）</label>
+                <label for="outputNameInput" data-i18n="lblOutputName">輸出檔名（存於 exports/）</label>
                 <input type="text" id="outputNameInput" value="EVA_HUD_BestLap.mp4" />
               </div>
             </div>
@@ -383,7 +414,7 @@
             <div class="group">
               <div class="group-head">
                 <h2 id="queueSummary">背景隊列</h2>
-                <button type="button" class="btn btn-ghost" id="clearQueueBtn">清除已完成</button>
+                <button type="button" class="btn btn-ghost" id="clearQueueBtn" data-i18n="clearQueue">清除已完成</button>
               </div>
               <div class="queue-list" id="queueList" aria-live="polite"></div>
             </div>
@@ -396,50 +427,54 @@
             <span id="footerSummary">最佳單圈 · H.264 59.94fps</span>
             <span class="footer-toast" id="footerToast" aria-live="polite"></span>
           </div>
-          <button type="button" class="btn btn-export" id="enqueueBtn">+ 加入背景渲染隊列</button>
+          <button type="button" class="btn btn-export" id="enqueueBtn" data-i18n="enqueueBtn">+ 加入背景渲染隊列</button>
         </footer>
       </aside>
     </main>
 
     <!-- Native Local Session Importer Dialog (Zero 4GB HTTP upload!) -->
-    <dialog class="import-dialog" id="importDialog" aria-labelledby="importDialogTitle">
+    <dialog class="import-dialog" id="importDialog" closedby="any" aria-labelledby="importDialogTitle">
+      <div class="dialog-hazard" aria-hidden="true"></div>
       <div class="dialog-head">
-        <h2 id="importDialogTitle">匯入本機賽道影片與遙測檔</h2>
-        <button type="button" class="btn btn-ghost" id="closeImportBtn" aria-label="關閉">✕</button>
+        <div class="dialog-title-wrap">
+          <img src="/favicon.svg" alt="" width="22" height="22" aria-hidden="true" />
+          <h2 id="importDialogTitle" data-i18n="importTitle">匯入本機賽道影片與遙測檔</h2>
+        </div>
+        <button type="button" class="btn btn-icon-close" id="closeImportBtn" aria-label="Close">✕</button>
       </div>
       <div class="dialog-body">
-        <p class="hint">直接讀取本機檔案路徑（不複製大檔），支援 GoPro MP4/MOV、Dragy Lap <code>.vbo</code> 與 RaceChrono <code>.csv</code>，自動辨識 TMP / DDT / Mosport GP 等賽道。</p>
+        <p class="hint" data-i18n="importHint">直接讀取本機檔案路徑（不複製大檔），支援 GoPro / DJI / Insta360 MP4/MOV、Dragy Lap .vbo 與 RaceChrono .csv，自動辨識全球 46 條熱門賽道。</p>
 
         <div class="import-quick">
-          <button type="button" class="btn btn-play" id="pickFolderBtn">從資料夾一鍵配對 MP4 + VBO/CSV…</button>
+          <button type="button" class="btn btn-play" id="pickFolderBtn" data-i18n="pickFolder">從資料夾一鍵配對 MP4 + VBO/CSV…</button>
         </div>
 
         <div class="field">
-          <label for="importMp4Input">GoPro / 賽道影片路徑 (.MP4 / .MOV)</label>
+          <label for="importMp4Input" data-i18n="lblImportMp4">賽道影片路徑 (.MP4 / .MOV)</label>
           <div class="path-row">
             <input type="text" id="importMp4Input" placeholder="/Users/.../GX010034.MP4" />
-            <button type="button" class="btn btn-ghost" id="pickVideoBtn">選擇…</button>
+            <button type="button" class="btn btn-inline" id="pickVideoBtn" data-i18n="pickFile">選擇…</button>
           </div>
         </div>
 
         <div class="field">
-          <label for="importVboInput">遙測數據路徑 (Dragy .vbo / RaceChrono .csv)</label>
+          <label for="importVboInput" data-i18n="lblImportVbo">遙測數據路徑 (Dragy .vbo / RaceChrono .csv)</label>
           <div class="path-row">
             <input type="text" id="importVboInput" placeholder="/Users/.../dragylap.vbo" />
-            <button type="button" class="btn btn-ghost" id="pickTelemetryBtn">選擇…</button>
+            <button type="button" class="btn btn-inline" id="pickTelemetryBtn" data-i18n="pickFile">選擇…</button>
           </div>
         </div>
 
         <div class="field">
-          <label for="importLabelInput">場次名稱（選填）</label>
-          <input type="text" id="importLabelInput" placeholder="例如：2027-05-12 Mosport DDT" />
+          <label for="importLabelInput" data-i18n="lblImportLabel">場次名稱（選填）</label>
+          <input type="text" id="importLabelInput" data-i18n-placeholder="phImportLabel" placeholder="例如：2027-05-12 Mosport DDT" />
         </div>
 
         <p class="import-error" id="importError" hidden></p>
       </div>
       <div class="dialog-foot">
-        <button type="button" class="btn btn-ghost" id="cancelImportBtn">取消</button>
-        <button type="button" class="btn btn-export" id="confirmImportBtn">載入並自動同步</button>
+        <button type="button" class="btn btn-inline" id="cancelImportBtn" data-i18n="cancel">取消</button>
+        <button type="button" class="btn btn-export" id="confirmImportBtn" data-i18n="confirmImport">載入並自動同步</button>
       </div>
     </dialog>
 

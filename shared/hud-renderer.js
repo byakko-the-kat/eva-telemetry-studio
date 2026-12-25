@@ -172,6 +172,99 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+const HUD_LOCALE = {
+  'zh-Hant': {
+    magiHeader: 'MAGI SYSTEM // 機體狀態監控',
+    coolant: '冷卻水溫',
+    intake: '進氣溫度',
+    load: '引擎負載',
+    ok: '承認',
+    warn: '警戒',
+    high: '偏高',
+    overheat: '過熱',
+    tooHigh: '過高',
+    highLoad: '高載',
+    noObd: '無OBD',
+    unanimousTop: '全會',
+    unanimousBot: '一致',
+    cautionTop: '警戒',
+    cautionBot: '態勢',
+    gearTitleZh: '主變速器',
+    speedLabel: 'SPEED // 速度',
+    rpmLabel: '回轉數 RPM',
+    thrLabel: '油門 THR',
+    brkLabel: '煞車 BRK',
+    traceLabel: '5s 踏板波形 INPUT TRACE',
+    gRadarLabel: 'G-FORCE // 加速度雷達',
+    latLabel: '橫向 LAT',
+    lonLabel: '縱向 LON',
+    currentLap: (n) => `第 ${String(n).padStart(2, '0')} 圈 // CURRENT LAP`,
+    outLap: 'OUT LAP // 暖胎圈',
+    newRecord: (n) => `★ NEW RECORD // 第 ${String(n).padStart(2, '0')} 圈最佳更新`,
+    lapFinished: (n) => `LAP ${String(n).padStart(2, '0')} FINISHED // 單圈結算`,
+    bestLap: '最佳單圈 BEST',
+    deltaLabel: '即時差值 DELTA',
+    timingBase: (n) => `L${n} TIMING // 基準計時中`,
+    decelBanner: (g) => `<< 緊急制動 // DECEL ${g}G >>`,
+    emergPreview: 'EMERGENCY // 模擬警報',
+    emergSub: '冷卻液溫度異常 OVERHEAT',
+    outroTitle: '作戰結果報告 // MAGI SESSION REPORT',
+    outroClip: 'CLIP SUMMARY // 片段紀錄',
+    outroPeakRpm: 'PEAK RPM // 最高轉速',
+    outroTopSpeed: '最高尾速 TOP SPEED',
+    outroMaxBrake: '最大重煞 MAX BRAKE',
+    outroMaxApex: '最大側向 MAX APEX',
+    outroPeakTemp: '峰值水溫 PEAK TEMP',
+  },
+  ja: {
+    magiHeader: 'MAGI SYSTEM // 機体状態監視',
+    coolant: '冷却水温',
+    intake: '吸気温度',
+    load: 'エンジン負荷',
+    ok: '承認',
+    warn: '警戒',
+    high: '高め',
+    overheat: '過熱',
+    tooHigh: '異常',
+    highLoad: '高負荷',
+    noObd: '未接続',
+    unanimousTop: '全会',
+    unanimousBot: '一致',
+    cautionTop: '警戒',
+    cautionBot: '態勢',
+    gearTitleZh: '主変速機',
+    speedLabel: 'SPEED // 速度',
+    rpmLabel: '回転数 RPM',
+    thrLabel: 'アクセル THR',
+    brkLabel: 'ブレーキ BRK',
+    traceLabel: '5s ペダル波形 INPUT TRACE',
+    gRadarLabel: 'G-FORCE // 加速度レーダー',
+    latLabel: '横G LAT',
+    lonLabel: '縦G LON',
+    currentLap: (n) => `LAP ${String(n).padStart(2, '0')} // 計測中`,
+    outLap: 'OUT LAP // アウトラップ',
+    newRecord: (n) => `★ NEW RECORD // LAP ${String(n).padStart(2, '0')} 最速更新`,
+    lapFinished: (n) => `LAP ${String(n).padStart(2, '0')} FINISHED // ラップ確定`,
+    bestLap: '最速ラップ BEST',
+    deltaLabel: 'リアルタイム差 DELTA',
+    timingBase: (n) => `L${n} TIMING // 基準計測中`,
+    decelBanner: (g) => `<< 緊急制動 // DECEL ${g}G >>`,
+    emergPreview: 'EMERGENCY // 模擬警報',
+    emergSub: '冷却液温度異常 OVERHEAT',
+    outroTitle: '作戦結果報告 // MAGI SESSION REPORT',
+    outroClip: 'CLIP SUMMARY // 記録抜粋',
+    outroPeakRpm: 'PEAK RPM // 最高回転数',
+    outroTopSpeed: '最高速度 TOP SPEED',
+    outroMaxBrake: '最大制動 MAX BRAKE',
+    outroMaxApex: '最大横G MAX APEX',
+    outroPeakTemp: '最高水温 PEAK TEMP',
+  },
+};
+
+function getHudLocale(config) {
+  return config?.hudLang === 'ja' ? HUD_LOCALE.ja : HUD_LOCALE['zh-Hant'];
+}
+
 function fmtSpeedVal(kph, speedUnit) {
   const v = Number(kph) || 0;
   return String(Math.round(speedUnit === 'mph' ? v * 0.621371 : v));
@@ -936,7 +1029,7 @@ export class EvaHudRenderer {
   /**
    * HARD BRAKING COMBAT FX (all dynamic bars, chevrons, and DECEL warning sway with cockpit inertia!)
    */
-  renderHardBrakingFx(ctx, frame, theme, intensity, flashOn, motion, pDepth) {
+  renderHardBrakingFx(ctx, frame, theme, intensity, flashOn, motion, pDepth, hl = HUD_LOCALE['zh-Hant']) {
     if (intensity <= 0.02) return;
     const pal = theme.palette;
     const typ = theme.typography;
@@ -1021,7 +1114,7 @@ export class EvaHudRenderer {
     if (decelAlpha > 0.01) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
         ctx.globalAlpha = decelAlpha;
-        const decelText = `<< 緊急制動 // DECEL ${frame.gLon.toFixed(2)}G >>`;
+        const decelText = hl.decelBanner(frame.gLon.toFixed(2));
         this.drawHudText(ctx, decelText, 960, 56, {
           font: typ.kanjiFont,
           size: 20,
@@ -1259,6 +1352,9 @@ export class EvaHudRenderer {
       statusColor = theme.palette.primaryBright;
     }
 
+    const hl = getHudLocale(config);
+    this._hl = hl;
+
     // Parallax-coupled Combat & Apex FX with smooth fade-in/out & crossfading (ZERO static UI!)
     if (thrIntensity > 0.01) {
       this.renderFullThrottleFx(ctx, frame, theme, thrIntensity, motion, pDepth);
@@ -1267,7 +1363,7 @@ export class EvaHudRenderer {
       this.renderCorneringApexFx(ctx, frame, theme, apexIntensity, motion, pDepth);
     }
     if (brkIntensity > 0.01) {
-      this.renderHardBrakingFx(ctx, frame, theme, brkIntensity, flashOn, motion, pDepth);
+      this.renderHardBrakingFx(ctx, frame, theme, brkIntensity, flashOn, motion, pDepth, hl);
     }
     if (bootT < 1.25) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
@@ -1365,7 +1461,8 @@ export class EvaHudRenderer {
     const gqy = this._depthGhost?.enabled ? Math.round(this._depthGhost.y * 2) : 0;
     const ch = frame.channels || {};
     const tempUnit = config.tempUnit || 'c';
-    const key = `${theme.id}|${theme.palette.primary}|${theme.chrome.showNervMark}|${st.backdropMode}|${config.unitNumber || ''}|${config.pilotLabel || ''}|${tempUnit}|${ch.hasCoolant !== false}|${ch.hasIntake !== false}|${ch.hasEngineLoad !== false}|${frame.coolantC}|${frame.intakeC}|${frame.engineLoad}|${st.statusEn}|${st.statusColor}|${st.coolantWarnC}|${st.coolantAlertC}|${gqx}|${gqy}`;
+    const hudLang = config.hudLang || 'zh-Hant';
+    const key = `${theme.id}|${theme.palette.primary}|${theme.chrome.showNervMark}|${st.backdropMode}|${config.unitNumber || ''}|${config.pilotLabel || ''}|${hudLang}|${tempUnit}|${ch.hasCoolant !== false}|${ch.hasIntake !== false}|${ch.hasEngineLoad !== false}|${frame.coolantC}|${frame.intakeC}|${frame.engineLoad}|${st.statusEn}|${st.statusColor}|${st.coolantWarnC}|${st.coolantAlertC}|${gqx}|${gqy}`;
 
     if (layer.cacheKey !== key) {
       layer.cacheKey = key;
@@ -1458,7 +1555,11 @@ export class EvaHudRenderer {
     ctx.stroke();
     ctx.restore();
 
-    this.drawHudText(ctx, theme.copy.magiHeader, x + 18, y + 101, {
+    const hl = getHudLocale(config);
+    const magiHeader = config.hudLang === 'ja' && theme.copy.magiHeader === BASE_THEME.copy.magiHeader
+      ? hl.magiHeader
+      : theme.copy.magiHeader;
+    this.drawHudText(ctx, magiHeader, x + 18, y + 101, {
       font: typ.kanjiFont,
       size: 16,
       scaleX: 0.9,
@@ -1499,29 +1600,29 @@ export class EvaHudRenderer {
     const nodes = [
       {
         id: 'MELCHIOR·1',
-        label: '冷卻水溫',
+        label: hl.coolant,
         val: hasCoolant ? fmtTempVal(frame.coolantC, tempUnit) : '--',
         state: coolState,
         customCol: coolColor,
         warnBlend,
         alertBlend,
-        verdict: !hasCoolant ? '無OBD' : coolState === 'danger' ? '過熱' : coolState === 'warn' ? '警戒' : '承認',
+        verdict: !hasCoolant ? hl.noObd : coolState === 'danger' ? hl.overheat : coolState === 'warn' ? hl.warn : hl.ok,
       },
       {
         id: 'BALTHASAR·2',
-        label: '進氣溫度',
+        label: hl.intake,
         val: hasIntake ? fmtTempVal(frame.intakeC, tempUnit) : '--',
         state: intakeState,
         customCol: hasIntake ? null : pal.textDim,
-        verdict: !hasIntake ? '無OBD' : intakeState === 'danger' ? '過高' : intakeState === 'warn' ? '偏高' : '承認',
+        verdict: !hasIntake ? hl.noObd : intakeState === 'danger' ? hl.tooHigh : intakeState === 'warn' ? hl.high : hl.ok,
       },
       {
         id: 'CASPER·3',
-        label: '引擎負載',
+        label: hl.load,
         val: hasLoad ? `${frame.engineLoad}%` : '--',
         state: loadState,
         customCol: hasLoad ? null : pal.textDim,
-        verdict: !hasLoad ? '無OBD' : loadState === 'warn' ? '高載' : '承認',
+        verdict: !hasLoad ? hl.noObd : loadState === 'warn' ? hl.highLoad : hl.ok,
       },
     ];
 
@@ -1626,7 +1727,7 @@ export class EvaHudRenderer {
     const anyDanger = coolState === 'danger' || intakeState === 'danger';
     const vCol = anyDanger ? pal.danger : allOk ? pal.magiOk : pal.magiWarn;
 
-    this.drawHudText(ctx, anyDanger ? '警戒' : '全會', vx + 55, nodeY + 42, {
+    this.drawHudText(ctx, anyDanger ? hl.cautionTop : hl.unanimousTop, vx + 55, nodeY + 42, {
       font: typ.kanjiFont,
       size: 36,
       scaleX: 0.82,
@@ -1637,7 +1738,7 @@ export class EvaHudRenderer {
       weight: '900',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, anyDanger ? '態勢' : '一致', vx + 55, nodeY + 82, {
+    this.drawHudText(ctx, anyDanger ? hl.cautionBot : hl.unanimousBot, vx + 55, nodeY + 82, {
       font: typ.kanjiFont,
       size: 36,
       scaleX: 0.82,
@@ -2072,8 +2173,9 @@ export class EvaHudRenderer {
     const ty = mapY + 2;
     const hold = showLapHold ? frame.lapHold : null;
 
+    const hl = getHudLocale(config);
     let lapLabel =
-      frame.lapNumber > 0 ? `第 ${String(frame.lapNumber).padStart(2, '0')} 圈 // CURRENT LAP` : 'OUT LAP // 暖胎圈';
+      frame.lapNumber > 0 ? hl.currentLap(frame.lapNumber) : hl.outLap;
     let labelColor = pal.textDim;
     let timerLit = pal.primaryBright;
     let timerGlow = pal.primary;
@@ -2082,12 +2184,12 @@ export class EvaHudRenderer {
     if (hold) {
       lapStr = formatLapTime(hold.durationSec);
       if (hold.isNewBest) {
-        lapLabel = `★ NEW RECORD // 第 ${String(hold.lapNumber).padStart(2, '0')} 圈最佳更新`;
+        lapLabel = hl.newRecord(hold.lapNumber);
         labelColor = pal.magiOk;
         timerLit = '#D8FFE9';
         timerGlow = pal.magiOk;
       } else {
-        lapLabel = `LAP ${String(hold.lapNumber).padStart(2, '0')} FINISHED // 單圈結算`;
+        lapLabel = hl.lapFinished(hold.lapNumber);
         labelColor = pal.accentYellow;
         timerLit = '#FFF8D6';
         timerGlow = pal.accentYellow;
@@ -2160,7 +2262,7 @@ export class EvaHudRenderer {
 
     // Best Lap & Delta
     const bestY = ty + 118;
-    this.drawHudText(ctx, '最佳單圈 BEST', tx, bestY, {
+    this.drawHudText(ctx, hl.bestLap, tx, bestY, {
       font: typ.kanjiFont,
       size: 16,
       scaleX: 0.86,
@@ -2188,7 +2290,7 @@ export class EvaHudRenderer {
     const dCol = !hasDelta ? pal.textDim : dSec <= 0 ? pal.magiOk : pal.danger;
     const dText = hasDelta ? `${dSign}${Math.abs(dSec).toFixed(2)}s` : frame.lapNumber === 1 ? 'BASE LAP' : '±0.00s';
 
-    this.drawHudText(ctx, '即時差值 DELTA', tx, dy, {
+    this.drawHudText(ctx, hl.deltaLabel, tx, dy, {
       font: typ.kanjiFont,
       size: 16,
       scaleX: 0.86,
@@ -2303,7 +2405,7 @@ export class EvaHudRenderer {
         ctx.strokeStyle = pal.panelBorder;
         ctx.lineWidth = 1.1;
         ctx.strokeRect(tx, sy, 158, 22);
-        this.drawHudText(ctx, `L${frame.lapNumber} TIMING // 基準計時中`, tx + 8, sy + 15, {
+        this.drawHudText(ctx, hl.timingBase(frame.lapNumber), tx + 8, sy + 15, {
           font: typ.numericFont,
           size: 13,
           scaleX: 0.96,
@@ -2513,7 +2615,11 @@ export class EvaHudRenderer {
       weight: '700',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, theme.copy.gearTitleZh, gx + 12, gy + 42, {
+    const hl = getHudLocale(config);
+    const gearTitleZh = config.hudLang === 'ja' && theme.copy.gearTitleZh === BASE_THEME.copy.gearTitleZh
+      ? hl.gearTitleZh
+      : theme.copy.gearTitleZh;
+    this.drawHudText(ctx, gearTitleZh, gx + 12, gy + 42, {
       font: typ.kanjiFont,
       size: 17,
       scaleX: typ.kanjiScaleX,
@@ -2626,7 +2732,7 @@ export class EvaHudRenderer {
     const my = gy;
     const mw = 304;
 
-    this.drawHudText(ctx, 'SPEED // 速度', mx, my + 16, {
+    this.drawHudText(ctx, hl.speedLabel, mx, my + 16, {
       font: typ.kanjiFont,
       size: 14,
       scaleX: 0.88,
@@ -2676,7 +2782,7 @@ export class EvaHudRenderer {
       glowStrength: gs,
     });
 
-    this.drawHudText(ctx, '回轉數 RPM', mx + mw, my + 16, {
+    this.drawHudText(ctx, hl.rpmLabel, mx + mw, my + 16, {
       font: typ.kanjiFont,
       size: 14,
       scaleX: 0.88,
@@ -2706,8 +2812,8 @@ export class EvaHudRenderer {
     ctx.stroke();
     ctx.restore();
 
-    this.drawPedalBar(ctx, mx, my + 124, mw, '油門 THR', frame.throttlePct, pal.throttle, theme, st.thrIntensity);
-    this.drawPedalBar(ctx, mx, my + 160, mw, '煞車 BRK', frame.brakePct, pal.brake, theme, st.brkIntensity);
+    this.drawPedalBar(ctx, mx, my + 124, mw, hl.thrLabel, frame.throttlePct, pal.throttle, theme, st.thrIntensity);
+    this.drawPedalBar(ctx, mx, my + 160, mw, hl.brkLabel, frame.brakePct, pal.brake, theme, st.brkIntensity);
 
     const tx = mx;
     const ty = my + 196;
@@ -2766,7 +2872,7 @@ export class EvaHudRenderer {
     ctx.shadowBlur = 0;
     ctx.fillStyle = 'rgba(2, 6, 14, 0.72)';
     ctx.fillRect(tx + 4, ty + 3, 128, 14);
-    this.drawHudText(ctx, '5s 踏板波形 INPUT TRACE', tx + 8, ty + 13, {
+    this.drawHudText(ctx, hl.traceLabel, tx + 8, ty + 13, {
       font: typ.numericFont,
       size: 11,
       scaleX: 0.98,
@@ -2781,7 +2887,7 @@ export class EvaHudRenderer {
     const ry = gy;
     const rw = x + w - 18 - rx;
     const rh = gh;
-    this.renderGForceRadar(ctx, rx, ry, rw, rh, frame, theme, st.apexFxEnabled);
+    this.renderGForceRadar(ctx, rx, ry, rw, rh, frame, theme, st.apexFxEnabled, hl);
 
     ctx.restore();
   }
@@ -2895,13 +3001,13 @@ export class EvaHudRenderer {
     return c;
   }
 
-  renderGForceRadar(ctx, x, y, w, h, frame, theme, showPeakG = true) {
+  renderGForceRadar(ctx, x, y, w, h, frame, theme, showPeakG = true, hl = HUD_LOCALE['zh-Hant']) {
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
 
     ctx.save();
-    this.drawHudText(ctx, 'G-FORCE // 加速度雷達', x + w / 2, y + 19, {
+    this.drawHudText(ctx, hl.gRadarLabel, x + w / 2, y + 19, {
       font: typ.kanjiFont,
       size: 14,
       scaleX: 0.86,
@@ -3018,7 +3124,7 @@ export class EvaHudRenderer {
     const latStr = `${frame.gLat >= 0 ? '+' : ''}${frame.gLat.toFixed(2)}G`;
     const lonStr = `${frame.gLon >= 0 ? '+' : ''}${frame.gLon.toFixed(2)}G`;
 
-    this.drawHudText(ctx, '橫向 LAT', x + 10, ryRead + 6, {
+    this.drawHudText(ctx, hl.latLabel, x + 10, ryRead + 6, {
       font: typ.kanjiFont,
       size: 12,
       scaleX: 0.84,
@@ -3035,7 +3141,7 @@ export class EvaHudRenderer {
       glowStrength: gs,
     });
 
-    this.drawHudText(ctx, '縱向 LON', x + w - 10, ryRead + 6, {
+    this.drawHudText(ctx, hl.lonLabel, x + w - 10, ryRead + 6, {
       font: typ.kanjiFont,
       size: 12,
       scaleX: 0.84,
@@ -3217,11 +3323,12 @@ export class EvaHudRenderer {
       weight: '900',
     });
 
+    const hl = this._hl || HUD_LOCALE['zh-Hant'];
     const displayTemp = isPreview ? Math.max(frame.coolantC, alertTemp + 3) : frame.coolantC;
     if (bw >= 300) {
       this.drawHudText(
         ctx,
-        isPreview ? 'EMERGENCY // 模擬警報' : 'MAGI WARNING // EMERGENCY',
+        isPreview ? hl.emergPreview : 'MAGI WARNING // EMERGENCY',
         midX,
         by + 31,
         {
@@ -3232,7 +3339,11 @@ export class EvaHudRenderer {
           weight: '700',
         }
       );
-      this.drawHudText(ctx, theme.copy.emergencySub, midX, by + 53, {
+      const emergSub =
+        hl === HUD_LOCALE.ja && theme.copy.emergencySub === BASE_THEME.copy.emergencySub
+          ? hl.emergSub
+          : theme.copy.emergencySub;
+      this.drawHudText(ctx, emergSub, midX, by + 53, {
         font: typ.kanjiFont,
         size: Math.max(11, Math.round(13.5 * fitRatio)),
         scaleX: 0.80,
@@ -3345,8 +3456,9 @@ export class EvaHudRenderer {
     const pilotText = config.pilotLabel || theme.defaultPilotLabel;
     const speedUnit = config.speedUnit || 'kph';
     const tempUnit = config.tempUnit || 'c';
+    const hudLang = config.hudLang || 'zh-Hant';
     const hasCoolant = frame.channels?.hasCoolant !== false;
-    const outroKey = `${theme.id}|${theme.palette.primary}|${unitNum}|${trackLabel}|${pilotText}|${speedUnit}|${tempUnit}|${hasCoolant}|${stats.lapNumber}|${stats.lapTimeSec}|${stats.deltaVsPrevBest}|${stats.isNewBest}|${stats.maxSpeedKph}|${stats.maxBrakeG}|${stats.maxCornerG}|${stats.maxCoolantC}|${stats.maxRpm}|${config.coolantWarnC}|${config.coolantAlertC}`;
+    const outroKey = `${theme.id}|${theme.palette.primary}|${unitNum}|${trackLabel}|${pilotText}|${hudLang}|${speedUnit}|${tempUnit}|${hasCoolant}|${stats.lapNumber}|${stats.lapTimeSec}|${stats.deltaVsPrevBest}|${stats.isNewBest}|${stats.maxSpeedKph}|${stats.maxBrakeG}|${stats.maxCornerG}|${stats.maxCoolantC}|${stats.maxRpm}|${config.coolantWarnC}|${config.coolantAlertC}`;
 
     if (layer.cacheKey !== outroKey) {
       layer.cacheKey = outroKey;
@@ -3414,7 +3526,8 @@ export class EvaHudRenderer {
       halo: false,
     });
 
-    this.drawHudText(ctx, '作戰結果報告 // MAGI SESSION REPORT', bx + 88, by + 35, {
+    const hl = getHudLocale(config);
+    this.drawHudText(ctx, hl.outroTitle, bx + 88, by + 35, {
       font: typ.kanjiFont,
       size: 21,
       scaleX: typ.kanjiScaleX,
@@ -3450,7 +3563,7 @@ export class EvaHudRenderer {
     const lapTag =
       stats.lapNumber > 0
         ? `LAP ${String(stats.lapNumber).padStart(2, '0')} // ${stats.isNewBest ? '★ BEST LAP RECORD' : 'COMPLETED LAP'}`
-        : 'CLIP SUMMARY // 片段紀錄';
+        : hl.outroClip;
     this.drawHudText(ctx, lapTag, bx + 28, by + 95, {
       font: typ.numericFont,
       size: 15,
@@ -3501,7 +3614,7 @@ export class EvaHudRenderer {
         glowStrength: gs,
       });
     } else {
-      this.drawHudText(ctx, 'PEAK RPM // 最高轉速', bx + cw - 28, by + 104, {
+      this.drawHudText(ctx, hl.outroPeakRpm, bx + cw - 28, by + 104, {
         font: typ.kanjiFont,
         size: 13,
         scaleX: 0.88,
@@ -3527,11 +3640,11 @@ export class EvaHudRenderer {
     const speedUnit = config.speedUnit || 'kph';
     const tempUnit = config.tempUnit || 'c';
     const cells = [
-      { label: '最高尾速 TOP SPEED', val: fmtSpeedVal(stats.maxSpeedKph, speedUnit), unit: fmtSpeedUnit(speedUnit), col: pal.primaryBright },
-      { label: '最大重煞 MAX BRAKE', val: `-${stats.maxBrakeG.toFixed(2)}`, unit: 'G', col: pal.danger },
-      { label: '最大側向 MAX APEX', val: `${stats.maxCornerG.toFixed(2)}`, unit: 'G', col: pal.accentYellow },
+      { label: hl.outroTopSpeed, val: fmtSpeedVal(stats.maxSpeedKph, speedUnit), unit: fmtSpeedUnit(speedUnit), col: pal.primaryBright },
+      { label: hl.outroMaxBrake, val: `-${stats.maxBrakeG.toFixed(2)}`, unit: 'G', col: pal.danger },
+      { label: hl.outroMaxApex, val: `${stats.maxCornerG.toFixed(2)}`, unit: 'G', col: pal.accentYellow },
       {
-        label: '峰值水溫 PEAK TEMP',
+        label: hl.outroPeakTemp,
         val: hasCoolant ? fmtTempVal(stats.maxCoolantC, tempUnit) : '--',
         unit: '',
         col: !hasCoolant

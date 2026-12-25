@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <clipPath id="nervDiagClip">
+      <polygon points="16,10.8 54.6,51.2 54.6,64 0,64 0,10.8" />
+    </clipPath>
+    <filter id="nervGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="0" stdDeviation="1.4" flood-color="#E62328" flood-opacity="0.65" />
+    </filter>
+  </defs>
+  <!-- Chamfered obsidian tactical plate -->
+  <polygon points="7,1 63,1 63,57 57,63 1,63 1,7" fill="#06090F" stroke="#E62328" stroke-width="2" />
+  <!-- Official NERV serrated half fig-leaf silhouette -->
+  <g transform="translate(32,33) scale(0.95)" filter="url(#nervGlow)">
+    <polygon
+      fill="#E62328"
+      points="-14.5,-19.6 -13.0,-21.3 -12.4,-19.3 -9.6,-15.6 -7.6,-13.8 -6.0,-13.7 -5.0,-14.1 -3.4,-15.9 -2.4,-22.6 -1.1,-24.6 1.1,-25.5 3.4,-25.6 4.0,-26.4 5.5,-25.9 6.8,-26.6 8.7,-26.1 9.6,-26.7 13.8,-25.8 13.8,-24.1 12.6,-22.5 14.1,-21.6 16.2,-21.6 16.6,-20.8 19.5,-20.1 24.4,-14.1 23.6,-12.8 22.6,-12.6 21.4,-11.2 20.4,-11.1 19.3,-10.2 16.3,-10.2 15.3,-9.6 12.8,-10.7 11.8,-10.0 13.2,-9.4 13.8,-8.5 14.8,-8.5 16.1,-7.5 17.4,-7.3 18.8,-5.4 18.4,-4.2 19.6,-2.2 20.4,1.9 21.6,3.6 21.8,18.4"
+    />
+  </g>
+  <!-- Serif NE / RV clipped strictly along the 45-deg leaf diagonal -->
+  <g clip-path="url(#nervDiagClip)" fill="#E62328" font-family="Georgia, 'Times New Roman', serif" font-weight="900" font-size="17">
+    <text x="8.5" y="37" letter-spacing="-0.8">NE</text>
+    <text x="24.5" y="51.5" letter-spacing="-0.8">RV</text>
+  </g>
+</svg>
