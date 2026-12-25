@@ -135,7 +135,6 @@ let demoLastTs = 0;
 let demoRafId = null;
 let coarseSyncSec = 0;
 let fineSyncSec = 0;
-let redlineCustomized = Boolean(savedPrefs.redlineCustomized);
 
 function getCurrentMediaTime() {
   return isDemoSession ? demoTimeSec : videoEl.currentTime;
@@ -284,6 +283,7 @@ let pilotCustomized = Boolean(
       !String(savedPrefs.pilotLabel).includes('// PILOT') &&
       !String(savedPrefs.pilotLabel).includes('// DRIVER'))
 );
+let redlineCustomized = Boolean(savedPrefs.redlineCustomized);
 
 const MOUNT_PRESETS = {
   helmet: { hudScale: 100, topOffsetY: 0, bottomOffsetY: 0, sideInsetX: 0 },
