@@ -1017,7 +1017,15 @@ let lastActiveLapPill = -1;
 let isScrubbing = false;
 let pendingRenderRaf = null;
 let pendingRenderTime = null;
+let cachedTimelineTrackW = 0;
 const lapPillMap = new Map();
+
+function syncTimelineTrackWidth() {
+  if (timelineTrack) cachedTimelineTrackW = timelineTrack.clientWidth || 0;
+}
+if (typeof ResizeObserver === 'function' && timelineTrack) {
+  new ResizeObserver(syncTimelineTrackWidth).observe(timelineTrack);
+}
 
 function scheduleRender(videoTime = null) {
   pendingRenderTime = videoTime;
@@ -1060,14 +1068,15 @@ function renderCurrentFrame(videoTime = getCurrentMediaTime()) {
   }
 
   if (timelinePlayhead && dur > 0) {
-    const pct = Math.max(0, Math.min(100, (videoTime / dur) * 100));
-    timelinePlayhead.style.left = `${pct}%`;
+    const trackW = cachedTimelineTrackW || (timelineTrack ? timelineTrack.clientWidth : 0);
+    const frac = Math.max(0, Math.min(1, videoTime / dur));
+    const px = trackW > 0 ? Math.round(frac * trackW) - 1 : 0;
+    timelinePlayhead.style.transform = `translate3d(${px}px, 0, 0)`;
   }
 
-  if (!isScrubbing && (pausedNow || Math.abs(videoTime - lastScrubSyncSec) >= 0.06)) {
+  if (!isScrubbing && (pausedNow || Math.abs(videoTime - lastScrubSyncSec) >= 0.12)) {
     lastScrubSyncSec = videoTime;
     scrubSlider.value = String(videoTime);
-    syncRangeCss(scrubSlider);
   }
 
   const curLapNum = sample?.lapNumber || sample?.lapHold?.lapNumber || 0;

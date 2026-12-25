@@ -380,13 +380,18 @@ export class EvaHudRenderer {
     this.nervMarkCache = new Map();
     this.gRadarCache = new Map();
     this.throttleAuraCache = new Map();
+    this.vThrottleAuraCache = new Map();
+    this.speedWidthCache = new Map();
     this.brakeVignetteCanvas = null;
+    this.vBrakeEdgeCanvas = null;
     // Axis-aligned 1:1 panel scratch canvases: keeps 100% of CJK/numeric text & 7-seg digits
-    // on Skia & Browser fast glyph-cache paths, then blits only 3 rotated/scaled layers!
+    // on Skia & Browser fast glyph-cache paths, then blits only 2-3 rotated/scaled layers!
     this.panelLayers = {
       magi: { canvas: null, ctx: null, cacheKey: null },
       map: { canvas: null, ctx: null },
       telemetry: { canvas: null, ctx: null },
+      vTop: { canvas: null, ctx: null },
+      vBot: { canvas: null, ctx: null },
       outro: { canvas: null, ctx: null, cacheKey: null },
     };
     this.mapCacheKey = null;
@@ -3264,11 +3269,17 @@ export class EvaHudRenderer {
       glowStrength: gs,
       chromaShift: st.chromaShift * 0.45,
     });
-    // Dynamically measure Speed digit width so 98 / 118 / 169 / 212 NEVER collide with KM/H!
-    ctx.save();
-    ctx.font = `700 98px ${typ.numericFont}`;
-    const spdMeasuredW = ctx.measureText(speedStr).width * 0.95;
-    ctx.restore();
+    // Dynamically measure Speed digit width (cached per font + value!) so KM/H never collides
+    const spdWKey = `98|${typ.numericFont}|${speedStr}`;
+    let spdMeasuredW = this.speedWidthCache.get(spdWKey);
+    if (spdMeasuredW === undefined) {
+      ctx.save();
+      ctx.font = `700 98px ${typ.numericFont}`;
+      spdMeasuredW = ctx.measureText(speedStr).width * 0.95;
+      ctx.restore();
+      if (this.speedWidthCache.size > 512) this.speedWidthCache.clear();
+      this.speedWidthCache.set(spdWKey, spdMeasuredW);
+    }
     this.drawHudText(ctx, fmtSpeedUnit(speedUnit), mx + Math.max(88, Math.round(spdMeasuredW + 10)), my + 96, {
       font: typ.numericFont,
       size: 24,
@@ -4486,10 +4497,10 @@ export class EvaHudRenderer {
     const vLayout = theme.chrome.verticalLayout || 'entry-plug';
     const isPillar = theme.chrome.magiShape === 'pillar';
 
-    // Plane 1: Top Tactical Deck (Theme-Tailored 9:16 Architecture!)
+    // Plane 1: Top Tactical Deck (Axis-aligned composited layer -> keeps Skia & Browser fast glyph cache!)
     if (alphaMid > 0.01) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
-        this.renderVerticalTopDeck(ctx, frame, track, theme, config, {
+        this.renderVerticalTopDeckComposited(ctx, frame, track, theme, config, {
           opacity: alphaMid,
           backdropMode,
           statusEn,
@@ -4518,10 +4529,10 @@ export class EvaHudRenderer {
       });
     }
 
-    // Plane 2: Bottom Cockpit Telemetry Deck (Above 1720px Reels/Shorts caption safe zone!)
+    // Plane 2: Bottom Cockpit Telemetry Deck (Axis-aligned composited layer -> fast Skia shadowBlur!)
     if (alphaNear > 0.01 && config.showTelemetry !== false) {
       this.withParallaxLayer(ctx, motion, pDepth.near, () => {
-        this.renderVerticalBottomDeck(ctx, frame, theme, config, {
+        this.renderVerticalBottomDeckComposited(ctx, frame, theme, config, {
           opacity: alphaNear,
           backdropMode,
           isOverRev,
@@ -4582,33 +4593,60 @@ export class EvaHudRenderer {
     ctx.restore();
   }
 
+  getVerticalThrottleAuraCanvas(color) {
+    if (this.vThrottleAuraCache.has(color)) return this.vThrottleAuraCache.get(color);
+    const cw = 180;
+    const ch = 1080;
+    const c = this.createCanvasFn(cw, ch);
+    const gctx = c.getContext('2d');
+    gctx.save();
+    gctx.translate(0, ch * 0.5);
+    gctx.scale(1, 3.4);
+    const rad = gctx.createRadialGradient(0, 0, 0, 0, 0, 155);
+    rad.addColorStop(0, color);
+    rad.addColorStop(0.45, color);
+    rad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    gctx.fillStyle = rad;
+    gctx.beginPath();
+    gctx.arc(0, 0, 155, 0, Math.PI * 2);
+    gctx.fill();
+    gctx.restore();
+    if (this.vThrottleAuraCache.size > 8) this.vThrottleAuraCache.clear();
+    this.vThrottleAuraCache.set(color, c);
+    return c;
+  }
+
+  getVerticalBrakeEdgeCanvas() {
+    if (this.vBrakeEdgeCanvas) return this.vBrakeEdgeCanvas;
+    const c = this.createCanvasFn(16, 300);
+    const gctx = c.getContext('2d');
+    const g = gctx.createLinearGradient(0, 0, 0, 300);
+    g.addColorStop(0, 'rgba(220, 14, 24, 0.76)');
+    g.addColorStop(1, 'rgba(220, 14, 24, 0)');
+    gctx.fillStyle = g;
+    gctx.fillRect(0, 0, 16, 300);
+    this.vBrakeEdgeCanvas = c;
+    return c;
+  }
+
   renderVerticalCombatFx(ctx, frame, theme, st) {
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
     const vt = this._visorT || 0;
 
-    // 1. Full-throttle soft elliptical radial edge aura (fades seamlessly in ALL directions — zero rectangular edges!) + chevrons
+    // 1. Cached soft elliptical radial edge aura (zero per-frame gradient allocs!) + outward speed chevrons
     if (st.thrIntensity > 0.01) {
       const inten = st.thrIntensity;
       const t = frame.videoTimeSec;
-      const drawEdgeAura = (cx) => {
-        ctx.save();
-        ctx.translate(cx, 910);
-        ctx.scale(1, 3.4);
-        const rad = ctx.createRadialGradient(0, 0, 0, 0, 0, 155);
-        rad.addColorStop(0, pal.primary);
-        rad.addColorStop(0.45, pal.primary);
-        rad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.globalAlpha = inten * 0.24;
-        ctx.fillStyle = rad;
-        ctx.beginPath();
-        ctx.arc(0, 0, 155, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      };
-      drawEdgeAura(0);
-      drawEdgeAura(1080);
+      const aura = this.getVerticalThrottleAuraCanvas(pal.primary);
+      ctx.save();
+      ctx.globalAlpha = inten * 0.24;
+      ctx.drawImage(aura, 0, 370);
+      ctx.translate(1080, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(aura, 0, 370);
+      ctx.restore();
 
       this.withParallaxLayer(ctx, st.motion, st.pDepth.reticle, () => {
         const phase = (t * 4.4) % 1;
@@ -4674,18 +4712,13 @@ export class EvaHudRenderer {
       const inten = st.brkIntensity;
       const t = frame.videoTimeSec;
 
+      const edgeGrad = this.getVerticalBrakeEdgeCanvas();
       ctx.save();
       ctx.globalAlpha = inten * 0.62;
-      const topG = ctx.createLinearGradient(540, 0, 540, 300);
-      topG.addColorStop(0, 'rgba(220, 14, 24, 0.76)');
-      topG.addColorStop(1, 'rgba(220, 14, 24, 0)');
-      ctx.fillStyle = topG;
-      ctx.fillRect(0, 0, 1080, 300);
-      const botG = ctx.createLinearGradient(540, 1920, 540, 1620);
-      botG.addColorStop(0, 'rgba(220, 14, 24, 0.76)');
-      botG.addColorStop(1, 'rgba(220, 14, 24, 0)');
-      ctx.fillStyle = botG;
-      ctx.fillRect(0, 1620, 1080, 300);
+      ctx.drawImage(edgeGrad, 0, 0, 1080, 300);
+      ctx.translate(0, 1920);
+      ctx.scale(1, -1);
+      ctx.drawImage(edgeGrad, 0, 0, 1080, 300);
       ctx.restore();
 
       // Parallax-coupled top & bottom black-and-red scrolling hazard bars + braking chevrons
@@ -4756,6 +4789,28 @@ export class EvaHudRenderer {
         });
       }
     }
+  }
+
+  renderVerticalTopDeckComposited(ctx, frame, track, theme, config, st) {
+    const vt = this._visorT || 0;
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
+    const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
+    const x = sidePad;
+    const w = 1080 - sidePad * 2;
+    const y = Math.round(174 - vt * 6 + m.topY);
+    const h = 368;
+    const pad = 28;
+    const layer = this.getPanelLayer('vTop', w + pad * 2, h + pad * 2);
+    const pctx = layer.ctx;
+    pctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
+    pctx.save();
+    pctx.translate(pad - x, pad - y);
+    this.renderVerticalTopDeck(pctx, frame, track, theme, config, { ...st, opacity: 1 });
+    pctx.restore();
+    ctx.save();
+    ctx.globalAlpha = st.opacity;
+    ctx.drawImage(layer.canvas, x - pad, y - pad);
+    ctx.restore();
   }
 
   renderVerticalTopDeck(ctx, frame, track, theme, config, st) {
@@ -5629,6 +5684,28 @@ export class EvaHudRenderer {
     ctx.restore();
   }
 
+  renderVerticalBottomDeckComposited(ctx, frame, theme, config, st) {
+    const vt = this._visorT || 0;
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
+    const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
+    const x = sidePad;
+    const w = 1080 - sidePad * 2;
+    const y = Math.round(1234 + vt * 6 + m.botY);
+    const h = 386;
+    const pad = 30;
+    const layer = this.getPanelLayer('vBot', w + pad * 2, h + pad * 2);
+    const pctx = layer.ctx;
+    pctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
+    pctx.save();
+    pctx.translate(pad - x, pad - y);
+    this.renderVerticalBottomDeck(pctx, frame, theme, config, { ...st, opacity: 1 });
+    pctx.restore();
+    ctx.save();
+    ctx.globalAlpha = st.opacity;
+    ctx.drawImage(layer.canvas, x - pad, y - pad);
+    ctx.restore();
+  }
+
   renderVerticalBottomDeck(ctx, frame, theme, config, st) {
     const pal = theme.palette;
     const typ = theme.typography;
@@ -5822,10 +5899,16 @@ export class EvaHudRenderer {
       glowStrength: gs,
       chromaShift: st.chromaShift * 0.7,
     });
-    ctx.save();
-    ctx.font = `700 84px ${typ.numericFont}`;
-    const spdWidth = ctx.measureText(spdStr).width * 0.98;
-    ctx.restore();
+    const spdVKey = `84|${typ.numericFont}|${spdStr}`;
+    let spdWidth = this.speedWidthCache.get(spdVKey);
+    if (spdWidth === undefined) {
+      ctx.save();
+      ctx.font = `700 84px ${typ.numericFont}`;
+      spdWidth = ctx.measureText(spdStr).width * 0.98;
+      ctx.restore();
+      if (this.speedWidthCache.size > 512) this.speedWidthCache.clear();
+      this.speedWidthCache.set(spdVKey, spdWidth);
+    }
     this.drawHudText(ctx, speedUnit === 'mph' ? 'MPH' : 'KM/H', mx + Math.min(mw - 120, Math.round(spdWidth) + 8), my + 84, {
       font: typ.numericFont,
       size: 20,

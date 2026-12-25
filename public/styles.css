@@ -626,9 +626,10 @@ body {
   position: absolute;
   top: -2px;
   bottom: -2px;
-  left: 0%;
+  left: 0;
   width: 2px;
-  transform: translateX(-50%);
+  transform: translate3d(-1px, 0, 0);
+  will-change: transform;
   background: #ffffff;
   box-shadow: 0 0 8px var(--brand), 0 0 2px #ffffff;
   pointer-events: none;
