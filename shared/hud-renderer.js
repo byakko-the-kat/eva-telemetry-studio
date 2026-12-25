@@ -427,26 +427,53 @@ export class EvaHudRenderer {
     const enabled = config.gSwayEnabled ?? theme.motion.gSwayEnabled;
     const intensity = (config.gSwayIntensity ?? 100) / 100;
     if (!enabled || intensity <= 0.001) {
-      return { dx: 0, dy: 0, rollRad: 0, scale: 1, vibX: 0, vibY: 0 };
+      return { dx: 0, dy: 0, rollRad: 0, scale: 1, vibX: 0, vibY: 0, gLatEff: 0, gLonEff: 0, jerkMag: 0 };
     }
 
-    let gLatAcc = frame.gLat * 1.35;
-    let gLonAcc = frame.gLon * 1.35;
-    let wSum = 1.35;
+    // Deterministic 2nd-order underdamped spring-damper convolution over gTail (100% parallel-worker safe!)
+    // Produces authentic helmet-strap brake-bite punch + chicane overshoot & crisp settle without jitter.
+    const zeta = 0.58;
+    const wn = 14.5;
+    const wd = wn * Math.sqrt(1 - zeta * zeta);
     const tail = frame.gTail || [];
+
+    let gLatAcc = 0;
+    let gLonAcc = 0;
+    let wSum = 0;
+    let prevSample = null;
     for (let i = tail.length - 1; i >= 0; i--) {
       const p = tail[i];
-      if (p.ageSec > 0.24) break;
-      const w = Math.exp(-p.ageSec / 0.09);
-      gLatAcc += p.gLat * w;
-      gLonAcc += p.gLon * w;
-      wSum += w;
+      if (p.ageSec > 0.75) break;
+      const dt = i > 0 ? Math.min(0.1, Math.max(0.015, tail[i - 1].ageSec - p.ageSec)) : 0.05;
+      // Causal 2nd-order impulse response h(tau) = exp(-zeta*wn*tau) * sin(wd*tau)
+      const tau = p.ageSec + 0.025;
+      const h = Math.exp(-zeta * wn * tau) * Math.sin(wd * tau) * dt;
+      gLatAcc += p.gLat * h;
+      gLonAcc += p.gLon * h;
+      wSum += h;
+      if (!prevSample && p.ageSec >= 0.11) prevSample = p;
     }
-    const gLatEff = gLatAcc / wSum;
-    const gLonEff = gLonAcc / wSum;
 
-    const softLat = Math.tanh(gLatEff / 1.15) * 1.25;
-    const softLon = Math.tanh(gLonEff / 1.15) * 1.25;
+    const gLatSpring = wSum > 1e-4 ? gLatAcc / wSum : frame.gLat;
+    const gLonSpring = wSum > 1e-4 ? gLonAcc / wSum : frame.gLon;
+
+    // Instantaneous Jerk (dG/dt over ~120ms): sharp brake-bite punch & chicane snap
+    let jerkLat = 0;
+    let jerkLon = 0;
+    if (prevSample && prevSample.ageSec > 0.04) {
+      jerkLat = (frame.gLat - prevSample.gLat) / prevSample.ageSec;
+      jerkLon = (frame.gLon - prevSample.gLon) / prevSample.ageSec;
+    }
+    const jerkMag = Math.hypot(jerkLat, jerkLon);
+    // Crisp tactile overshoot on sudden brake bite or rapid left-right transition (capped tightly)
+    const biteLat = Math.max(-0.26, Math.min(0.26, jerkLat * 0.055));
+    const biteLon = Math.max(-0.34, Math.min(0.22, jerkLon * 0.068));
+
+    const gLatEff = gLatSpring + biteLat;
+    const gLonEff = gLonSpring + biteLon;
+
+    const softLat = Math.tanh(gLatEff / 1.12) * 1.28;
+    const softLon = Math.tanh(gLonEff / 1.12) * 1.28;
 
     const m = theme.motion;
     // Concave visor projection magnifies outer-edge displacement; gently compensate
@@ -455,7 +482,7 @@ export class EvaHudRenderer {
     const dx = -softLat * m.swayX * intensity * visorComp;
     const dy = -softLon * m.swayY * intensity * visorComp;
     const rollRad = (-softLat * m.rollDeg * intensity * visorComp * Math.PI) / 180;
-    const scale = 1 + Math.max(-0.045, Math.min(0.085, -softLon * m.zoomScale * intensity * visorComp));
+    const scale = 1 + Math.max(-0.045, Math.min(0.095, -softLon * m.zoomScale * intensity * visorComp));
 
     const rpmFactor = Math.max(0, (frame.rpm - 4800) / 1700);
     const brakeFactor = Math.max(0, (-gLonEff - 0.35) / 0.75);
@@ -468,7 +495,7 @@ export class EvaHudRenderer {
     const vibX = vibAmp > 0.05 ? detNoise(tick * 1.7 + 3.1) * vibAmp : 0;
     const vibY = vibAmp > 0.05 ? detNoise(tick * 2.3 + 9.7) * vibAmp : 0;
 
-    return { dx, dy, rollRad, scale, vibX, vibY };
+    return { dx, dy, rollRad, scale, vibX, vibY, gLatEff, gLonEff, jerkMag };
   }
 
   withParallaxLayer(ctx, motion, depthMultiplier, drawFn) {
@@ -1382,7 +1409,9 @@ export class EvaHudRenderer {
       fxEnabled,
       apexFxEnabled
     );
-    const chromaShift = fxEnabled && brkIntensity > 0.35 ? (brkIntensity - 0.35) * 5.2 : 0;
+    const jerkBoost = fxEnabled && motion.jerkMag > 2.2 ? Math.min(1.6, (motion.jerkMag - 2.2) * 0.55) : 0;
+    const chromaShift = fxEnabled && brkIntensity > 0.35 ? (brkIntensity - 0.35) * 5.2 + jerkBoost : jerkBoost * 0.6;
+    this._motion = motion;
 
     let [statusEn, statusZh] = theme.copy.statusNormal;
     let statusColor = theme.palette.primary;
@@ -1926,13 +1955,18 @@ export class EvaHudRenderer {
     const mcx = mapX + mapW * 0.5;
     const mcy = mapY + mapH * 0.5 + (map3d ? 18 : 0);
 
-    // 3/4 angled tactical hologram table (yaw -18°, pitch 57°) with subtle live G-force camera tilt
-    const yawRad = ((-18 + Math.tanh(frame.gLat / 1.4) * 5.5) * Math.PI) / 180;
-    const pitchRad = ((57 + Math.tanh(frame.gLon / 1.4) * 3.5) * Math.PI) / 180;
+    // 3/4 angled tactical hologram table (yaw -18°, pitch 57°) with live gyroscopic Pitch + Roll gimbal tilt!
+    const gLatTilt = this._motion?.gLatEff ?? frame.gLat ?? 0;
+    const gLonTilt = this._motion?.gLonEff ?? frame.gLon ?? 0;
+    const yawRad = ((-18 + Math.tanh(gLatTilt / 1.3) * 6.5) * Math.PI) / 180;
+    const pitchRad = ((57 - Math.tanh(gLonTilt / 1.3) * 4.2) * Math.PI) / 180;
+    const rollTiltRad = (Math.tanh(gLatTilt / 1.3) * 3.8 * Math.PI) / 180;
     const cosY = Math.cos(yawRad);
     const sinY = Math.sin(yawRad);
     const cosP = Math.cos(pitchRad);
     const sinP = Math.sin(pitchRad);
+    const cosR = Math.cos(rollTiltRad);
+    const sinR = Math.sin(rollTiltRad);
     const camDist = 3.25;
     const focal = 285;
     const zTrack = 0.16;
@@ -1943,11 +1977,14 @@ export class EvaHudRenderer {
       }
       const xr = u * cosY - v * sinY;
       const yr = u * sinY + v * cosY;
-      const depth = Math.max(0.8, camDist - yr * sinP - z * cosP);
+      // Apply subtle magnetic gimbal roll around the forward depth axis
+      const xrg = xr * cosR - z * sinR;
+      const zg = xr * sinR + z * cosR;
+      const depth = Math.max(0.8, camDist - yr * sinP - zg * cosP);
       const k = focal / depth;
       return {
-        x: mcx + xr * k,
-        y: mcy + (yr * cosP - z * sinP) * k,
+        x: mcx + xrg * k,
+        y: mcy + (yr * cosP - zg * sinP) * k,
         k: k / (focal / camDist),
       };
     };
@@ -2779,7 +2816,8 @@ export class EvaHudRenderer {
     }
 
     const hasThrottle = ch.hasThrottle !== false;
-    const hasSyncData = hasRpm || ch.hasEngineLoad !== false;
+    const syncOver = Boolean(frame.syncOverdrive || frame.syncPct >= 100);
+    const syncLabel = `SYNC ${frame.syncPct.toFixed(1)}%`;
     this.drawHudText(ctx, localizeThemeCopy(theme.copy.gearUnitTag, config), gx + 10, gy + gh - 12, {
       font: typ.kanjiFont,
       size: 13,
@@ -2788,11 +2826,13 @@ export class EvaHudRenderer {
       weight: '800',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, hasSyncData ? `SYNC ${frame.syncPct.toFixed(1)}%` : 'GPS ONLY', gx + gw - 10, gy + gh - 12, {
+    this.drawHudText(ctx, syncLabel, gx + gw - 10, gy + gh - 12, {
       font: typ.numericFont,
-      size: 15,
+      size: syncOver ? 16 : 15,
       scaleX: 0.98,
-      color: hasSyncData ? pal.primaryBright : pal.textDim,
+      color: syncOver ? '#FFFFFF' : pal.primaryBright,
+      glow: syncOver ? (st.flashOn ? '#FFFFFF' : pal.accentWarm) : null,
+      glowBlur: syncOver ? 12 : 0,
       align: 'right',
       weight: '700',
       glowStrength: gs,
@@ -3114,6 +3154,49 @@ export class EvaHudRenderer {
     const discSprite = this.getGRadarDiscCanvas(maxR, maxG, theme);
     ctx.drawImage(discSprite, cx - discSprite.width / 2, cy - discSprite.height / 2);
 
+    // Auto-calibrated Tire Grip Limit ring + Elastic Grip Saturation Halo (bulges toward load vector near tire limit!)
+    const gripLimitG = frame.gripLimitG || 1.25;
+    const gripRatio = frame.gripRatio ?? (gripLimitG > 0 ? frame.gTotal / gripLimitG : 0);
+    const limitR = Math.min(maxR, (gripLimitG / maxG) * maxR);
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, limitR, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 190, 90, 0.28)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (gripRatio >= 0.72 && frame.gTotal > 0.25) {
+      const satT = clamp01((gripRatio - 0.72) / 0.28);
+      const loadAng = Math.atan2(frame.gLon, frame.gLat);
+      const bulgeMax = satT * 6.0;
+      const haloCol =
+        satT > 0.68
+          ? lerpHex(pal.accentWarm, pal.danger, (satT - 0.68) / 0.32)
+          : lerpHex(pal.primary, pal.accentWarm, satT / 0.68);
+      const steps = 48;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const diff = Math.cos(a - loadAng);
+        const lobe = diff > 0 ? diff * diff * diff : 0;
+        const r = limitR + lobe * bulgeMax;
+        const px = cx + Math.cos(a) * r;
+        const py = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = haloCol;
+      ctx.globalAlpha = 0.38 + satT * 0.56;
+      ctx.lineWidth = 1.8 + satT * 1.4;
+      ctx.shadowColor = haloCol;
+      ctx.shadowBlur = (8 + satT * 10) * gs;
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // Peak-G Ghost Diamond Marker (holds 2.5s peak point!)
     if (showPeakG && frame.peakG && frame.peakG.gTotal >= 0.72) {
       const pAlpha = Math.max(0.25, 1 - frame.peakG.ageSec / 2.5);
@@ -3132,10 +3215,11 @@ export class EvaHudRenderer {
       ctx.closePath();
       ctx.stroke();
 
-      this.drawHudText(ctx, `PEAK ${frame.peakG.gTotal.toFixed(2)}G`, cx, cy + maxR - 6, {
+      const gripPctStr = gripRatio >= 0.78 ? ` · ${Math.min(100, Math.round(gripRatio * 100))}% GRIP` : '';
+      this.drawHudText(ctx, `PEAK ${frame.peakG.gTotal.toFixed(2)}G${gripPctStr}`, cx, cy + maxR - 6, {
         font: typ.numericFont,
         size: 13,
-        scaleX: 0.96,
+        scaleX: 0.94,
         color: pCol,
         glow: pCol,
         glowBlur: 6,
@@ -3145,37 +3229,45 @@ export class EvaHudRenderer {
       ctx.restore();
     }
 
-    // Dynamic 1.4s G-tail batched into 4 smooth alpha buckets (28+ strokes -> 4!)
+    // 2.0s Color-Coded Trail-Braking Trace: Red (Braking) -> Amber (Transition/Apex) -> Cyan (Throttle)
     const gTail = frame.gTail || [];
     if (gTail.length > 1) {
-      const buckets = 4;
-      ctx.strokeStyle = pal.primary;
-      ctx.lineWidth = 2.4;
+      const phaseColors = [pal.brake, pal.accentYellow, pal.throttle];
+      const tiers = [
+        { minAge: 1.25, maxAge: 2.0, alpha: 0.24, width: 1.8 },
+        { minAge: 0.55, maxAge: 1.25, alpha: 0.56, width: 2.4 },
+        { minAge: -0.01, maxAge: 0.55, alpha: 0.92, width: 3.1 },
+      ];
+      const classifyPhase = (pt) => {
+        if ((pt.brakePct ?? 0) >= 15 || (pt.gLon ?? 0) <= -0.18) return 0; // Braking (Red)
+        if ((pt.throttlePct ?? 0) >= 25 && (pt.gLon ?? 0) > -0.08) return 2; // Throttle (Cyan)
+        return 1; // Trail-brake release / Apex transition (Amber)
+      };
+
+      ctx.save();
       ctx.lineCap = 'round';
-      for (let b = 0; b < buckets; b++) {
-        const minAge = (b / buckets) * 1.4;
-        const maxAge = ((b + 1) / buckets) * 1.4;
-        ctx.globalAlpha = Math.max(0.12, 1 - (b + 0.5) / buckets) * 0.8;
-        ctx.beginPath();
-        let started = false;
-        for (let i = 1; i < gTail.length; i++) {
-          const p1 = gTail[i];
-          if (p1.ageSec > 1.4) continue;
-          if (p1.ageSec >= minAge && p1.ageSec <= maxAge) {
+      ctx.lineJoin = 'round';
+      for (const tier of tiers) {
+        ctx.globalAlpha = tier.alpha;
+        ctx.lineWidth = tier.width;
+        for (let ph = 0; ph < 3; ph++) {
+          ctx.strokeStyle = phaseColors[ph];
+          ctx.beginPath();
+          let any = false;
+          for (let i = 1; i < gTail.length; i++) {
+            const p1 = gTail[i];
+            if (p1.ageSec > tier.maxAge || p1.ageSec < tier.minAge) continue;
+            if (classifyPhase(p1) !== ph) continue;
+            const c0 = clampRadarPt(gTail[i - 1].gLat, gTail[i - 1].gLon);
             const c1 = clampRadarPt(p1.gLat, p1.gLon);
-            if (!started) {
-              const c0 = clampRadarPt(gTail[i - 1].gLat, gTail[i - 1].gLon);
-              ctx.moveTo(c0.x, c0.y);
-              started = true;
-            }
+            ctx.moveTo(c0.x, c0.y);
             ctx.lineTo(c1.x, c1.y);
-          } else {
-            started = false;
+            any = true;
           }
+          if (any) ctx.stroke();
         }
-        ctx.stroke();
       }
-      ctx.globalAlpha = 1;
+      ctx.restore();
     }
 
     const dot = clampRadarPt(frame.gLat, frame.gLon);

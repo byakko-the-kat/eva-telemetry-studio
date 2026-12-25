@@ -68,6 +68,27 @@ export class TelemetryEngine {
         isNewBest,
       });
     }
+
+    // 3. Auto-calibrate tire grip limit (99th percentile combined G across moving samples, e.g. ~1.25G for 200TW)
+    if (Number.isFinite(this.meta?.gripLimitG) && this.meta.gripLimitG >= 0.8) {
+      this.gripLimitG = this.meta.gripLimitG;
+    } else {
+      const movingGs = [];
+      for (let i = 0; i < this.samples.length; i++) {
+        const s = this.samples[i];
+        if ((s.speedKph || 0) >= 25) {
+          const g = Math.hypot(s.gLon || 0, s.gLat || 0);
+          if (Number.isFinite(g) && g > 0.05) movingGs.push(g);
+        }
+      }
+      if (movingGs.length >= 40) {
+        movingGs.sort((a, b) => a - b);
+        const p99 = movingGs[Math.min(movingGs.length - 1, Math.floor(movingGs.length * 0.99))];
+        this.gripLimitG = Number(Math.max(0.9, Math.min(2.2, p99)).toFixed(2));
+      } else {
+        this.gripLimitG = 1.25;
+      }
+    }
   }
 
   videoTimeToUtc(videoTimeSec, syncOffsetSec = 0) {
@@ -282,11 +303,16 @@ export class TelemetryEngine {
     const gLat = lerp(s0.gLat ?? 0, s1.gLat ?? 0, f);
     const gTotal = Math.hypot(gLon, gLat);
     const engineLoad = lerp(s0.engineLoad ?? 0, s1.engineLoad ?? 0, f);
+    const gripRatio = this.gripLimitG > 0 ? gTotal / this.gripLimitG : 0;
 
-    const syncPct = Math.max(
-      40.0,
-      Math.min(100.0, 48.0 + (rpm / 6800) * 34.0 + (engineLoad / 100) * 18.0)
-    );
+    // SYNC % blends engine output with tire grip saturation: cruises ~70-82%, bursts past 100% at tire limit!
+    const hasEngineSync = this.channels.hasRpm !== false || this.channels.hasEngineLoad !== false;
+    const baseSync = hasEngineSync
+      ? 42.0 + Math.min(1.05, rpm / 6800) * 30.0 + (engineLoad / 100) * 12.0
+      : 56.0 + Math.min(1.0, speedKph / 180) * 18.0;
+    const gripSyncBoost = Math.min(1.2, gripRatio) * 26.5;
+    const syncPct = Math.max(40.0, Math.min(105.0, baseSync + gripSyncBoost));
+    const syncOverdrive = syncPct >= 100.0;
 
     // Collect rolling 5.0s trace history, 2.4s G-tail (covers combat envelope release), 4.0s GPS comet trail, 2.5s Peak-G, and 0.9s coolant window
     const traceHistory = [];
@@ -325,7 +351,7 @@ export class TelemetryEngine {
         }
       }
       if (pt.utcSec >= gTailStartUtc) {
-        gTail.push({ ageSec, gLat: ptGLat, gLon: ptGLon });
+        gTail.push({ ageSec, gLat: ptGLat, gLon: ptGLon, throttlePct: ptThr, brakePct: ptBrk });
       }
       if (pt.utcSec >= coolantWinStartUtc) {
         coolantWindow.push({ ageSec, coolantC: pt.coolantC ?? 0 });
@@ -336,7 +362,7 @@ export class TelemetryEngine {
     const curCoolantC = Math.round(lerp(s0.coolantC ?? 0, s1.coolantC ?? 0, f));
     traceHistory.push({ ageSec: 0, throttlePct, brakePct });
     mapTrail.push({ ageSec: 0, lat: curLat, lon: curLon });
-    gTail.push({ ageSec: 0, gLat, gLon });
+    gTail.push({ ageSec: 0, gLat, gLon, throttlePct, brakePct });
     coolantWindow.push({ ageSec: 0, coolantC: curCoolantC });
 
     // Separate live delta from lapHold so disabling lapHoldFx in HUD still shows accurate live delta!
@@ -391,11 +417,14 @@ export class TelemetryEngine {
       gLon,
       gLat,
       gTotal,
+      gripLimitG: this.gripLimitG,
+      gripRatio,
       peakG,
       coolantC: curCoolantC,
       intakeC: Math.round(lerp(s0.intakeC ?? 0, s1.intakeC ?? 0, f)),
       engineLoad: Math.round(engineLoad),
       syncPct,
+      syncOverdrive,
       lapNumber: activeLap ? activeLap.lapNumber : 0,
       lapTimeSec: activeLap ? Math.max(0, utcSec - activeLap.startUtc) : 0,
       bestLapSec: bestSoFarSec,
