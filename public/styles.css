@@ -338,9 +338,72 @@ body {
 }
 
 .scrub-wrap {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
+}
+
+.scrub-range-layer {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  top: 50%;
+  height: 18px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.scrub-range-layer[hidden] {
+  display: none;
+}
+
+.scrub-range-bar {
+  position: absolute;
+  top: 50%;
+  height: 5px;
+  transform: translateY(-50%);
+  background: rgba(255, 154, 31, 0.52);
+  box-shadow: 0 0 6px rgba(255, 154, 31, 0.45);
+  border-radius: 999px;
+}
+
+.scrub-tick {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 2px;
+  background: var(--amber);
+  box-shadow: 0 0 6px var(--amber);
+  transform: translateX(-50%);
+}
+
+.scrub-tick.in::before,
+.scrub-tick.out::before {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: "DIN Alternate", "SF Mono", monospace;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--amber);
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.scrub-tick.in::before {
+  content: "IN";
+}
+
+.scrub-tick.out::before {
+  content: "OUT";
+}
+
+.scrub-wrap input[type="range"] {
+  position: relative;
+  z-index: 3;
 }
 
 .timecode {
@@ -403,11 +466,19 @@ body {
 }
 
 .range-readout {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 2px 6px;
   font-family: "DIN Alternate", "SF Mono", monospace;
   font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: var(--text-dim);
-  padding-left: 4px;
+  color: var(--amber);
+  cursor: pointer;
+}
+
+.range-readout:hover {
+  border-color: rgba(255, 154, 31, 0.45);
+  background: rgba(255, 154, 31, 0.08);
 }
 
 /* ===== RIGHT: MAGI OPERATIONS COMMAND DOCK ===== */
@@ -1002,6 +1073,19 @@ input[type="range"]:focus-visible {
   padding: 0;
 }
 
+.btn-mini {
+  min-width: 36px;
+  padding: 0 6px;
+  font-family: "DIN Alternate", "SF Mono", monospace;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.btn-mini.active {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
 .btn-inline {
   height: 30px;
   padding: 0 10px;
@@ -1142,6 +1226,33 @@ input[type="range"]:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.job-name.clickable {
+  cursor: pointer;
+}
+
+.job-name.clickable:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+.job-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.btn-open {
+  border-color: rgba(62, 232, 150, 0.45);
+  color: var(--ok);
+}
+
+.btn-open:hover:not(:disabled) {
+  border-color: var(--ok);
+  background: rgba(62, 232, 150, 0.14);
+  color: #ffffff;
 }
 
 .job-badge {

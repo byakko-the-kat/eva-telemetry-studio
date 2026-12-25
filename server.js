@@ -607,6 +607,49 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, ok ? 200 : 404, { ok, jobs: renderQueue.listJobs() });
     }
 
+    // Stream a finished exported video directly in browser (sandboxed strictly to EXPORTS_DIR)
+    const expMatch = url.pathname.match(/^\/api\/exports\/([^/]+)$/);
+    if (expMatch && req.method === 'GET') {
+      const safeFile = path.basename(decodeURIComponent(expMatch[1]));
+      const fullPath = path.resolve(EXPORTS_DIR, safeFile);
+      if (!fullPath.startsWith(EXPORTS_DIR + path.sep) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+        res.writeHead(404);
+        return res.end('Export file not found');
+      }
+      return streamVideoWithRange(req, res, fullPath);
+    }
+
+    // Open finished exported video in native player or reveal in Finder / Explorer
+    if (url.pathname === '/api/exports/open' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const safeFile = path.basename(String(body.filename || ''));
+        const fullPath = path.resolve(EXPORTS_DIR, safeFile);
+        if (!safeFile || !fullPath.startsWith(EXPORTS_DIR + path.sep) || !fs.existsSync(fullPath)) {
+          return sendJson(res, 404, { error: '找不到已導出的影片檔案' });
+        }
+        const revealOnly = Boolean(body.reveal);
+        let cmd;
+        let args;
+        if (process.platform === 'darwin') {
+          cmd = 'open';
+          args = revealOnly ? ['-R', fullPath] : [fullPath];
+        } else if (process.platform === 'win32') {
+          cmd = revealOnly ? 'explorer' : 'cmd';
+          args = revealOnly ? [`/select,${fullPath}`] : ['/c', 'start', '', fullPath];
+        } else {
+          cmd = 'xdg-open';
+          args = [revealOnly ? path.dirname(fullPath) : fullPath];
+        }
+        execFile(cmd, args, (err) => {
+          if (err) console.warn('[open export]', err.message);
+        });
+        return sendJson(res, 200, { ok: true, path: fullPath });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
+    }
+
     // Serve shared HUD/Telemetry ES modules to browser
     if (url.pathname.startsWith('/shared/')) {
       const rel = url.pathname.slice('/shared/'.length);

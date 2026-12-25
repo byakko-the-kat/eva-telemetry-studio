@@ -30,7 +30,13 @@ const uiLangSelect = document.getElementById('uiLangSelect');
 const playBtn = document.getElementById('playBtn');
 const stepBackBtn = document.getElementById('stepBackBtn');
 const stepFwdBtn = document.getElementById('stepFwdBtn');
+const speedBtn = document.getElementById('speedBtn');
+const muteBtn = document.getElementById('muteBtn');
 const scrubSlider = document.getElementById('scrubSlider');
+const scrubRangeLayer = document.getElementById('scrubRangeLayer');
+const scrubRangeBar = document.getElementById('scrubRangeBar');
+const scrubTickIn = document.getElementById('scrubTickIn');
+const scrubTickOut = document.getElementById('scrubTickOut');
 const timecodeOut = document.getElementById('timecodeOut');
 const lapPills = document.getElementById('lapPills');
 const markInBtn = document.getElementById('markInBtn');
@@ -136,6 +142,8 @@ let demoTimeSec = 0;
 let demoPlaying = false;
 let demoLastTs = 0;
 let demoRafId = null;
+let playbackRate = 1;
+const PLAYBACK_RATES = [1, 0.5, 2];
 let coarseSyncSec = 0;
 let fineSyncSec = 0;
 
@@ -178,7 +186,7 @@ function startDemoPlayback() {
       demoRafId = null;
       return;
     }
-    const dt = Math.min(0.1, (now - demoLastTs) / 1000);
+    const dt = Math.min(0.1, (now - demoLastTs) / 1000) * playbackRate;
     demoLastTs = now;
     demoTimeSec += dt;
     if (demoTimeSec >= dur) demoTimeSec = 0;
@@ -488,8 +496,26 @@ function fmtMMSS(sec) {
   return `${String(m).padStart(2, '0')}:${rem.toFixed(2).padStart(5, '0')}`;
 }
 
+function updateScrubRangeMarkers() {
+  if (!scrubRangeLayer || !currentPayload) return;
+  const dur = currentPayload.video?.durationSec || 0;
+  if (dur <= 0 || exportRangeSelect.value === 'full') {
+    scrubRangeLayer.hidden = true;
+    return;
+  }
+  const { startSec, endSec } = computeSelectedExportRange();
+  const inPct = Math.max(0, Math.min(100, (startSec / dur) * 100));
+  const outPct = Math.max(inPct, Math.min(100, (endSec / dur) * 100));
+  scrubRangeLayer.hidden = false;
+  scrubRangeBar.style.left = `${inPct}%`;
+  scrubRangeBar.style.width = `${Math.max(0.4, outPct - inPct)}%`;
+  scrubTickIn.style.left = `${inPct}%`;
+  scrubTickOut.style.left = `${outPct}%`;
+}
+
 function updateRangeDisplay() {
   rangeReadout.textContent = `${fmtMMSS(inPointSec)} → ${fmtMMSS(outPointSec)}`;
+  updateScrubRangeMarkers();
   updateFooterSummary();
 }
 
@@ -529,6 +555,7 @@ function updateFooterSummary() {
   const nativeFpsStr = nativeFps ? `${nativeFps.toFixed(2).replace(/\.00$/, '')}fps` : t().fpsNativePrefix;
   const fpsTxt = fpsModeSelect.value === '30' ? '30fps' : nativeFpsStr;
   footerSummary.textContent = `${rangeTxt} · ${codecTxt} ${fpsTxt}`;
+  updateScrubRangeMarkers();
   if (config.previewOutro && isMediaPaused()) {
     scheduleRender();
   }
@@ -794,12 +821,30 @@ function renderQueueUI(jobs) {
     const card = document.createElement('div');
     card.className = `job-card status-${job.status}`;
 
+    const openExport = async (reveal = false) => {
+      try {
+        const res = await fetch('/api/exports/open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: job.outputName, reveal }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Open failed');
+        showFooterToast(t().toastOpenedVideo(job.outputName));
+      } catch (err) {
+        showFooterToast(err.message || t().toastOpFail);
+      }
+    };
+
     const top = document.createElement('div');
     top.className = 'job-top';
     const nameEl = document.createElement('span');
-    nameEl.className = 'job-name';
+    nameEl.className = `job-name${job.status === 'done' ? ' clickable' : ''}`;
     nameEl.title = job.outputName;
     nameEl.textContent = job.outputName;
+    if (job.status === 'done') {
+      nameEl.addEventListener('click', () => openExport(false));
+    }
     const badge = document.createElement('span');
     badge.className = 'job-badge';
     badge.textContent = getStatusLabel(job.status);
@@ -829,6 +874,25 @@ function renderQueueUI(jobs) {
     stat.className = 'job-stat';
     stat.textContent = formatJobStat(job);
 
+    const btns = document.createElement('div');
+    btns.className = 'job-btns';
+
+    if (job.status === 'done') {
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'btn btn-ghost btn-open';
+      openBtn.textContent = d.btnOpenVideo;
+      openBtn.addEventListener('click', () => openExport(false));
+
+      const revealBtn = document.createElement('button');
+      revealBtn.type = 'button';
+      revealBtn.className = 'btn btn-ghost';
+      revealBtn.textContent = d.btnRevealFolder;
+      revealBtn.addEventListener('click', () => openExport(true));
+
+      btns.append(openBtn, revealBtn);
+    }
+
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn btn-ghost';
@@ -846,7 +910,8 @@ function renderQueueUI(jobs) {
       }
     });
 
-    actions.append(stat, delBtn);
+    btns.appendChild(delBtn);
+    actions.append(stat, btns);
     card.appendChild(actions);
     queueList.appendChild(card);
     jobCardNodes.set(job.id, { prog, stat });
@@ -1065,6 +1130,7 @@ async function loadProject(projectId) {
   }
 
   const initialJump = data.bestLapIndex >= 0 ? inPointSec + 2.0 : Math.min(180, data.video.durationSec / 2);
+  videoEl.playbackRate = playbackRate;
   videoEl.currentTime = initialJump;
   scheduleRender(initialJump);
 }
@@ -1105,6 +1171,28 @@ stepFwdBtn.addEventListener('click', () => {
   const dt = 1 / (currentPayload?.video?.fps || 60);
   const dur = currentPayload?.video?.durationSec || videoEl.duration || 9999;
   setCurrentMediaTime(Math.min(dur, getCurrentMediaTime() + dt));
+});
+
+speedBtn.addEventListener('click', () => {
+  const nextIdx = (PLAYBACK_RATES.indexOf(playbackRate) + 1) % PLAYBACK_RATES.length;
+  playbackRate = PLAYBACK_RATES[nextIdx];
+  videoEl.playbackRate = playbackRate;
+  speedBtn.textContent = `${playbackRate}×`;
+  speedBtn.classList.toggle('active', playbackRate !== 1);
+});
+
+function toggleMute() {
+  videoEl.muted = !videoEl.muted;
+  muteBtn.textContent = videoEl.muted ? '🔇' : '🔊';
+  muteBtn.classList.toggle('active', videoEl.muted);
+}
+muteBtn.addEventListener('click', toggleMute);
+
+rangeReadout.addEventListener('click', () => {
+  if (!currentPayload) return;
+  const { startSec } = computeSelectedExportRange();
+  setCurrentMediaTime(startSec);
+  scheduleRender(startSec);
 });
 
 scrubSlider.addEventListener('pointerdown', () => {
@@ -1705,6 +1793,15 @@ window.addEventListener(
     } else if (e.code === 'ArrowRight' && inputType !== 'range') {
       e.preventDefault();
       stepFwdBtn.click();
+    } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyI') {
+      e.preventDefault();
+      markInBtn.click();
+    } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyO') {
+      e.preventDefault();
+      markOutBtn.click();
+    } else if (!e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyM') {
+      e.preventDefault();
+      toggleMute();
     }
   },
   { capture: true }

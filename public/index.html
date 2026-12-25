@@ -65,9 +65,16 @@
               <button type="button" class="btn btn-play" id="playBtn" data-i18n="play" data-i18n-title="playTitle">▶ 播放</button>
               <button type="button" class="btn btn-icon" id="stepBackBtn" data-i18n-title="stepBackTitle">◀</button>
               <button type="button" class="btn btn-icon" id="stepFwdBtn" data-i18n-title="stepFwdTitle">▶</button>
+              <button type="button" class="btn btn-mini" id="speedBtn" data-i18n-title="speedTitle">1× </button>
+              <button type="button" class="btn btn-icon" id="muteBtn" data-i18n-title="muteTitle">🔊</button>
             </div>
 
             <div class="scrub-wrap">
+              <div class="scrub-range-layer" id="scrubRangeLayer" aria-hidden="true">
+                <div class="scrub-range-bar" id="scrubRangeBar"></div>
+                <span class="scrub-tick in" id="scrubTickIn"></span>
+                <span class="scrub-tick out" id="scrubTickOut"></span>
+              </div>
               <label class="sr-only" for="scrubSlider">Timeline</label>
               <input type="range" id="scrubSlider" min="0" max="100" step="0.01668" value="0" />
             </div>
@@ -78,9 +85,9 @@
           <div class="transport-sub">
             <div class="lap-pills" id="lapPills" aria-label="Lap Quick Jump"></div>
             <div class="range-tools">
-              <button type="button" class="btn btn-ghost" id="markInBtn" data-i18n="markIn">設起點 IN</button>
-              <button type="button" class="btn btn-ghost" id="markOutBtn" data-i18n="markOut">設終點 OUT</button>
-              <span class="range-readout" id="rangeReadout">00:00.0 → 00:00.0</span>
+              <button type="button" class="btn btn-ghost" id="markInBtn" data-i18n="markIn" data-i18n-title="markInTitle">設起點 IN</button>
+              <button type="button" class="btn btn-ghost" id="markOutBtn" data-i18n="markOut" data-i18n-title="markOutTitle">設終點 OUT</button>
+              <button type="button" class="range-readout" id="rangeReadout" data-i18n-title="rangeJumpTitle">00:00.0 → 00:00.0</button>
             </div>
           </div>
         </div>
