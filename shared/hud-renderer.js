@@ -2047,69 +2047,80 @@ export class EvaHudRenderer {
     ctx.fillRect(midX - 1.5, barY - 2, 3, barH + 4);
     ctx.restore();
 
-    // S1 / S2 / S3 Sector Split Row (F1 × MAGI!)
+    // Dragy-Lap Style Chronological Completed Lap History Row (clean, high-contrast, zero confusion!)
     if (showSectors) {
-      const sy = barY + 20;
-      const states = frame.sectorStates || ['pending', 'pending', 'pending'];
-      const colorForState = (s) =>
-        s === 'purple'
-          ? pal.sectorPurple
-          : s === 'green'
-            ? pal.magiOk
-            : s === 'amber'
-              ? pal.magiWarn
-              : s === 'active'
-                ? pal.primary
-                : 'rgba(255,255,255,0.24)';
+      const sy = barY + 18;
+      const doneLaps = frame.completedLaps || [];
+      if (doneLaps.length > 0) {
+        // Show up to 3 most recent completed laps cleanly across the bar width
+        const visible = doneLaps.slice(-3);
+        const pillGap = 6;
+        const pillW = Math.floor((barW - pillGap * 2) / 3);
+        const pillH = 24;
 
-      states.forEach((stState, idx) => {
-        const px = tx + idx * 46;
-        const sc = colorForState(stState);
-        const isDone = stState === 'purple' || stState === 'green' || stState === 'amber';
-        const isActive = stState === 'active';
+        const fmtShortLap = (sec) => {
+          const m = Math.floor(sec / 60);
+          const s = sec - m * 60;
+          return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
+        };
+
+        visible.forEach((lapItem, idx) => {
+          const px = tx + idx * (pillW + pillGap);
+          const isBest = lapItem.isBestSoFar;
+          const borderCol = isBest ? pal.magiOk : 'rgba(255, 255, 255, 0.28)';
+          const textCol = isBest ? '#D8FFE9' : pal.primaryBright;
+
+          ctx.save();
+          ctx.fillStyle = isBest ? 'rgba(12, 46, 30, 0.78)' : 'rgba(4, 10, 20, 0.70)';
+          ctx.globalAlpha = opacity;
+          ctx.fillRect(px, sy, pillW, pillH);
+          ctx.strokeStyle = borderCol;
+          ctx.lineWidth = isBest ? 1.6 : 1.1;
+          ctx.strokeRect(px, sy, pillW, pillH);
+
+          this.drawHudText(ctx, `L${lapItem.lapNumber}`, px + 6, sy + 17, {
+            font: typ.numericFont,
+            size: 14,
+            scaleX: 0.96,
+            color: isBest ? pal.magiOk : pal.textDim,
+            weight: '700',
+            halo: false,
+          });
+          this.drawHudText(
+            ctx,
+            `${fmtShortLap(lapItem.durationSec)}${isBest ? '★' : ''}`,
+            px + pillW - 6,
+            sy + 17,
+            {
+              font: typ.numericFont,
+              size: 15,
+              scaleX: 0.96,
+              color: textCol,
+              glow: isBest ? pal.magiOk : null,
+              glowBlur: 6,
+              align: 'right',
+              weight: '700',
+              halo: false,
+            }
+          );
+          ctx.restore();
+        });
+      } else if (frame.lapNumber > 0) {
+        // First timed lap in progress: clean subtle status pill
         ctx.save();
-        ctx.fillStyle = isDone ? sc : isActive ? pal.primary : 'rgba(0,0,0,0.42)';
-        ctx.globalAlpha = isDone ? 0.30 * opacity : isActive ? 0.14 * opacity : opacity;
-        ctx.fillRect(px, sy, 40, 22);
+        ctx.fillStyle = 'rgba(4, 10, 20, 0.62)';
         ctx.globalAlpha = opacity;
-        ctx.strokeStyle = sc;
-        ctx.lineWidth = isActive ? 1.8 : 1.5;
-        ctx.strokeRect(px, sy, 40, 22);
-        this.drawHudText(ctx, `S${idx + 1}`, px + 20, sy + 16, {
+        ctx.fillRect(tx, sy, 158, 22);
+        ctx.strokeStyle = pal.panelBorder;
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(tx, sy, 158, 22);
+        this.drawHudText(ctx, `L${frame.lapNumber} TIMING // 基準計時中`, tx + 8, sy + 15, {
           font: typ.numericFont,
-          size: 15,
-          scaleX: 1,
-          color: isDone ? '#FFFFFF' : isActive ? pal.primaryBright : pal.textDim,
-          glow: isDone || isActive ? sc : null,
-          glowBlur: isDone ? 7 : 5,
-          align: 'center',
+          size: 13,
+          scaleX: 0.96,
+          color: pal.textDim,
           weight: '700',
           halo: false,
-        });
-        ctx.restore();
-      });
-
-      // Live Sector Crossing Split Popup (3s hold!)
-      const sp = frame.sectorPopup;
-      if (sp) {
-        const fade = sp.ageSec > 2.5 ? 1 - (sp.ageSec - 2.5) / 0.5 : 1;
-        const sc = colorForState(sp.colorState);
-        const sign = sp.deltaSec <= 0 ? '-' : '+';
-        const splitStr = sp.hasPrevRef
-          ? `S${sp.sector} ${sp.durationSec.toFixed(2)}s (${sign}${Math.abs(sp.deltaSec).toFixed(2)})`
-          : `S${sp.sector} ${sp.durationSec.toFixed(2)}s (BASE)`;
-        ctx.save();
-        ctx.globalAlpha = fade * opacity;
-        this.drawHudText(ctx, splitStr, x + w - 18, sy + 17, {
-          font: typ.numericFont,
-          size: 19,
-          scaleX: 0.98,
-          color: sc,
-          glow: sc,
-          glowBlur: 8,
-          align: 'right',
-          weight: '700',
-          glowStrength: gs,
         });
         ctx.restore();
       }

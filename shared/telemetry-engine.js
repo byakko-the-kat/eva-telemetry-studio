@@ -38,7 +38,7 @@ export class TelemetryEngine {
       }
     }
 
-    // 2. Precompute Lap Completion Freeze events (for 4s Start/Finish hold & NEW BEST laser sweep!)
+    // 2. Precompute Lap Completion Freeze events (for 4s Start/Finish hold, NEW BEST laser sweep & chronological Lap History!)
     this.lapCompletions = [];
     let runningBest = Infinity;
     for (const lap of this.laps) {
@@ -52,70 +52,6 @@ export class TelemetryEngine {
         isNewBest,
       });
     }
-
-    // 3. Precompute S1 / S2 / S3 Sector Splits (33.3% / 66.6% / 100% track distance)
-    this.bestSectorTimes = [Infinity, Infinity, Infinity];
-    this.lapSectors = new Map(); // lapNumber -> [{ sector, endUtc, durationSec, isBestSector, deltaSec }]
-    const rawSectorsByLap = [];
-
-    for (const lap of this.laps) {
-      const len = lap.lengthM || 1;
-      const boundaries = [len / 3, (len * 2) / 3, len];
-      const crossTimes = [lap.startUtc, null, null, lap.endUtc];
-
-      for (let i = lap.startSampleIdx; i <= lap.endSampleIdx && i < this.samples.length; i++) {
-        const d = this.samples[i].lapDistM;
-        if (crossTimes[1] === null && d >= boundaries[0]) crossTimes[1] = this.samples[i].utcSec;
-        if (crossTimes[2] === null && d >= boundaries[1]) crossTimes[2] = this.samples[i].utcSec;
-      }
-      if (crossTimes[1] === null) crossTimes[1] = lap.startUtc + lap.durationSec / 3;
-      if (crossTimes[2] === null) crossTimes[2] = lap.startUtc + (lap.durationSec * 2) / 3;
-
-      const secs = [
-        { sector: 1, endUtc: crossTimes[1], durationSec: crossTimes[1] - crossTimes[0] },
-        { sector: 2, endUtc: crossTimes[2], durationSec: crossTimes[2] - crossTimes[1] },
-        { sector: 3, endUtc: crossTimes[3], durationSec: crossTimes[3] - crossTimes[2] },
-      ];
-      secs.forEach((s, idx) => {
-        if (s.durationSec > 5 && s.durationSec < this.bestSectorTimes[idx]) {
-          this.bestSectorTimes[idx] = s.durationSec;
-        }
-      });
-      rawSectorsByLap.push({ lapNumber: lap.lapNumber, secs });
-    }
-
-    // Chronological + Session-Purple F1 Sector Coloring:
-    //  - 'purple': Overall fastest sector of the entire session
-    //  - 'green':  New personal best sector so far (or initial Lap 1 baseline)
-    //  - 'amber':  Slower than best sector achieved so far
-    const runningBestSector = [Infinity, Infinity, Infinity];
-    this.allSectorEvents = [];
-    for (const entry of rawSectorsByLap) {
-      const enriched = entry.secs.map((s, idx) => {
-        const sessionBest = this.bestSectorTimes[idx];
-        const prevBest = runningBestSector[idx];
-        const isPurple = Math.abs(s.durationSec - sessionBest) < 0.005;
-        const isFirstLap = !Number.isFinite(prevBest);
-        const deltaSec = isFirstLap ? 0 : s.durationSec - prevBest;
-        const isPersonalBest = isFirstLap || s.durationSec <= prevBest + 0.005;
-        if (s.durationSec > 5 && s.durationSec < runningBestSector[idx]) {
-          runningBestSector[idx] = s.durationSec;
-        }
-        const ev = {
-          lapNumber: entry.lapNumber,
-          sector: s.sector,
-          endUtc: s.endUtc,
-          durationSec: s.durationSec,
-          deltaSec,
-          hasPrevRef: !isFirstLap,
-          colorState: isPurple ? 'purple' : isPersonalBest ? 'green' : 'amber',
-        };
-        this.allSectorEvents.push(ev);
-        return ev;
-      });
-      this.lapSectors.set(entry.lapNumber, enriched);
-    }
-    this.allSectorEvents.sort((a, b) => a.endUtc - b.endUtc);
   }
 
   videoTimeToUtc(videoTimeSec, syncOffsetSec = 0) {
@@ -188,32 +124,26 @@ export class TelemetryEngine {
       }
     }
 
-    // Active Sector Popup (3.0 seconds after crossing S1 / S2 / S3)
-    let sectorPopup = null;
-    for (let i = this.allSectorEvents.length - 1; i >= 0; i--) {
-      const ev = this.allSectorEvents[i];
-      const age = utcSec - ev.endUtc;
-      if (age >= 0 && age <= 3.0) {
-        sectorPopup = { ...ev, ageSec: age };
-        break;
+    // Chronological completed lap list (Dragy Lap style — only laps already finished by utcSec!)
+    const completedLaps = [];
+    let bestSoFarSec = null;
+    for (const c of this.lapCompletions) {
+      if (c.utcSec <= utcSec) {
+        if (bestSoFarSec === null || c.durationSec < bestSoFarSec) {
+          bestSoFarSec = c.durationSec;
+        }
+        completedLaps.push({
+          lapNumber: c.lapNumber,
+          durationSec: c.durationSec,
+          isBestSoFar: false,
+        });
       }
     }
-
-    // Keep S1/S2/S3 strictly synchronized with `lapHold` during the 4s Start/Finish freeze!
-    // Otherwise crossing S/F immediately wipes S1/S2/S3 to blank grey while the timer & S3 popup still show the finished lap.
-    const displayLapNum = lapHold ? lapHold.lapNumber : activeLap ? activeLap.lapNumber : 0;
-    const lapSecList = this.lapSectors.get(displayLapNum) || [];
-    let currentSectorIdx = -1;
-    const sectorStates = [0, 1, 2].map((idx) => {
-      const secEv = lapSecList[idx];
-      if (!secEv) return 'pending';
-      if (lapHold || utcSec >= secEv.endUtc) return secEv.colorState;
-      if (currentSectorIdx === -1) {
-        currentSectorIdx = idx;
-        return 'active';
+    if (bestSoFarSec !== null) {
+      for (const cl of completedLaps) {
+        if (Math.abs(cl.durationSec - bestSoFarSec) < 0.005) cl.isBestSoFar = true;
       }
-      return 'pending';
-    });
+    }
 
     const speedKph = lerp(s0.speedKph, s1.speedKph, f);
     const rpm = lerp(s0.rpm, s1.rpm, f);
@@ -276,16 +206,6 @@ export class TelemetryEngine {
     gTail.push({ ageSec: 0, gLat, gLon });
     coolantWindow.push({ ageSec: 0, coolantC: curCoolantC });
 
-    // Chronological best lap completed SO FAR (never spoils future laps!)
-    let bestSoFarSec = null;
-    for (const c of this.lapCompletions) {
-      if (c.utcSec <= utcSec) {
-        if (bestSoFarSec === null || c.durationSec < bestSoFarSec) {
-          bestSoFarSec = c.durationSec;
-        }
-      }
-    }
-
     // Synchronize live delta with lapHold (during 4s S/F hold, freeze finished lap's delta!)
     let hasDelta = false;
     let deltaSec = 0;
@@ -331,8 +251,7 @@ export class TelemetryEngine {
       hasDelta,
       deltaSec,
       lapHold,
-      sectorPopup,
-      sectorStates,
+      completedLaps,
       traceHistory,
       gTail,
       mapTrail,
