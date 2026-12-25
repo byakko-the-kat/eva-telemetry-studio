@@ -719,8 +719,8 @@ export class EvaHudRenderer {
       for (let k = 0; k < 3; k++) {
         const a = Math.sin(((chevPhase + k / 3) % 1) * Math.PI) * 0.65 * intensity;
         ctx.globalAlpha = a;
-        const lx = 78 - ((chevPhase + k / 3) % 1) * 42;
-        const rx = 1842 + ((chevPhase + k / 3) % 1) * 42;
+        const lx = 114 - ((chevPhase + k / 3) % 1) * 38;
+        const rx = 1806 + ((chevPhase + k / 3) % 1) * 38;
         ctx.beginPath();
         ctx.moveTo(lx + 12, 522);
         ctx.lineTo(lx, 540);
@@ -771,7 +771,7 @@ export class EvaHudRenderer {
 
     // Parallax-coupled centrifugal visor arc + APEX G readout (sways with cockpit inertia!)
     this.withParallaxLayer(ctx, motion, pDepth.mid * 0.9, () => {
-      const insetX = Math.round((this._visorT || 0) * 28);
+      const insetX = Math.round(28 + (this._visorT || 0) * 30);
       if (isRightTurn) {
         ctx.globalAlpha = 0.88 * intensity;
         ctx.strokeStyle = col;
@@ -849,9 +849,10 @@ export class EvaHudRenderer {
     // Parallax-coupled hazard rims & braking chevrons (batched into 2 single strokes instead of 160!)
     this.withParallaxLayer(ctx, motion, pDepth.reticle, () => {
       const stripH = 8;
-      const stripPadY = Math.round((this._visorT || 0) * 34);
-      const topStripY = -stripPadY;
-      const botStripY = 1080 - stripH + stripPadY;
+      const vt = this._visorT || 0;
+      // Keep top & bottom braking hazard rims clearly visible even under -1.12G downward braking sway!
+      const topStripY = Math.round(14 - vt * 10);
+      const botStripY = Math.round(1080 - stripH - 42 + vt * 6);
       const scrollTop = (t * 92) % 28;
       const scrollBot = (-(t * 92) % 28 + 28) % 28;
 
@@ -897,8 +898,8 @@ export class EvaHudRenderer {
       for (let k = 0; k < 3; k++) {
         const p = (phase + k / 3) % 1;
         ctx.globalAlpha = Math.sin(p * Math.PI) * 0.85 * intensity;
-        const lx = 26 + p * 56;
-        const rx = 1894 - p * 56;
+        const lx = 66 + p * 54;
+        const rx = 1854 - p * 54;
         ctx.beginPath();
         ctx.moveTo(lx - 14, 516);
         ctx.lineTo(lx, 540);
@@ -918,7 +919,7 @@ export class EvaHudRenderer {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
         ctx.globalAlpha = decelAlpha;
         const decelText = `<< 緊急制動 // DECEL ${frame.gLon.toFixed(2)}G >>`;
-        this.drawHudText(ctx, decelText, 960, 44, {
+        this.drawHudText(ctx, decelText, 960, 56, {
           font: typ.kanjiFont,
           size: 20,
           scaleX: 0.9,
@@ -1026,37 +1027,37 @@ export class EvaHudRenderer {
 
     const pitchOff = Math.max(-44, Math.min(44, -frame.gLon * 36));
     ctx.beginPath();
-    ctx.arc(360, 540, 336, Math.PI * 0.83, Math.PI * 1.17);
+    ctx.arc(396, 540, 336, Math.PI * 0.83, Math.PI * 1.17);
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(1560, 540, 336, -Math.PI * 0.17, Math.PI * 0.17);
+    ctx.arc(1524, 540, 336, -Math.PI * 0.17, Math.PI * 0.17);
     ctx.stroke();
 
     for (let i = -3; i <= 3; i++) {
       const ty = 540 + i * 34 + pitchOff;
       const tickW = i === 0 ? 18 : 9;
       ctx.beginPath();
-      ctx.moveTo(28, ty);
-      ctx.lineTo(28 + tickW, ty);
+      ctx.moveTo(64, ty);
+      ctx.lineTo(64 + tickW, ty);
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.moveTo(1892, ty);
-      ctx.lineTo(1892 - tickW, ty);
+      ctx.moveTo(1856, ty);
+      ctx.lineTo(1856 - tickW, ty);
       ctx.stroke();
     }
 
     const latShift = Math.max(-96, Math.min(96, frame.gLat * 68));
     ctx.beginPath();
-    ctx.moveTo(840, 16);
-    ctx.lineTo(1080, 16);
+    ctx.moveTo(840, 34);
+    ctx.lineTo(1080, 34);
     ctx.stroke();
     ctx.fillStyle = brkIntensity > 0.35 ? theme.palette.danger : theme.palette.primary;
     ctx.beginPath();
-    ctx.moveTo(960 + latShift, 18);
-    ctx.lineTo(953 + latShift, 27);
-    ctx.lineTo(967 + latShift, 27);
+    ctx.moveTo(960 + latShift, 36);
+    ctx.lineTo(953 + latShift, 45);
+    ctx.lineTo(967 + latShift, 45);
     ctx.closePath();
     ctx.fill();
 
@@ -1239,8 +1240,8 @@ export class EvaHudRenderer {
 
   renderTopLeftMagi(ctx, frame, theme, config, st) {
     const vt = this._visorT || 0;
-    const x = Math.round(82 + vt * 52);
-    const y = Math.round(42 - vt * 12);
+    const x = Math.round(94 + vt * 54);
+    const y = Math.round(64 - vt * 8);
     const w = 602;
     const h = 248;
     const pal = theme.palette;
@@ -1507,8 +1508,8 @@ export class EvaHudRenderer {
     const vt = this._visorT || 0;
     const w = 656;
     const h = 282;
-    const x = Math.round(1920 - w - (76 + vt * 66));
-    const y = Math.round(42 - vt * 12);
+    const x = Math.round(1920 - w - (88 + vt * 66));
+    const y = Math.round(64 - vt * 8);
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -2108,8 +2109,8 @@ export class EvaHudRenderer {
     const vt = this._visorT || 0;
     const w = 808;
     const h = 342;
-    const x = Math.round(1920 - w - (74 + vt * 84));
-    const y = Math.round(1080 - h - (92 - vt * 18));
+    const x = Math.round(1920 - w - (86 + vt * 86));
+    const y = Math.round(1080 - h - (98 - vt * 14));
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -2811,16 +2812,17 @@ export class EvaHudRenderer {
     const env = clamp01(envelope);
     if (env <= 0.005) return;
 
-    // Auto-center cleanly inside the exact live gap between MAGI and Tactical Map (zero overlap!)
+    // Auto-center cleanly inside the exact live gap between MAGI and Tactical Map,
+    // positioned BELOW the `<< 緊急制動 // DECEL >>` banner so they NEVER overlap!
     const vt = this._visorT || 0;
-    const magiRight = Math.round(82 + vt * 52) + 602;
-    const mapLeft = Math.round(1920 - 656 - (76 + vt * 66));
+    const magiRight = Math.round(94 + vt * 54) + 602;
+    const mapLeft = Math.round(1920 - 656 - (88 + vt * 66));
     const gapCx = (magiRight + mapLeft) / 2;
 
-    const bw = 396;
-    const bh = 86;
+    const bw = 384;
+    const bh = 84;
     const bx = Math.round(gapCx - bw / 2);
-    const by = Math.round(48 - vt * 10);
+    const by = Math.round(78 - vt * 6);
     const cy = by + bh / 2;
     const typ = theme.typography;
     const t = frame.videoTimeSec;
