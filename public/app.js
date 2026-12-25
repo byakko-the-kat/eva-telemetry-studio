@@ -104,7 +104,6 @@ const chkApexFx = document.getElementById('chkApexFx');
 const chkShiftFx = document.getElementById('chkShiftFx');
 const chkLapHoldFx = document.getElementById('chkLapHoldFx');
 const chkBootIntro = document.getElementById('chkBootIntro');
-const chkOutroCard = document.getElementById('chkOutroCard');
 const chkReticle = document.getElementById('chkReticle');
 const chkSpatialMap3d = document.getElementById('chkSpatialMap3d');
 const chkSpatialDepthGhost = document.getElementById('chkSpatialDepthGhost');
@@ -161,7 +160,7 @@ const chkThermalMap = document.getElementById('chkThermalMap');
 const chkSectors = document.getElementById('chkSectors');
 const chkAlerts = document.getElementById('chkAlerts');
 const chkPreviewAlert = document.getElementById('chkPreviewAlert');
-const chkPreviewOutro = document.getElementById('chkPreviewOutro');
+const chkPreviewPb = document.getElementById('chkPreviewPb');
 const redlineInput = document.getElementById('redlineInput');
 const coolantWarnInput = document.getElementById('coolantWarnInput');
 const coolantAlertInput = document.getElementById('coolantAlertInput');
@@ -571,7 +570,7 @@ const config = {
   shiftFx: savedPrefs.shiftFx ?? true,
   lapHoldFx: savedPrefs.lapHoldFx ?? true,
   bootIntro: savedPrefs.bootIntro ?? true,
-  outroCard: savedPrefs.outroCard ?? true,
+  outroCard: false,
   showReticle: savedPrefs.showReticle ?? true,
   spatialMap3d: savedPrefs.spatialMap3d ?? true,
   spatialDepthGhost: savedPrefs.spatialDepthGhost ?? true,
@@ -584,8 +583,7 @@ const config = {
   showAlerts: true,
   previewAlert: false,
   previewAlertProgress: 0,
-  previewOutro: false,
-  previewOutroProgress: 0,
+  previewPbAgeSec: null,
   clipSummary: null,
   redlineRpm: savedPrefs.redlineRpm ?? 6350,
   coolantWarnC: savedPrefs.coolantWarnC ?? 98,
@@ -636,7 +634,6 @@ function flushSavePrefs() {
         shiftFx: config.shiftFx,
         lapHoldFx: config.lapHoldFx,
         bootIntro: config.bootIntro,
-        outroCard: config.outroCard,
         showReticle: config.showReticle,
         spatialMap3d: config.spatialMap3d,
         spatialDepthGhost: config.spatialDepthGhost,
@@ -1106,13 +1103,12 @@ function computeSelectedExportRange() {
   const dur = vid.durationSec || 0;
   const rangeMode = exportRangeSelect.value;
   const buf = getLapBufferSec();
-  const outroPad = config.outroCard ? 2.5 : 0;
   let startSec = 0;
   let endSec = dur;
   if ((rangeMode === 'best-lap' || rangeMode === 'all-laps') && currentPayload.bestLapIndex >= 0) {
     const best = currentPayload.laps[currentPayload.bestLapIndex];
     startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - buf.pre);
-    endSec = Math.min(dur, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + buf.post + outroPad);
+    endSec = Math.min(dur, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + buf.post);
   } else if (rangeMode === 'custom') {
     startSec = Math.max(0, Math.min(dur, inPointSec));
     endSec = Math.max(startSec, Math.min(dur, outPointSec));
@@ -1146,9 +1142,6 @@ function updateFooterSummary() {
   const aspectTxt = config.aspectRatio === '9:16' ? '9:16 · ' : '';
   footerSummary.textContent = `${aspectTxt}${rangeTxt} · ${codecTxt} ${fpsTxt}`;
   updateScrubRangeMarkers();
-  if (config.previewOutro && isMediaPaused()) {
-    scheduleRender();
-  }
 }
 
 // Tab switching
@@ -1691,10 +1684,10 @@ async function enqueueCurrentRender() {
 
   const frozenCfg = structuredClone({
     ...config,
+    outroCard: false,
     previewAlert: false,
     previewAlertProgress: 0,
-    previewOutro: false,
-    previewOutroProgress: 0,
+    previewPbAgeSec: null,
     clipSummary: null,
   });
 
@@ -1715,7 +1708,6 @@ async function enqueueCurrentRender() {
   if (exportRangeSelect.value === 'all-laps' && currentPayload.laps.length > 0) {
     const dur = currentPayload.video.durationSec || 0;
     const buf = getLapBufferSec();
-    const outroPad = config.outroCard ? 2.5 : 0;
     const cleanStem = rawName
       .replace(/\.mp4$/i, '')
       .replace(/_BestLap$/i, '')
@@ -1728,7 +1720,7 @@ async function enqueueCurrentRender() {
     try {
       for (const lap of currentPayload.laps) {
         const sSec = Math.max(0, engine.utcToVideoTime(lap.startUtc, config.syncOffsetSec) - buf.pre);
-        const eSec = Math.min(dur, engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec) + buf.post + outroPad);
+        const eSec = Math.min(dur, engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec) + buf.post);
         if (eSec - sSec < 0.05) continue;
         const res = await fetch('/api/jobs', {
           method: 'POST',
@@ -2458,12 +2450,6 @@ bindToggle(chkApexFx, 'apexFx');
 bindToggle(chkShiftFx, 'shiftFx');
 bindToggle(chkLapHoldFx, 'lapHoldFx');
 bindToggle(chkBootIntro, 'bootIntro');
-chkOutroCard.addEventListener('change', () => {
-  config.outroCard = chkOutroCard.checked;
-  savePrefs();
-  updateRangeDisplay();
-  scheduleRender();
-});
 bindToggle(chkReticle, 'showReticle');
 bindToggle(chkSpatialMap3d, 'spatialMap3d');
 bindToggle(chkSpatialDepthGhost, 'spatialDepthGhost');
@@ -3267,29 +3253,39 @@ chkPreviewAlert.addEventListener('change', () => {
   animatePreviewAlert(chkPreviewAlert.checked ? 1 : 0);
 });
 
-let previewOutroRaf = null;
-function animatePreviewOutro(target) {
-  if (previewOutroRaf) cancelAnimationFrame(previewOutroRaf);
-  const startVal = config.previewOutroProgress ?? 0;
-  const durationMs = target > startVal ? 450 : 400;
-  const t0 = performance.now();
-  const step = (now) => {
-    const p = Math.min(1, (now - t0) / durationMs);
-    config.previewOutroProgress = startVal + (target - startVal) * p;
-    scheduleRender();
-    if (p < 1) {
-      previewOutroRaf = requestAnimationFrame(step);
-    } else {
-      previewOutroRaf = null;
-    }
-  };
-  previewOutroRaf = requestAnimationFrame(step);
+let previewPbRaf = null;
+function stopPreviewPb() {
+  if (previewPbRaf) {
+    cancelAnimationFrame(previewPbRaf);
+    previewPbRaf = null;
+  }
+  config.previewPbAgeSec = null;
+  if (chkPreviewPb) chkPreviewPb.checked = false;
+  scheduleRender();
 }
 
-chkPreviewOutro.addEventListener('change', () => {
-  refreshPreviewClipSummary();
-  config.previewOutro = chkPreviewOutro.checked;
-  animatePreviewOutro(chkPreviewOutro.checked ? 1 : 0);
+chkPreviewPb?.addEventListener('change', () => {
+  if (!chkPreviewPb.checked) {
+    stopPreviewPb();
+    return;
+  }
+  if (!config.lapHoldFx) {
+    config.lapHoldFx = true;
+    chkLapHoldFx.checked = true;
+  }
+  if (previewPbRaf) cancelAnimationFrame(previewPbRaf);
+  const t0 = performance.now();
+  const step = (now) => {
+    const ageSec = (now - t0) / 1000;
+    if (ageSec >= 3.92 || !chkPreviewPb.checked) {
+      stopPreviewPb();
+      return;
+    }
+    config.previewPbAgeSec = ageSec;
+    scheduleRender();
+    previewPbRaf = requestAnimationFrame(step);
+  };
+  previewPbRaf = requestAnimationFrame(step);
 });
 
 function applySyncOffset() {
@@ -3544,7 +3540,6 @@ async function init() {
   chkShiftFx.checked = config.shiftFx;
   chkLapHoldFx.checked = config.lapHoldFx;
   chkBootIntro.checked = config.bootIntro;
-  chkOutroCard.checked = config.outroCard;
   chkReticle.checked = config.showReticle;
   chkSpatialMap3d.checked = config.spatialMap3d;
   chkSpatialDepthGhost.checked = config.spatialDepthGhost;

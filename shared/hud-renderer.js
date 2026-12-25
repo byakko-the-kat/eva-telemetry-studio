@@ -893,98 +893,244 @@ export class EvaHudRenderer {
   }
 
   /**
-   * NEW RECORD (PB) OPTICAL LASER CELEBRATION — Parallax-coupled EVA canopy laser sweep +
-   * twin horizon lock-on rails (Purple PB + Emerald NERV harmonic core). Works 1:1 in 16:9 and 9:16!
+   * NEW RECORD (PB) 3D SPATIAL OPTICAL LASER CELEBRATION —
+   * Emits directly from the Lap Timer module with 3D Z-axis frustum light-sheets,
+   * expanding perspective chamfered laser frames, and tapered canopy rays (LHD/RHD + 16:9/9:16 safe!).
    */
-  renderNewRecordCelebrationFx(ctx, frame, theme, hold, motion, pDepth, isVertical = false) {
+  renderNewRecordCelebrationFx(ctx, frame, theme, hold, motion, pDepth, isVertical = false, config = null) {
     if (!hold || !hold.isNewBest) return;
     const age = hold.ageSec;
     if (age < 0 || age >= 3.95) return;
 
     const W = isVertical ? 1080 : 1920;
-    const H = isVertical ? 1920 : 1080;
-    const cx = W * 0.5;
     const gs = theme.chrome.glowStrength ?? 1.0;
+    const vt = this._visorT || 0;
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
 
-    this.withParallaxLayer(ctx, motion, pDepth.mid * 0.9, () => {
-      // 1. FULL-CANOPY DUAL OPTICAL LASER SWEEP (Pass 1: 0.00..1.35s, Echo Pass 2: 1.45..2.45s)
-      const sweeps = [
-        { start: 0.0, dur: 1.35, strength: 1.0 },
-        { start: 1.45, dur: 1.0, strength: 0.62 },
+    // Anchor 3D emission origin directly onto the exact Lap Timer 7-segment box!
+    let boxX, boxY, boxW, boxH, emitDir;
+    if (isVertical) {
+      const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
+      const fullW = 1080 - sidePad * 2;
+      const topY = Math.round(174 - vt * 6 + m.topY);
+      const mapW = Math.round(fullW * 0.38);
+      boxX = sidePad + mapW + 24;
+      boxY = topY + 96;
+      boxW = fullW - mapW - 38;
+      boxH = 82;
+      emitDir = -1;
+    } else {
+      const mapRect = this.getModuleRect16x9('map', config);
+      const tx = mapRect.x + 16 + 216 + 20;
+      const ty = mapRect.y + 44 + 2;
+      boxX = tx - 10;
+      boxY = ty + 24;
+      boxW = mapRect.x + mapRect.w - 12 - boxX;
+      boxH = 72;
+      // Shoot main canopy beam inward across the windshield (leftward in LHD, rightward in RHD!)
+      emitDir = mapRect.pos === 'left' ? 1 : -1;
+    }
+
+    const ox = boxX + boxW * 0.5;
+    const oy = boxY + boxH * 0.5;
+
+    this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
+      // 1. TWO 3D Z-AXIS EXPANDING HOLOGRAPHIC LASER WAVES (Pass 1: 0.00..1.50s, Echo Pass 2: 1.45..2.65s)
+      const waves = [
+        { start: 0.0, dur: 1.5, strength: 1.0 },
+        { start: 1.45, dur: 1.2, strength: 0.65 },
       ];
-      for (const sw of sweeps) {
-        if (age < sw.start || age >= sw.start + sw.dur) continue;
-        const p = (age - sw.start) / sw.dur;
-        const ease = 1 - Math.pow(1 - p, 2.2);
-        const env = Math.sin(p * Math.PI) * sw.strength;
 
-        // Horizontal expanding laser scan across the upper windshield canopy
-        const beamY = isVertical ? 120 + ease * 420 : 48 + ease * 310;
-        const halfSpan = W * (0.18 + ease * 0.36);
+      for (const wv of waves) {
+        if (age < wv.start || age >= wv.start + wv.dur) continue;
+        const p = (age - wv.start) / wv.dur;
+        const ease = 1 - Math.pow(1 - p, 2.6);
+        const env = Math.sin(Math.min(1, p * 1.15) * Math.PI) * (1 - p * 0.35) * wv.strength;
+        if (env <= 0.01) continue;
 
-        ctx.save();
-        ctx.globalAlpha = env * 0.92;
+        // Perspective projection: as the frame flies toward the driver's visor (z > 0),
+        // it scales up AND shifts subtly away from screen center + downward with 3D yaw shear!
+        const cxScreen = W * 0.5;
+        const cyScreen = isVertical ? 960 : 540;
+        const perspShiftX = (ox - cxScreen) * ease * 0.22 + motion.dx * 0.35 * ease;
+        const perspShiftY = (oy - cyScreen) * ease * 0.16 + ease * 26 + motion.dy * 0.35 * ease;
 
-        // Translucent purple-emerald laser ribbon trail above the main beam
-        const trailH = isVertical ? 54 : 68;
-        const rib = ctx.createLinearGradient(0, beamY - trailH, 0, beamY + 12);
-        rib.addColorStop(0, 'rgba(212, 118, 255, 0)');
-        rib.addColorStop(0.62, 'rgba(212, 118, 255, 0.24)');
-        rib.addColorStop(0.92, 'rgba(62, 232, 150, 0.44)');
-        rib.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = rib;
-        ctx.fillRect(cx - halfSpan, beamY - trailH, halfSpan * 2, trailH + 12);
+        // Draw 2 nested 3D Z-planes (front primary laser ring + trailing ghost plane)
+        const rings = [
+          { prog: ease, alpha: env * 0.94, lw: 3.0, fillA: 0.14 },
+          { prog: Math.max(0, ease - 0.18), alpha: env * 0.45, lw: 1.5, fillA: 0.05 },
+        ];
 
-        // Primary Purple PB outer laser beam
-        ctx.strokeStyle = '#D87CFF';
-        ctx.shadowColor = '#C85CFF';
-        ctx.shadowBlur = 22 * gs;
-        ctx.lineWidth = 4.5;
-        ctx.beginPath();
-        ctx.moveTo(cx - halfSpan, beamY);
-        ctx.lineTo(cx + halfSpan, beamY);
-        ctx.stroke();
+        for (const rg of rings) {
+          if (rg.prog <= 0.01) continue;
+          const scX = 1 + rg.prog * 0.72;
+          const scY = 1 + rg.prog * 1.15;
+          const shiftX = perspShiftX * (rg.prog / Math.max(0.01, ease));
+          const shiftY = perspShiftY * (rg.prog / Math.max(0.01, ease));
+          const rw = boxW * scX;
+          const rh = boxH * scY;
+          const rx = ox + shiftX - rw * 0.5;
+          const ry = oy + shiftY - rh * 0.5;
+          // Subtle 3D trapezoidal perspective tilt (outer edge stretches taller toward viewer)
+          const outerTilt = rg.prog * 14;
+          const innerTilt = rg.prog * 4;
+          const leftTilt = emitDir < 0 ? innerTilt : outerTilt;
+          const rightTilt = emitDir < 0 ? outerTilt : innerTilt;
 
-        // Crisp white-lavender razor core
-        ctx.strokeStyle = '#FFF2FF';
-        ctx.shadowColor = '#E5A8FF';
-        ctx.shadowBlur = 12 * gs;
-        ctx.lineWidth = 2.0;
-        ctx.beginPath();
-        ctx.moveTo(cx - halfSpan * 0.92, beamY);
-        ctx.lineTo(cx + halfSpan * 0.92, beamY);
-        ctx.stroke();
+          const pTL = { x: rx, y: ry - leftTilt };
+          const pTR = { x: rx + rw, y: ry - rightTilt };
+          const pBR = { x: rx + rw, y: ry + rh + rightTilt };
+          const pBL = { x: rx, y: ry + rh + leftTilt };
 
-        // Symmetrical left/right optical flare nodes at beam tips
-        ctx.fillStyle = '#FFFFFF';
-        for (const dir of [-1, 1]) {
-          const tipX = cx + dir * halfSpan;
+          const bTL = { x: boxX, y: boxY };
+          const bTR = { x: boxX + boxW, y: boxY };
+          const bBR = { x: boxX + boxW, y: boxY + boxH };
+          const bBL = { x: boxX, y: boxY + boxH };
+
+          ctx.save();
+          // 3D Volumetric Frustum Light-Sheets connecting the Timer box corners to the projected Z-frame!
+          if (rg.fillA > 0.08) {
+            const frustumFaces = [
+              [bTL, bTR, pTR, pTL],
+              [bBL, bBR, pBR, pBL],
+              [bTL, bBL, pBL, pTL],
+              [bTR, bBR, pBR, pTR],
+            ];
+            ctx.globalAlpha = rg.alpha * rg.fillA;
+            ctx.fillStyle = '#C85CFF';
+            for (const f of frustumFaces) {
+              ctx.beginPath();
+              ctx.moveTo(f[0].x, f[0].y);
+              ctx.lineTo(f[1].x, f[1].y);
+              ctx.lineTo(f[2].x, f[2].y);
+              ctx.lineTo(f[3].x, f[3].y);
+              ctx.closePath();
+              ctx.fill();
+            }
+
+            // 4 glowing 3D perspective projection rays connecting timer corners -> floating Z-frame corners
+            ctx.globalAlpha = rg.alpha * 0.65;
+            ctx.strokeStyle = '#E7AFFF';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(bTL.x, bTL.y); ctx.lineTo(pTL.x, pTL.y);
+            ctx.moveTo(bTR.x, bTR.y); ctx.lineTo(pTR.x, pTR.y);
+            ctx.moveTo(bBR.x, bBR.y); ctx.lineTo(pBR.x, pBR.y);
+            ctx.moveTo(bBL.x, bBL.y); ctx.lineTo(pBL.x, pBL.y);
+            ctx.stroke();
+          }
+
+          // Floating 3D Perspective Laser Frame Outline
+          ctx.globalAlpha = rg.alpha;
+          ctx.strokeStyle = '#D87CFF';
+          ctx.shadowColor = '#C85CFF';
+          ctx.shadowBlur = 18 * gs;
+          ctx.lineWidth = rg.lw;
           ctx.beginPath();
-          ctx.moveTo(tipX, beamY - 12);
-          ctx.lineTo(tipX + dir * 16, beamY);
-          ctx.lineTo(tipX, beamY + 12);
-          ctx.lineTo(tipX - dir * 8, beamY);
+          ctx.moveTo(pTL.x, pTL.y);
+          ctx.lineTo(pTR.x, pTR.y);
+          ctx.lineTo(pBR.x, pBR.y);
+          ctx.lineTo(pBL.x, pBL.y);
           ctx.closePath();
-          ctx.fill();
-        }
-        ctx.restore();
+          ctx.stroke();
 
-        // Symmetrical diagonal wing lasers sweeping outward from screen center along left & right visor arcs
-        const wingX = ease * (W * 0.46);
+          // White-hot optical corner nodes on the 3D floating frame
+          if (rg.lw > 2) {
+            ctx.fillStyle = '#FFFFFF';
+            for (const pt of [pTL, pTR, pBR, pBL]) {
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, 3.2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        }
+
+        // 2. PERSPECTIVE TAPERED OPTICAL LASER BEAMS SHOOTING OUT FROM THE TIMER MODULE!
+        const mainLen = (isVertical ? 680 : 1220) * Math.min(1, ease * 1.18);
+        const sideLen = (isVertical ? 180 : 340) * Math.min(1, ease * 1.25);
+        const mainEndX = ox + emitDir * mainLen;
+        const sideEndX = ox - emitDir * sideLen;
+        // Slight 3D visor-arc downward perspective slope as the beam travels across the curved windshield
+        const mainEndY = oy + ease * (isVertical ? 42 : 58);
+        const sideEndY = oy - ease * 14;
+
         ctx.save();
-        ctx.globalAlpha = env * 0.82;
-        ctx.lineWidth = 3.2;
-        ctx.strokeStyle = '#D87CFF';
-        ctx.shadowColor = '#C85CFF';
+        ctx.globalAlpha = env * 0.95;
+
+        // Tapered translucent purple plasma cone shooting from the timer box across the upper visor
+        const beamGrad = ctx.createLinearGradient(ox, oy, mainEndX, mainEndY);
+        beamGrad.addColorStop(0, 'rgba(255, 240, 255, 0.85)');
+        beamGrad.addColorStop(0.18, 'rgba(216, 124, 255, 0.65)');
+        beamGrad.addColorStop(0.62, 'rgba(186, 85, 255, 0.24)');
+        beamGrad.addColorStop(1, 'rgba(186, 85, 255, 0)');
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy - 3.5);
+        ctx.lineTo(mainEndX, mainEndY - 22 * ease);
+        ctx.lineTo(mainEndX, mainEndY + 22 * ease);
+        ctx.lineTo(ox, oy + 3.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Razor-sharp core laser ray from timer origin outward in both directions
+        const coreGrad = ctx.createLinearGradient(sideEndX, sideEndY, mainEndX, mainEndY);
+        coreGrad.addColorStop(0, 'rgba(216, 124, 255, 0)');
+        coreGrad.addColorStop(0.22, '#E7AFFF');
+        coreGrad.addColorStop(0.35, '#FFFFFF');
+        coreGrad.addColorStop(0.75, '#D87CFF');
+        coreGrad.addColorStop(1, 'rgba(216, 124, 255, 0)');
+        ctx.strokeStyle = coreGrad;
+        ctx.shadowColor = '#D46CFF';
         ctx.shadowBlur = 18 * gs;
-        for (const dir of [-1, 1]) {
-          const xTop = cx + dir * (W * 0.08 + wingX);
-          const xBot = cx + dir * (W * 0.03 + wingX * 1.06);
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.moveTo(sideEndX, sideEndY);
+        ctx.lineTo(ox, oy);
+        ctx.lineTo(mainEndX, mainEndY);
+        ctx.stroke();
+
+        // Secondary crisp white filament right along the center axis
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(ox - emitDir * sideLen * 0.55, oy - ease * 6);
+        ctx.lineTo(ox, oy);
+        ctx.lineTo(ox + emitDir * mainLen * 0.72, oy + ease * (isVertical ? 30 : 42));
+        ctx.stroke();
+
+        // Two diagonal 3D perspective wing rays radiating from the timer's outer corners
+        const diagRays = [
+          { sx: ox, sy: boxY, ex: ox + emitDir * mainLen * 0.58, ey: boxY - 96 * ease },
+          { sx: ox, sy: boxY + boxH, ex: ox + emitDir * mainLen * 0.64, ey: boxY + boxH + 175 * ease },
+        ];
+        ctx.lineWidth = 1.8;
+        ctx.shadowBlur = 12 * gs;
+        for (const r of diagRays) {
+          const rg2 = ctx.createLinearGradient(r.sx, r.sy, r.ex, r.ey);
+          rg2.addColorStop(0, 'rgba(246, 212, 255, 0.72)');
+          rg2.addColorStop(0.55, 'rgba(216, 124, 255, 0.30)');
+          rg2.addColorStop(1, 'rgba(216, 124, 255, 0)');
+          ctx.strokeStyle = rg2;
           ctx.beginPath();
-          ctx.moveTo(xTop, isVertical ? 90 : 32);
-          ctx.lineTo(xBot, isVertical ? 540 : 410);
+          ctx.moveTo(r.sx, r.sy);
+          ctx.lineTo(r.ex, r.ey);
           ctx.stroke();
         }
+
+        // Concentrated diamond optical flare right on the timer's leading edge
+        const flareX = ox + emitDir * (boxW * 0.48);
+        const flareR = 14 + (1 - ease) * 18;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.shadowColor = '#D87CFF';
+        ctx.shadowBlur = 24 * gs;
+        ctx.beginPath();
+        ctx.moveTo(flareX, oy - flareR * 0.65);
+        ctx.lineTo(flareX + flareR * 1.4, oy);
+        ctx.lineTo(flareX, oy + flareR * 0.65);
+        ctx.lineTo(flareX - flareR * 1.4, oy);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       }
     });
@@ -1510,10 +1656,29 @@ export class EvaHudRenderer {
       return;
     }
 
+    if (
+      typeof config?.previewPbAgeSec === 'number' &&
+      config.previewPbAgeSec >= 0 &&
+      config.previewPbAgeSec < 3.95
+    ) {
+      frame = {
+        ...frame,
+        hasDelta: true,
+        deltaSec: frame.hasDelta && Number.isFinite(frame.deltaSec) ? Math.min(-0.12, frame.deltaSec) : -1.22,
+        lapHold: {
+          lapNumber: Math.max(1, frame.lapNumber || 1),
+          durationSec: frame.bestLapSec || frame.lapTimeSec || 80.245,
+          prevBestSec: null,
+          isNewBest: true,
+          ageSec: config.previewPbAgeSec,
+        },
+      };
+    }
+
     // Optional 1.25s Entry-Plug Boot-In staggered alpha ramps (active at start of clips!)
     const bootEnabled = config.bootIntro !== false;
     const bootT = bootEnabled && frame.clipElapsedSec !== null ? frame.clipElapsedSec : 99;
-    const outroEnv = this.computeOutroEnvelope(frame, config);
+    const outroEnv = 0;
     const hudDim = 1 - outroEnv * 0.55;
     const alphaReticle = baseOpacity * hudDim * clamp01(bootT / 0.35);
     const alphaMid = baseOpacity * hudDim * clamp01((bootT - 0.18) / 0.42);
@@ -1596,7 +1761,7 @@ export class EvaHudRenderer {
     }
     const showLapHold16 = config.lapHoldFx !== false;
     if (showLapHold16 && frame.lapHold && frame.lapHold.isNewBest && frame.lapHold.ageSec < 3.95) {
-      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, false);
+      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, false, config);
     }
     if (bootT < 1.25) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
@@ -4586,10 +4751,29 @@ export class EvaHudRenderer {
       return;
     }
 
+    if (
+      typeof config?.previewPbAgeSec === 'number' &&
+      config.previewPbAgeSec >= 0 &&
+      config.previewPbAgeSec < 3.95
+    ) {
+      frame = {
+        ...frame,
+        hasDelta: true,
+        deltaSec: frame.hasDelta && Number.isFinite(frame.deltaSec) ? Math.min(-0.12, frame.deltaSec) : -1.22,
+        lapHold: {
+          lapNumber: Math.max(1, frame.lapNumber || 1),
+          durationSec: frame.bestLapSec || frame.lapTimeSec || 80.245,
+          prevBestSec: null,
+          isNewBest: true,
+          ageSec: config.previewPbAgeSec,
+        },
+      };
+    }
+
     const bootEnabled = config.bootIntro !== false;
     const bootT = bootEnabled && frame.clipElapsedSec !== null ? frame.clipElapsedSec : 99;
-    const outroEnv = this.computeOutroEnvelope(frame, config);
-    const hudDim = 1 - outroEnv * 0.55;
+    const outroEnv = 0;
+    const hudDim = 1;
     const alphaReticle = baseOpacity * hudDim * clamp01(bootT / 0.35);
     const alphaMid = baseOpacity * hudDim * clamp01((bootT - 0.18) / 0.42);
     const alphaNear = baseOpacity * hudDim * clamp01((bootT - 0.42) / 0.45);
@@ -4677,7 +4861,7 @@ export class EvaHudRenderer {
       });
     }
     if (config.lapHoldFx !== false && frame.lapHold && frame.lapHold.isNewBest && frame.lapHold.ageSec < 3.95) {
-      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, true);
+      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, true, config);
     }
 
     // Boot sequence banner adapted for 1080px width
