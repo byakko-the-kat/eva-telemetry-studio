@@ -1,9 +1,9 @@
 {
-  "id": "lab-eva08-mari",
-  "name": "[LAB] 捌號機・狙擊 (EVA-08β MARI)",
+  "id": "eva08-mari",
+  "name": "捌號機・狙擊 (EVA-08β MARI)",
   "description": "High-contrast Acid Cerise Magenta & Porcelain Rose-White sniper avionics HUD with converging Twin-Blade shift lights & targeting reticle gear ring.",
-  "author": "EVA Design Lab",
-  "version": "0.1.0-lab",
+  "author": "EVA Telemetry Studio",
+  "version": "1.0.0",
   "unitNumber": "08",
   "defaultPilotLabel": "EVA-08β 捌號機 // PILOT",
   "palette": {
@@ -40,9 +40,9 @@
     "showReticle": true,
     "showSync": true,
     "combatFx": true,
-    "glowStrength": 0.50,
+    "glowStrength": 0.5,
     "floatingScrim": true,
-    "depthGhostAlpha": 0.10,
+    "depthGhostAlpha": 0.1,
     "rpmBarStyle": "twin-blade",
     "rpmBaseColor": "#FF3B8D",
     "gearStyle": "reticle-ring",
@@ -66,7 +66,7 @@
     "vibrationPx": 2.8,
     "parallax": {
       "reticle": 0.45,
-      "mid": 1.0,
+      "mid": 1,
       "near": 1.65
     }
   },

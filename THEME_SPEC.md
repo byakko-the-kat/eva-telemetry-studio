@@ -48,14 +48,26 @@ Every field except `id` and `name` is optional and merges cleanly over the defau
     "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", sans-serif",
     "monoFont": "\"DIN Alternate\", \"SF Mono\", monospace",
     "gearFont": null,
+    "labelFont": null,
     "kanjiScaleX": 0.85
   },
   "chrome": {
     "backdrop": "none",
     "showNervMark": true,
     "showReticle": true,
+    "showSync": true,
     "combatFx": true,
-    "glowStrength": 1.0
+    "glowStrength": 1.0,
+    "floatingScrim": true,
+    "depthGhostAlpha": 0.14,
+    "rpmBarStyle": "segments",
+    "rpmBaseColor": null,
+    "gearStyle": "halo-box",
+    "magiShape": "octagon",
+    "reticleStyle": "arcs",
+    "scanlineAlpha": 0.0,
+    "plateTheme": "dark",
+    "hazardColors": ["#110202", "#FF1E26", "#FFFFFF", "#FFDD44"]
   },
   "motion": {
     "gSwayEnabled": true,
@@ -72,6 +84,7 @@ Every field except `id` and `name` is optional and merges cleanly over the defau
   },
   "copy": {
     "magiHeader": "MAGI SYSTEM // 機體狀態監控",
+    "magiNodes": ["MELCHIOR·1", "BALTHASAR·2", "CASPER·3"],
     "gearTitleEn": "CURRENT GEAR",
     "gearTitleZh": "主變速器",
     "gearUnitTag": "變速機 UNIT-00",
@@ -82,15 +95,27 @@ Every field except `id` and `name` is optional and merges cleanly over the defau
     "statusHardBraking": ["HARD BRAKING", "緊急制動"],
     "statusOverRev": ["OVER REV", "回轉數超過"],
     "emergencyTitle": "非常事態",
-    "emergencySub": "冷卻液溫度異常 OVERHEAT"
+    "emergencySub": "冷卻液溫度異常 OVERHEAT",
+    "emergencyKicker": "MAGI WARNING // EMERGENCY",
+    "verdictCaution": null,
+    "verdictWarn": null,
+    "verdictOk": null
   }
 }
 ```
 
 ### Key Field Notes
 - `chrome.backdrop`:
-  - `"none"` *(default)* — Pure floating HUD directly over cockpit video with crisp dark readability halos.
+  - `"none"` *(default)* — Pure floating HUD directly over cockpit video with adaptive readability scrims and crisp dark halos.
   - `"vignette"` — Subtle feathered dark radial shadow behind clusters for extra bright outdoor footage.
   - `"hex"` — Translucent chamfered dark panels with hexagonal honeycomb grid texture.
-- `typography.gearFont`: Optional font stack override exclusively for the hero Gear indicator digit (falls back to `kanjiFont` when omitted or `null`).
+- **Structural Chrome Variants** (design distinct cockpit silhouettes without modifying JS):
+  - `chrome.rpmBarStyle`: `"segments"` | `"chevron"` | `"crt-ticks"` | `"twin-blade"` (F1 converging shift lights)
+  - `chrome.gearStyle`: `"halo-box"` | `"stencil-block"` | `"monolith-plate"` | `"reticle-ring"` | `"slash-plate"`
+  - `chrome.magiShape`: `"octagon"` | `"pillar"` | `"card-clean"`
+  - `chrome.plateTheme`: `"dark"` *(default)* | `"light"` (opaque daylight cards; pair with `palette.textOnLight`)
+  - `chrome.scanlineAlpha`: `0.0–0.16` adds subtle CRT / VFD scanlines inside data plates & gear boxes.
+  - `chrome.hazardColors`: `[bg, stripe, text, accent]` customizes the overheat emergency banner palette.
+- `typography.gearFont` / `typography.labelFont`: Optional font stack overrides for the hero Gear digit and micro-labels.
+- `copy.magiNodes` & `copy.verdictCaution/Warn/Ok`: Override the 3 engine-vital card headers and `[top, bottom, english]` verdict badges for non-EVA motorsport or OEM clusters.
 - `motion`: Controls the deterministic first-person mech cockpit inertia engine driven by live `gLat`, `gLon`, and high-RPM vibration across three Z-depth parallax layers (`reticle`, `mid`, `near`).

@@ -15,6 +15,14 @@
   浏览器 60fps 实时曲面预览 · 原生多线程 Skia + FFmpeg 极速导出 · 无需无头浏览器。
 </p>
 
+<p align="center">
+  <code>10 款内置主题</code> &nbsp;·&nbsp;
+  <code>5 种界面与 HUD 语言</code> &nbsp;·&nbsp;
+  <code>46 条内置赛道</code> &nbsp;·&nbsp;
+  <code>内置 3D 模拟赛道 Demo</code> &nbsp;·&nbsp;
+  <code>macOS / Windows / Linux</code>
+</p>
+
 https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
 
 ---
@@ -30,7 +38,76 @@ npm install
 npm start
 ```
 
-浏览器打开 **http://127.0.0.1:4000** — 无需素材即可直接进入内置 **TOKYO-3 模拟赛道 Demo** 体验全部特效；点击右上角 **`+ 导入`** 即可读取本地视频与遥测文件（零大文件上传）。
+浏览器打开 **http://127.0.0.1:4000** — 无需素材即可直接进入内置 **3D NERV 模拟赛道 Demo**（含第一人称座舱转向与遥测驱动声浪，直接体验全部 10 款主题与后台导出）；点击右上角 **`+ 导入`** 即可读取本地视频与遥测文件（零大文件上传）。
+
+---
+
+## 10 款内置 HUD 主题
+
+每款主题不仅拥有独立配色与字体，更具备不同的转速条几何形态、档位造型、数据卡结构与强光可读底衬 —— 一键实时切换，也可按 [`THEME_SPEC.md`](../THEME_SPEC.md) 扩展自定义 JSON 主题。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/eva00-kai.jpg" alt="零号机·改主题" width="100%" /><br />
+      <strong>EVA-00 KAI · 零號機・改</strong> &nbsp;<code>eva00-kai</code><br />
+      <sub>标志性零号机冰青 + 钴蓝插入栓界面，经典八角形 MAGI 状态卡与全套 NERV 战斗特效。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/eva01-awakened.jpg" alt="初号机·觉醒主题" width="100%" /><br />
+      <strong>EVA-01 TEST TYPE · 初號機・覺醒</strong> &nbsp;<code>eva01-awakened</code><br />
+      <sub>高饱和初号机荧光绿与觉醒紫撞色座舱 HUD，暗夜与日间赛道同样极具压迫感。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/eva02-beast.jpg" alt="贰号机·突击主题" width="100%" /><br />
+      <strong>EVA-02 PRODUCTION · 貳號機・突擊</strong> &nbsp;<code>eva02-beast</code><br />
+      <sub>突击赤红与琥珀警戒配色，高反差红线警示与战斗风战术边框。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/eva08-mari.jpg" alt="捌号机·狙击主题" width="100%" /><br />
+      <strong>EVA-08β MARI · 捌號機・狙擊</strong> &nbsp;<code>eva08-mari</code><br />
+      <sub>酸樱桃粉 + 薄荷青狙击光学界面，独有 <strong>F1 双向中央汇聚转速条</strong> 与狙击准星圆环档位。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/nerv-tactical.jpg" alt="NERV 经典琥珀主题" width="100%" /><br />
+      <strong>NERV TACTICAL · NERV 經典琥珀</strong> &nbsp;<code>nerv-tactical</code><br />
+      <sub>致敬 TVA 原作第 3 新东京市发令所的经典琥珀橙与猩红战术监控界面。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/seele-monolith.jpg" alt="SEELE 黑曜石碑主题" width="100%" /><br />
+      <strong>SEELE // SOUND ONLY · 黑曜石碑</strong> &nbsp;<code>seele-monolith</code><br />
+      <sub>粗野主义黑曜石碑卡片 + 仪式黄铜双横线 + CRT 细刻度转速条，常态极简、警报戏剧张力拉满。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/wille-wunder.jpg" alt="WILLE 白昼舰桥主题" width="100%" /><br />
+      <strong>WILLE // AAA WUNDER · 白晝艦橋 (DAY)</strong> &nbsp;<code>wille-wunder</code><br />
+      <sub>终剧场版 AAA Wunder 亮色舰桥实体白卡 + 荧光酸黄高反差档位块，大晴天蓝天白云下可读性拉满。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/n-performance.jpg" alt="Hyundai N 赛道模式主题" width="100%" /><br />
+      <strong>HYUNDAI N // TRACK MODE</strong> &nbsp;<code>n-performance</code><br />
+      <sub>现代 N 性能蓝 + 竞技红厂队 TCR 转播风格，-8° 斜切红杠档位板与箭头转速条，零 EVA 元素。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/jdm-90s-vfd.jpg" alt="90s JDM 复古荧光主题" width="100%" /><br />
+      <strong>90s JDM // VFD CLUSTER · 復古螢光</strong> &nbsp;<code>jdm-90s-vfd</code><br />
+      <sub>AE86 / S2000 熏黑亚克力真空荧光屏，翠绿→琥珀→珊瑚红 CRT 细刻度与统一扫描线质感。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/track-clean.jpg" alt="赛道极简主题" width="100%" /><br />
+      <strong>PRO GT TELEMETRY · 賽道極簡</strong> &nbsp;<code>track-clean</code><br />
+      <sub>无干扰极简黑白青专业赛车遥测卡片，专注圈速复盘与走线分析。</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -42,9 +119,10 @@ npm start
 | **循迹刹车雷达 & 胎极限光环** | 自动按本场 99% 分位总 G 标定轮胎极限；2 秒轨迹按 **红(刹)→黄(过渡)→青(油)** 分色绘制，逼近极限时外环沿受力方向弹性发光外鼓。 |
 | **同步率 `SYNC` 突破 100%** | 将发动机输出与轮胎抓地力饱和度融合：直道巡航 ~75%，重刹切弯压榨极限时 `SYNC` 一路飙破 `100%` 泛白闪烁。 |
 | **曲面头盔 & 3D 陀螺仪沙盘** | 凹面球形护目镜投影 + 径向光学色差（WebGL 与 FFmpeg 1:1 一致）；3D 全息赛道随 G 值动态俯仰/侧倾，内置全球 46 条赛道 + 一键设起终点。 |
+| **NERV 战术遥测时间轴** | 分圈区间段、F1 紫色 PB 标记、车速地形微图、自动聚类高能事件钉（重刹/弯心/超温）、悬浮实时读数与磁吸拖拽 `IN / OUT` 截取手柄。 |
 | **不挑车型自动适配** | 自动聚类 `RPM / 车速` 学习任意车型的齿比与红线（5MT–10AT 或电车）；无 OBD 纯 GPS 文件同样自动优雅降级。 |
 | **战斗特效 & PB 结算卡** | 全油门速度线、重刹红光隧道、高 G 离心光弧、升/降挡脉冲、过线 4 秒定格与新纪录激光、3.2 秒 MAGI 结算报告卡。 |
-| **多线程 Skia 极速导出** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 零拷贝 `SharedArrayBuffer` 直连 FFmpeg（macOS VideoToolbox，Win/Linux 自动 x264/x265），内置 5 主题与 5 语言。 |
+| **多线程 Skia 极速导出** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 零拷贝 `SharedArrayBuffer` 直连 FFmpeg（macOS VideoToolbox，Win/Linux 自动 x264/x265），支持后台渲染队列。 |
 
 ---
 
@@ -80,11 +158,11 @@ npm start
 # 导出最快单圈（零号机·改）
 node scripts/cli-export.js --best-lap --theme eva00-kai --out EVA00_BestLap.mp4
 
-# 导出指定区间（初号机 / 30fps）
-node scripts/cli-export.js --start 245 --end 265 --fps 30 --theme eva01-awakened --out EVA01_Clip.mp4
+# 导出指定区间（90s JDM 复古荧光 / 30fps）
+node scripts/cli-export.js --start 245 --end 265 --fps 30 --theme jdm-90s-vfd --out VFD_Clip.mp4
 ```
 
-将任意 `.theme.json` 放入 `themes/` 目录或在界面点击 **导入 JSON** 即可扩展新主题，完整规范见 [`THEME_SPEC.md`](../THEME_SPEC.md)。
+将任意 `.theme.json` 放入 `themes/` 目录或在界面点击 **导入 JSON** 即可扩展新主题，完整规范与结构参数见 [`THEME_SPEC.md`](../THEME_SPEC.md)。
 
 </details>
 

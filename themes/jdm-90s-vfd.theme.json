@@ -1,9 +1,9 @@
 {
-  "id": "lab-jdm-90s-vfd",
-  "name": "[LAB] 90s JDM // VFD CLUSTER (復古螢光)",
+  "id": "jdm-90s-vfd",
+  "name": "90s JDM // VFD CLUSTER (復古螢光)",
   "description": "AE86 / S2000 AP1 Vacuum Fluorescent Display telemetry HUD with smoked acrylic bezel, emerald-to-amber-to-coral tach ticks & subtle CRT scanlines.",
-  "author": "EVA Design Lab",
-  "version": "0.1.0-lab",
+  "author": "EVA Telemetry Studio",
+  "version": "1.0.0",
   "unitNumber": "86",
   "defaultPilotLabel": "TOUGE // DIGITAL VFD CLUSTER",
   "palette": {
@@ -48,7 +48,7 @@
     "gearStyle": "halo-box",
     "magiShape": "card-clean",
     "reticleStyle": "none",
-    "scanlineAlpha": 0.10,
+    "scanlineAlpha": 0.1,
     "plateTheme": "dark",
     "hazardColors": [
       "#120E06",
@@ -66,7 +66,7 @@
     "vibrationPx": 2.2,
     "parallax": {
       "reticle": 0.45,
-      "mid": 1.0,
+      "mid": 1,
       "near": 1.5
     }
   },

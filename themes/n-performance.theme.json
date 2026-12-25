@@ -1,9 +1,9 @@
 {
-  "id": "lab-n-performance",
-  "name": "[LAB] HYUNDAI N // TRACK MODE",
+  "id": "n-performance",
+  "name": "HYUNDAI N // TRACK MODE",
   "description": "Factory Hyundai N Performance Blue & Active Red TCR broadcast telemetry overlay built specifically for Elantra N track days.",
-  "author": "EVA Design Lab",
-  "version": "0.1.0-lab",
+  "author": "EVA Telemetry Studio",
+  "version": "1.0.0",
   "unitNumber": "N",
   "defaultPilotLabel": "HYUNDAI N // TRACK MODE",
   "palette": {
@@ -40,15 +40,15 @@
     "showReticle": false,
     "showSync": false,
     "combatFx": true,
-    "glowStrength": 0.30,
+    "glowStrength": 0.3,
     "floatingScrim": true,
-    "depthGhostAlpha": 0.0,
+    "depthGhostAlpha": 0,
     "rpmBarStyle": "chevron",
     "rpmBaseColor": "#4AB4E8",
     "gearStyle": "slash-plate",
     "magiShape": "card-clean",
     "reticleStyle": "none",
-    "scanlineAlpha": 0.0,
+    "scanlineAlpha": 0,
     "plateTheme": "dark",
     "hazardColors": [
       "#0A101A",
@@ -66,7 +66,7 @@
     "vibrationPx": 1.8,
     "parallax": {
       "reticle": 0.45,
-      "mid": 1.0,
+      "mid": 1,
       "near": 1.5
     }
   },

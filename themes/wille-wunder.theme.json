@@ -1,9 +1,9 @@
 {
-  "id": "lab-wille-wunder",
-  "name": "[LAB][DAY] WILLE // AAA WUNDER (白晝艦橋)",
+  "id": "wille-wunder",
+  "name": "WILLE // AAA WUNDER (白晝艦橋 · DAY)",
   "description": "Rebuild 3.0+1.0 WILLE light-mode opaque optical-white & cobalt bridge UI with Acid Volt Yellow stencil gear block — maximum daylight contrast.",
-  "author": "EVA Design Lab",
-  "version": "0.1.0-lab",
+  "author": "EVA Telemetry Studio",
+  "version": "1.0.0",
   "unitNumber": "WL",
   "defaultPilotLabel": "AAA WUNDER // WILLE FLEET",
   "palette": {
@@ -43,13 +43,13 @@
     "combatFx": true,
     "glowStrength": 0.12,
     "floatingScrim": true,
-    "depthGhostAlpha": 0.0,
+    "depthGhostAlpha": 0,
     "rpmBarStyle": "chevron",
     "rpmBaseColor": "#1248E8",
     "gearStyle": "stencil-block",
     "magiShape": "card-clean",
     "reticleStyle": "crosshair",
-    "scanlineAlpha": 0.0,
+    "scanlineAlpha": 0,
     "plateTheme": "light",
     "hazardColors": [
       "#1248E8",
@@ -62,12 +62,12 @@
     "gSwayEnabled": true,
     "swayX": 46,
     "swayY": 34,
-    "rollDeg": 3.0,
+    "rollDeg": 3,
     "zoomScale": 0.052,
     "vibrationPx": 2.4,
     "parallax": {
       "reticle": 0.45,
-      "mid": 1.0,
+      "mid": 1,
       "near": 1.55
     }
   },

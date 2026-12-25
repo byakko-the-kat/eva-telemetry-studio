@@ -15,6 +15,14 @@
   60fps WebGL 曲面プレビュー · マルチスレッド Skia + FFmpeg 高速書き出し · ヘッドレスブラウザ不要。
 </p>
 
+<p align="center">
+  <code>10 内蔵テーマ</code> &nbsp;·&nbsp;
+  <code>5 言語対応</code> &nbsp;·&nbsp;
+  <code>46 サーキット内蔵</code> &nbsp;·&nbsp;
+  <code>3D シミュレーターデモ同梱</code> &nbsp;·&nbsp;
+  <code>macOS / Windows / Linux</code>
+</p>
+
 https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
 
 ---
@@ -30,7 +38,76 @@ npm install
 npm start
 ```
 
-**http://127.0.0.1:4000** を開くと内蔵 **TOKYO-3 デモ** ですぐ全エフェクトを体験可能。右上の **`+ 読込`** から大容量コピーなしで自分の映像を読み込めます。
+**http://127.0.0.1:4000** を開くと内蔵 **3D NERV シミュレーターデモ**（コックピットステアリング＆テレメトリ連動エンジンサウンド付）ですぐ全 10 テーマと書き出しを体験可能。右上の **`+ 読込`** から大容量コピーなしで自分の映像を読み込めます。
+
+---
+
+## 10 内蔵 HUD テーマ
+
+色替えだけでなく、レブバー形状・シフト表示シルエット・データプレート構造・逆光対策コントラストまでテーマごとに個別設計。ワンクリックで即時切替でき、[`THEME_SPEC.md`](../THEME_SPEC.md) に沿って独自 JSON テーマも追加できます。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/eva00-kai.jpg" alt="EVA-00 KAI テーマ" width="100%" /><br />
+      <strong>EVA-00 KAI · 零號機・改</strong> &nbsp;<code>eva00-kai</code><br />
+      <sub>零号機のアイスシアン＆コバルトブルーを基調とした定番エントリープラグ HUD。八角形 MAGI パネル＆全戦闘演出を搭載。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/eva01-awakened.jpg" alt="EVA-01 テーマ" width="100%" /><br />
+      <strong>EVA-01 TEST TYPE · 初號機・覺醒</strong> &nbsp;<code>eva01-awakened</code><br />
+      <sub>ネオングリーン＆初号機パープルの高コントラスト仕様。ナイト・デイともに強烈な存在感。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/eva02-beast.jpg" alt="EVA-02 テーマ" width="100%" /><br />
+      <strong>EVA-02 PRODUCTION · 貳號機・突擊</strong> &nbsp;<code>eva02-beast</code><br />
+      <sub>スカーレット＆アンバーの突撃戦闘カラー。高視認レッドライン警告を備えたアグレッシブ仕様。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/eva08-mari.jpg" alt="EVA-08β マリ テーマ" width="100%" /><br />
+      <strong>EVA-08β MARI · 捌號機・狙擊</strong> &nbsp;<code>eva08-mari</code><br />
+      <sub>マゼンタ＆ミントシアンの狙撃光学 HUD。<strong>中央収束ツインブレード RPM</strong> と円形照準ギアリングを採用。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/nerv-tactical.jpg" alt="NERV クラシックアンバー テーマ" width="100%" /><br />
+      <strong>NERV TACTICAL · NERV 經典琥珀</strong> &nbsp;<code>nerv-tactical</code><br />
+      <sub>TV 版発令所モニターにインスパイアされたクラシックアンバー＆クリムゾンの戦術表示。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/seele-monolith.jpg" alt="SEELE モノリス テーマ" width="100%" /><br />
+      <strong>SEELE // SOUND ONLY · 黑曜石碑</strong> &nbsp;<code>seele-monolith</code><br />
+      <sub>漆黒のモノリス柱・真鍮ダブルライン・CRT 細目盛タコメーター。通常時は端正、警告時は鮮烈な赤が際立つ構成。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/wille-wunder.jpg" alt="WILLE デイライト テーマ" width="100%" /><br />
+      <strong>WILLE // AAA WUNDER · 白晝艦橋 (DAY)</strong> &nbsp;<code>wille-wunder</code><br />
+      <sub>新劇場版 AAA ヴンダーの白＆コバルト艦橋プレート＋ネオンイエロー大型ギアブロック。晴天逆光下で最強の視認性。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/n-performance.jpg" alt="Hyundai N トラックモード テーマ" width="100%" /><br />
+      <strong>HYUNDAI N // TRACK MODE</strong> &nbsp;<code>n-performance</code><br />
+      <sub>パフォーマンスブルー＆アクティブレッドの TCR 放送風オーバーレイ。斜切ギアプレート＆シェブロン RPM（非エヴァ仕様）。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/jdm-90s-vfd.jpg" alt="90s JDM VFD テーマ" width="100%" /><br />
+      <strong>90s JDM // VFD CLUSTER · 復古螢光</strong> &nbsp;<code>jdm-90s-vfd</code><br />
+      <sub>AE86 / S2000 風スモーク VFD 蛍光管メーター。エメラルド→アンバー→レッドの細目盛＆走査線テクスチャ。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/track-clean.jpg" alt="プロ GT テレメトリ テーマ" width="100%" /><br />
+      <strong>PRO GT TELEMETRY · 賽道極簡</strong> &nbsp;<code>track-clean</code><br />
+      <sub>装飾を排したモノクロ＆シアンの純モータースポーツ解析用クリーン HUD。</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -42,9 +119,10 @@ npm start
 | **トレイルブレーキング＆グリップ限界** | セッション上位 99% からタイヤ限界 G を自動校正。2秒軌跡を **赤(制動)→黄(移行)→青(加速)** で色分けし、限界付近で外周リングが弾性発光。 |
 | **シンクロ率 `SYNC` 100% 突破** | エンジン負荷とタイヤグリップ飽和度を統合し、限界コーナリング時に `SYNC` が `100%` を超えて白熱点滅。 |
 | **曲面バイザー＆3D ジャイロマップ** | 凹面キャノピー投影＋放射状色収差（WebGL↔FFmpeg 1:1 一致）。3D コース図が G に応じて傾き、世界 46 サーキット内蔵＋ワンクリック S/F 設定対応。 |
+| **NERV 戦術テレメトリタイムライン** | ラップ区切り・F1 パープル PB 表示・速度スパークライン・急制動/エイペックス/高温イベントピン自動クラスタリング・マグネット式 `IN / OUT` 範囲選択。 |
 | **全車種自動学習** | `RPM / 車速` からギア比・レッドラインを自動学習（5MT–10AT / EV 対応）。OBD なし GPS 単体ログでも破綻なく動作。 |
 | **戦闘演出＆リザルトカード** | 全開スピード線・急制動レッドトンネル・高G旋回アーク・シフト衝撃波・コントロールライン 4 秒固定＆記録更新レーザー・末尾 3.2 秒 MAGI リザルトカード。 |
-| **高速マルチスレッド出力** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + ゼロコピー `SharedArrayBuffer` → FFmpeg 直結（macOS VideoToolbox / Win・Linux x264・x265）、5 テーマ＆5 言語同梱。 |
+| **高速マルチスレッド出力** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + ゼロコピー `SharedArrayBuffer` → FFmpeg 直結（macOS VideoToolbox / Win・Linux x264・x265）、バックグラウンド書き出しキュー内蔵。 |
 
 ---
 
@@ -80,8 +158,8 @@ npm start
 # ベストラップを零号機・改テーマで書き出し
 node scripts/cli-export.js --best-lap --theme eva00-kai --out EVA00_BestLap.mp4
 
-# 任意区間を初号機テーマ・30fps で書き出し
-node scripts/cli-export.js --start 245 --end 265 --fps 30 --theme eva01-awakened --out EVA01_Clip.mp4
+# 任意区間を 90s JDM VFD テーマ・30fps で書き出し
+node scripts/cli-export.js --start 245 --end 265 --fps 30 --theme jdm-90s-vfd --out VFD_Clip.mp4
 ```
 
 `themes/` に `.theme.json` を追加（または UI の **JSON読込**）するだけで独自テーマを作成可能です。スキーマ詳細は [`THEME_SPEC.md`](../THEME_SPEC.md) を参照してください。

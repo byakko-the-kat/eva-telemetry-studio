@@ -15,6 +15,14 @@
   60fps WebGL 곡면 프리뷰 · 멀티스레드 Skia + FFmpeg 고속 내보내기 · 헤드리스 브라우저 불필요.
 </p>
 
+<p align="center">
+  <code>10가지 내장 테마</code> &nbsp;·&nbsp;
+  <code>5개 언어 지원</code> &nbsp;·&nbsp;
+  <code>46개 서킷 내장</code> &nbsp;·&nbsp;
+  <code>3D 시뮬레이터 데모 내장</code> &nbsp;·&nbsp;
+  <code>macOS / Windows / Linux</code>
+</p>
+
 https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
 
 ---
@@ -30,7 +38,76 @@ npm install
 npm start
 ```
 
-**http://127.0.0.1:4000** 접속 시 내장 **TOKYO-3 데모**로 즉시 모든 HUD와 효과를 체험할 수 있으며, 우측 상단 **`+ 불러오기`**로 대용량 복사 없이 로컬 영상을 바로 로드합니다.
+**http://127.0.0.1:4000** 접속 시 내장 **3D NERV 시뮬레이터 데모**(실시간 스티어링 및 텔레메트리 연동 사운드 포함)로 즉시 10가지 테마와 내보내기를 체험할 수 있으며, 우측 상단 **`+ 불러오기`**로 대용량 복사 없이 로컬 영상을 바로 로드합니다.
+
+---
+
+## 10가지 내장 HUD 테마
+
+단순 색상 변경을 넘어 RPM 바 형태, 기어 표시 실루엣, 데이터 카드 구조, 주간 시인성 보호 레이어까지 테마별로 설계되었습니다. 원클릭으로 즉시 전환하거나 [`THEME_SPEC.md`](../THEME_SPEC.md) 가이드로 나만의 JSON 테마를 제작할 수 있습니다.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/eva00-kai.jpg" alt="EVA-00 KAI 테마" width="100%" /><br />
+      <strong>EVA-00 KAI · 零號機・改</strong> &nbsp;<code>eva00-kai</code><br />
+      <sub>0호기 시그니처 아이스 시안 &amp; 코발트 엔트리 플러그 HUD. 팔각형 MAGI 상태 카드와 풀 NERV 전투 이펙트.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/eva01-awakened.jpg" alt="EVA-01 테마" width="100%" /><br />
+      <strong>EVA-01 TEST TYPE · 初號機・覺醒</strong> &nbsp;<code>eva01-awakened</code><br />
+      <sub>초호기 네온 그린과 퍼플의 고대비 콕핏 디스플레이. 주·야간 서킷 영상 모두에서 강렬한 존재감.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/eva02-beast.jpg" alt="EVA-02 테마" width="100%" /><br />
+      <strong>EVA-02 PRODUCTION · 貳號機・突擊</strong> &nbsp;<code>eva02-beast</code><br />
+      <sub>돌격 스칼렛 &amp; 앰버 전투 팔레트. 고대비 레드라인 경고와 공격적인 전술 프레임.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/eva08-mari.jpg" alt="EVA-08β 마리 테마" width="100%" /><br />
+      <strong>EVA-08β MARI · 捌號機・狙擊</strong> &nbsp;<code>eva08-mari</code><br />
+      <sub>마젠타 &amp; 민트 시안 스나이퍼 광학 HUD. <strong>중앙 수렴 트윈 블레이드 RPM</strong>과 원형 조준선 기어 링 적용.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/nerv-tactical.jpg" alt="NERV 클래식 앰버 테마" width="100%" /><br />
+      <strong>NERV TACTICAL · NERV 經典琥珀</strong> &nbsp;<code>nerv-tactical</code><br />
+      <sub>TVA 원작 NERV 지령실 모니터에서 영감을 얻은 클래식 앰버 &amp; 크림슨 전술 디스플레이.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/seele-monolith.jpg" alt="SEELE 모노리스 테마" width="100%" /><br />
+      <strong>SEELE // SOUND ONLY · 黑曜石碑</strong> &nbsp;<code>seele-monolith</code><br />
+      <sub>브루탈리즘 흑요석 모노리스 카드, 브라스 더블 라인, CRT 세밀 눈금 RPM — 절제된 미니멀리즘과 강렬한 경고 대비.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/wille-wunder.jpg" alt="WILLE 주간 브리지 테마" width="100%" /><br />
+      <strong>WILLE // AAA WUNDER · 白晝艦橋 (DAY)</strong> &nbsp;<code>wille-wunder</code><br />
+      <sub>신극장판 AAA 분더의 화이트 &amp; 코발트 브리지 카드 + 네온 옐로우 스텐실 기어 블록. 강한 햇빛 아래 최강 가독성.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/n-performance.jpg" alt="Hyundai N 트랙 모드 테마" width="100%" /><br />
+      <strong>HYUNDAI N // TRACK MODE</strong> &nbsp;<code>n-performance</code><br />
+      <sub>현대 N 퍼포먼스 블루 &amp; 액티브 레드 TCR 중계 스타일. 사선 슬래시 기어 플레이트와 셰브론 RPM (비-에바 전용).</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./themes/jdm-90s-vfd.jpg" alt="90s JDM VFD 테마" width="100%" /><br />
+      <strong>90s JDM // VFD CLUSTER · 復古螢光</strong> &nbsp;<code>jdm-90s-vfd</code><br />
+      <sub>AE86 / S2000 감성의 스모크드 VFD 형광 계기판. 에메랄드→앰버→코랄 CRT 눈금과 스캔라인 질감.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./themes/track-clean.jpg" alt="프로 GT 텔레메트리 테마" width="100%" /><br />
+      <strong>PRO GT TELEMETRY · 賽道極簡</strong> &nbsp;<code>track-clean</code><br />
+      <sub>불필요한 장식을 배제한 모노크롬 &amp; 시안 순수 모터스포츠 분석용 클린 HUD.</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -42,9 +119,10 @@ npm start
 | **트레일 브레이킹 & 그립 한계 링** | 세션 상위 99% G값으로 타이어 한계를 자동 보정. 2초 궤적을 **빨강(제동)→노랑(전환)→청록(가속)**으로 표시하며 한계 근접 시 외곽 링이 탄성 발광. |
 | **동기화율 `SYNC` 100% 돌파** | 엔진 출력과 타이어 그립 포화도를 결합해 한계 주행 시 `SYNC`가 `100%`를 돌파하며 화이트 오버드라이브 점멸. |
 | **곡면 바이저 & 3D 자이로 맵** | 오목 캐노피 투영 + 방사형 색수차(WebGL↔FFmpeg 1:1 일치). 3D 홀로그램 서킷이 G포스에 맞춰 기울어지며 46개 서킷 내장 + 원클릭 결승선 지정. |
+| **NERV 전술 텔레메트리 타임라인** | 랩별 구간 표시, F1 퍼플 PB 배지, 속도 스파크라인, 급제동/에이펙스/과열 이벤트 핀 자동 군집화, 호버 실시간 수치 및 자석식 `IN / OUT` 구간 핸들. |
 | **모든 차량 자동 학습** | `RPM / 속도`로 기어비와 레드라인 자동 학습(5MT–10AT / EV 지원). OBD 없는 GPS 단독 로그도 깔끔하게 표시. |
 | **전투 연출 & MAGI 결과 카드** | 풀스로틀 속도선, 급제동 레드 터널, 고G 아크, 업/다운시프트 펄스, 피니시 4초 고정 & 신기록 레이저, 3.2초 MAGI 결과 리포트 카드. |
-| **멀티스레드 Skia 고속 내보내기** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 제로카피 `SharedArrayBuffer` → FFmpeg 직결(macOS VideoToolbox / Win·Linux x264·x265), 5 테마 & 5 언어 내장. |
+| **멀티스레드 Skia 고속 내보내기** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 제로카피 `SharedArrayBuffer` → FFmpeg 직결(macOS VideoToolbox / Win·Linux x264·x265), 백그라운드 렌더 큐 포함. |
 
 ---
 
@@ -80,8 +158,8 @@ npm start
 # 베스트 랩을 EVA-00 KAI 테마로 내보내기
 node scripts/cli-export.js --best-lap --theme eva00-kai --out EVA00_BestLap.mp4
 
-# 지정 구간을 EVA-01 테마 · 30fps로 내보내기
-node scripts/cli-export.js --start 245 --end 265 --fps 30 --theme eva01-awakened --out EVA01_Clip.mp4
+# 지정 구간을 90s JDM VFD 테마 · 30fps로 내보내기
+node scripts/cli-export.js --start 245 --end 265 --fps 30 --theme jdm-90s-vfd --out VFD_Clip.mp4
 ```
 
 `themes/` 폴더에 `.theme.json` 파일을 넣거나 UI의 **JSON 가져오기**를 눌러 나만의 테마를 추가하세요. 전체 스키마는 [`THEME_SPEC.md`](../THEME_SPEC.md)에서 확인할 수 있습니다.

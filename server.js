@@ -56,17 +56,25 @@ function invalidateProjectsCache() {
   projectsListCacheTs = 0;
 }
 
+const THEME_ORDER = [
+  'eva00-kai',
+  'eva01-awakened',
+  'eva02-beast',
+  'eva08-mari',
+  'nerv-tactical',
+  'seele-monolith',
+  'wille-wunder',
+  'n-performance',
+  'jdm-90s-vfd',
+  'track-clean',
+];
+
 function loadThemesFromDisk() {
   const themes = [];
   if (!fs.existsSync(THEMES_DIR)) return themes;
   const files = fs
     .readdirSync(THEMES_DIR)
-    .filter((f) => f.endsWith('.theme.json'))
-    .sort((a, b) => {
-      if (a.startsWith('eva00-kai')) return -1;
-      if (b.startsWith('eva00-kai')) return 1;
-      return a.localeCompare(b);
-    });
+    .filter((f) => f.endsWith('.theme.json'));
 
   for (const file of files) {
     try {
@@ -78,6 +86,15 @@ function loadThemesFromDisk() {
       console.warn(`Skipping invalid theme file ${file}:`, err.message);
     }
   }
+
+  themes.sort((a, b) => {
+    const ia = THEME_ORDER.indexOf(a.id);
+    const ib = THEME_ORDER.indexOf(b.id);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.id.localeCompare(b.id);
+  });
   return themes;
 }
 
