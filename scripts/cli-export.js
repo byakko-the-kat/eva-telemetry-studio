@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseVboFile } from '../lib/vbo-parser.js';
+import { parseTelemetryFile } from '../lib/vbo-parser.js';
 import { probeGoProVideo } from '../lib/gopro-sync.js';
 import { RenderQueue } from '../lib/render-queue.js';
 
@@ -64,13 +64,15 @@ function findFirstProject() {
   function walk(dir, depth = 0) {
     if (found || depth > 3) return;
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (found) return;
       if (ent.name.startsWith('.')) continue;
       const full = path.join(dir, ent.name);
       if (ent.isDirectory() && !skip.has(ent.name)) walk(full, depth + 1);
     }
+    if (found) return;
     const files = fs.readdirSync(dir);
-    const mp4 = files.find((f) => /\.mp4$/i.test(f));
-    const vbo = files.find((f) => /\.vbo$/i.test(f));
+    const mp4 = files.find((f) => /\.(mp4|mov)$/i.test(f));
+    const vbo = files.find((f) => /\.(vbo|csv)$/i.test(f));
     if (mp4 && vbo) {
       found = {
         id: 'cli',
@@ -97,7 +99,7 @@ async function main() {
   if (!proj) throw new Error('No MP4 + VBO session folder found in workspace.');
 
   const video = probeGoProVideo(proj.mp4Path);
-  const vbo = parseVboFile(proj.vboPath);
+  const vbo = parseTelemetryFile(proj.vboPath);
   const payload = { project: proj, video, ...vbo };
   const theme = loadTheme(opts.theme);
 
@@ -105,8 +107,9 @@ async function main() {
   let endSec = opts.endSec ?? video.durationSec;
   if (opts.rangeMode === 'best-lap' && vbo.bestLapIndex >= 0) {
     const best = vbo.laps[vbo.bestLapIndex];
-    startSec = Math.max(0, best.startUtc - video.videoStartUtcSec - 1.5);
-    endSec = Math.min(video.durationSec, best.endUtc - video.videoStartUtcSec + 2.0);
+    const baseUtc = video.videoStartUtcSec ?? vbo.meta?.startUtcSec ?? 0;
+    startSec = Math.max(0, best.startUtc - baseUtc - 1.5);
+    endSec = Math.min(video.durationSec, best.endUtc - baseUtc + 2.0);
   }
 
   const queue = new RenderQueue({

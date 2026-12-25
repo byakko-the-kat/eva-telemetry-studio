@@ -122,18 +122,26 @@ let activeProjectId = '';
 let inPointSec = 0;
 let outPointSec = 0;
 
-// Migrate v1 saved prefs seamlessly if present
+// Migrate v1 saved prefs seamlessly if present (guard against JSON "null" or primitives)
 const savedPrefs = (() => {
   try {
-    return JSON.parse(
+    const parsed = JSON.parse(
       localStorage.getItem(STORAGE_KEY) ||
         localStorage.getItem('eva_telemetry_studio_prefs_v1') ||
         '{}'
     );
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
   }
 })();
+
+let pilotCustomized = Boolean(
+  savedPrefs.pilotCustomized ||
+    (savedPrefs.pilotLabel &&
+      !String(savedPrefs.pilotLabel).includes('// PILOT') &&
+      !String(savedPrefs.pilotLabel).includes('// DRIVER'))
+);
 
 const MOUNT_PRESETS = {
   helmet: { hudScale: 100, topOffsetY: 0, bottomOffsetY: 0, sideInsetX: 0 },
@@ -185,7 +193,12 @@ const config = {
   coolantAlertC: savedPrefs.coolantAlertC ?? 105,
 };
 
-function savePrefs() {
+let savePrefsTimer = null;
+function flushSavePrefs() {
+  if (savePrefsTimer !== null) {
+    clearTimeout(savePrefsTimer);
+    savePrefsTimer = null;
+  }
   try {
     localStorage.setItem(
       STORAGE_KEY,
@@ -194,6 +207,7 @@ function savePrefs() {
         backdrop: config.backdrop,
         unitNumber: config.unitNumber,
         pilotLabel: config.pilotLabel,
+        pilotCustomized,
         opacity: config.opacity,
         mountPreset: config.mountPreset,
         hudScale: config.hudScale,
@@ -225,6 +239,11 @@ function savePrefs() {
   } catch {
     // ignore
   }
+}
+
+function savePrefs() {
+  if (savePrefsTimer !== null) clearTimeout(savePrefsTimer);
+  savePrefsTimer = setTimeout(flushSavePrefs, 250);
 }
 
 function getActiveTheme() {
@@ -281,8 +300,13 @@ function updateFooterSummary() {
         ? `${fmtMMSS(inPointSec)}→${fmtMMSS(outPointSec)}`
         : '完整影片';
   const codecTxt = codecSelect.value === 'hevc' ? 'HEVC' : 'H.264';
-  const fpsTxt = fpsModeSelect.value === '30' ? '30fps' : '59.94fps';
+  const nativeFps = currentPayload?.video?.fps;
+  const nativeFpsStr = nativeFps ? `${nativeFps.toFixed(2).replace(/\.00$/, '')}fps` : '原生幀率';
+  const fpsTxt = fpsModeSelect.value === '30' ? '30fps' : nativeFpsStr;
   footerSummary.textContent = `${rangeTxt} · ${codecTxt} ${fpsTxt}`;
+  if (config.previewOutro && videoEl.paused) {
+    scheduleRender();
+  }
 }
 
 // Tab switching
@@ -305,8 +329,12 @@ document.querySelectorAll('.dock-tab').forEach((btn) => {
 topbarQueuePill.addEventListener('click', () => activateTab('queue'));
 
 let lastScrubSyncSec = -1;
+let lastTimecodePaintMs = 0;
+let lastActiveLapPill = -1;
+let isScrubbing = false;
 let pendingRenderRaf = null;
 let pendingRenderTime = null;
+const lapPillMap = new Map();
 
 function scheduleRender(videoTime = null) {
   pendingRenderTime = videoTime;
@@ -337,14 +365,41 @@ function renderCurrentFrame(videoTime = videoEl.currentTime) {
     fallback2dCtx.drawImage(hudSourceCanvas, 0, 0);
   }
 
-  const dur = currentPayload.video.durationSec || videoEl.duration || 0;
-  timecodeOut.textContent = `${fmtMMSS(videoTime)} / ${fmtMMSS(dur)}`;
+  const nowMs = performance.now();
+  if (videoEl.paused || isScrubbing || nowMs - lastTimecodePaintMs >= 50) {
+    lastTimecodePaintMs = nowMs;
+    const dur = currentPayload.video.durationSec || videoEl.duration || 0;
+    timecodeOut.textContent = `${fmtMMSS(videoTime)} / ${fmtMMSS(dur)}`;
+  }
 
-  if (!scrubSlider.matches(':active') && Math.abs(videoTime - lastScrubSyncSec) >= 0.06) {
+  if (!isScrubbing && (videoEl.paused || Math.abs(videoTime - lastScrubSyncSec) >= 0.06)) {
     lastScrubSyncSec = videoTime;
     scrubSlider.value = String(videoTime);
     syncRangeCss(scrubSlider);
   }
+
+  const curLapNum = sample?.lapHold ? sample.lapHold.lapNumber : sample?.lapNumber ?? 0;
+  if (curLapNum !== lastActiveLapPill) {
+    const prevBtn = lapPillMap.get(lastActiveLapPill);
+    if (prevBtn) prevBtn.classList.remove('active');
+    const nextBtn = lapPillMap.get(curLapNum);
+    if (nextBtn) nextBtn.classList.add('active');
+    lastActiveLapPill = curLapNum;
+  }
+}
+
+let fallbackLoopRaf = null;
+function startFallbackTick() {
+  if (fallbackLoopRaf !== null || videoEl.paused) return;
+  const tick = () => {
+    if (videoEl.paused) {
+      fallbackLoopRaf = null;
+      return;
+    }
+    renderCurrentFrame(videoEl.currentTime);
+    fallbackLoopRaf = requestAnimationFrame(tick);
+  };
+  fallbackLoopRaf = requestAnimationFrame(tick);
 }
 
 function startRenderLoop() {
@@ -355,11 +410,8 @@ function startRenderLoop() {
     };
     videoEl.requestVideoFrameCallback(onFrame);
   } else {
-    const tick = () => {
-      if (!videoEl.paused) renderCurrentFrame(videoEl.currentTime);
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    videoEl.addEventListener('play', startFallbackTick);
+    if (!videoEl.paused) startFallbackTick();
   }
 }
 
@@ -388,44 +440,47 @@ function applyThemeSelection(themeId, updateDefaults = false) {
     topbarUnitChip.textContent = config.unitNumber;
     config.showReticle = Boolean(t.chrome.showReticle);
     chkReticle.checked = config.showReticle;
-    if (!savedPrefs.pilotLabel || pilotInput.value.includes('// PILOT') || pilotInput.value.includes('// DRIVER')) {
+    if (!pilotCustomized) {
       config.pilotLabel = t.defaultPilotLabel;
       pilotInput.value = config.pilotLabel;
     }
   }
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 }
 
 function renderLapPills() {
   lapPills.innerHTML = '';
+  lapPillMap.clear();
+  lastActiveLapPill = -1;
   if (!engine || !currentPayload) return;
 
   const laps = currentPayload.laps || [];
   const bestIdx = currentPayload.bestLapIndex;
 
   laps.forEach((lap, idx) => {
-    const startVid = Math.max(0, engine.utcToVideoTime(lap.startUtc, config.syncOffsetSec));
-    const endVid = Math.min(
-      currentPayload.video.durationSec,
-      engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec)
-    );
     const btn = document.createElement('button');
     btn.type = 'button';
+    btn.dataset.lap = String(lap.lapNumber);
     btn.className = `lap-pill${idx === bestIdx ? ' best' : ''}`;
     btn.textContent = `Lap ${lap.lapNumber} · ${formatLapTime(lap.durationSec)}${idx === bestIdx ? ' ★' : ''}`;
     btn.addEventListener('click', () => {
+      if (!engine || !currentPayload) return;
+      const startVid = Math.max(0, engine.utcToVideoTime(lap.startUtc, config.syncOffsetSec));
+      const endVid = Math.min(
+        currentPayload.video.durationSec,
+        engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec)
+      );
       videoEl.currentTime = startVid;
       inPointSec = Math.max(0, startVid - 1.5);
       outPointSec = Math.min(currentPayload.video.durationSec, endVid + 4.5);
       exportRangeSelect.value = 'custom';
       outputNameInput.value = `EVA_${config.themeId}_Lap${lap.lapNumber}.mp4`;
       updateRangeDisplay();
-      renderCurrentFrame(startVid);
-      document.querySelectorAll('.lap-pill').forEach((el) => el.classList.remove('active'));
-      btn.classList.add('active');
+      scheduleRender(startVid);
     });
     lapPills.appendChild(btn);
+    lapPillMap.set(lap.lapNumber, btn);
   });
 }
 
@@ -437,6 +492,26 @@ const STATUS_LABELS = {
   cancelled: '已取消',
   failed: '失敗',
 };
+
+let lastQueueStructSig = '';
+const jobCardNodes = new Map();
+
+function formatJobStat(job) {
+  if (job.status === 'rendering') {
+    return `${job.progressPct}% · ${job.fps} fps · 剩 ~${job.etaSec}s`;
+  }
+  if (job.status === 'done') {
+    const mb = (job.fileSizeBytes / (1024 * 1024)).toFixed(1);
+    return `exports/${job.outputName} (${mb} MB)`;
+  }
+  if (job.status === 'failed') {
+    return job.error || '渲染失敗';
+  }
+  if (job.status === 'queued') {
+    return `等待中 (${job.totalFrames} 幀)`;
+  }
+  return '已取消';
+}
 
 function renderQueueUI(jobs) {
   const activeJobs = jobs.filter((j) => j.status === 'queued' || j.status === 'rendering');
@@ -455,6 +530,21 @@ function renderQueueUI(jobs) {
   }
 
   queueSummary.textContent = `背景隊列 (${activeJobs.length} 進行中 / 共 ${jobs.length})`;
+
+  // Fast in-place patch when only progress/fps/eta changed (avoids tearing down DOM 4x/sec during SSE!)
+  const structSig = jobs.map((j) => `${j.id}:${j.status}`).join('|');
+  if (structSig === lastQueueStructSig && jobs.length > 0) {
+    for (const job of jobs) {
+      const refs = jobCardNodes.get(job.id);
+      if (!refs) continue;
+      if (refs.prog) refs.prog.value = job.progressPct || 0;
+      if (refs.stat) refs.stat.textContent = formatJobStat(job);
+    }
+    return;
+  }
+
+  lastQueueStructSig = structSig;
+  jobCardNodes.clear();
   queueList.innerHTML = '';
 
   if (!jobs.length) {
@@ -490,8 +580,9 @@ function renderQueueUI(jobs) {
 
     card.append(top, meta);
 
+    let prog = null;
     if (job.status === 'rendering' || job.status === 'queued') {
-      const prog = document.createElement('progress');
+      prog = document.createElement('progress');
       prog.max = 100;
       prog.value = job.progressPct || 0;
       card.appendChild(prog);
@@ -501,35 +592,41 @@ function renderQueueUI(jobs) {
     actions.className = 'job-actions';
     const stat = document.createElement('span');
     stat.className = 'job-stat';
-    if (job.status === 'rendering') {
-      stat.textContent = `${job.progressPct}% · ${job.fps} fps · 剩 ~${job.etaSec}s`;
-    } else if (job.status === 'done') {
-      const mb = (job.fileSizeBytes / (1024 * 1024)).toFixed(1);
-      stat.textContent = `exports/${job.outputName} (${mb} MB)`;
-    } else if (job.status === 'failed') {
-      stat.textContent = job.error || '渲染失敗';
-    } else if (job.status === 'queued') {
-      stat.textContent = `等待中 (${job.totalFrames} 幀)`;
-    } else {
-      stat.textContent = '已取消';
-    }
+    stat.textContent = formatJobStat(job);
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'btn btn-ghost';
     delBtn.textContent = job.status === 'rendering' || job.status === 'queued' ? '取消' : '移除';
     delBtn.addEventListener('click', async () => {
-      await fetch(`/api/jobs/${encodeURIComponent(job.id)}`, { method: 'DELETE' });
+      delBtn.disabled = true;
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(job.id)}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
+      } catch {
+        showFooterToast('操作失敗，請稍後再試');
+      } finally {
+        delBtn.disabled = false;
+      }
     });
 
     actions.append(stat, delBtn);
     card.appendChild(actions);
     queueList.appendChild(card);
+    jobCardNodes.set(job.id, { prog, stat });
   }
 }
 
+let queueEventSource = null;
+let sseReconnectTimer = null;
 function connectQueueEvents() {
+  if (queueEventSource) {
+    queueEventSource.close();
+    queueEventSource = null;
+  }
   const es = new EventSource('/api/jobs/events');
+  queueEventSource = es;
   es.onmessage = (ev) => {
     try {
       const msg = JSON.parse(ev.data);
@@ -538,7 +635,23 @@ function connectQueueEvents() {
       // ignore
     }
   };
+  es.onerror = () => {
+    if (es.readyState === EventSource.CLOSED && sseReconnectTimer === null) {
+      sseReconnectTimer = setTimeout(() => {
+        sseReconnectTimer = null;
+        connectQueueEvents();
+      }, 2500);
+    }
+  };
 }
+
+window.addEventListener('pagehide', () => {
+  flushSavePrefs();
+  if (queueEventSource) {
+    queueEventSource.close();
+    queueEventSource = null;
+  }
+});
 
 let toastTimer = null;
 function showFooterToast(text) {
@@ -551,19 +664,10 @@ function showFooterToast(text) {
 
 async function enqueueCurrentRender() {
   if (!engine || !currentPayload) return;
-  const vid = currentPayload.video;
-  const rangeMode = exportRangeSelect.value;
-  let startSec = 0;
-  let endSec = vid.durationSec;
-
-  if (rangeMode === 'best-lap' && currentPayload.bestLapIndex >= 0) {
-    const best = currentPayload.laps[currentPayload.bestLapIndex];
-    startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - 1.5);
-    // Include 4.5s post-finish so the 4s Lap Freeze & NEW BEST sweep play completely!
-    endSec = Math.min(vid.durationSec, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + 4.5);
-  } else if (rangeMode === 'custom') {
-    startSec = Math.max(0, Math.min(inPointSec, outPointSec));
-    endSec = Math.min(vid.durationSec, Math.max(inPointSec, outPointSec));
+  const { startSec, endSec } = computeSelectedExportRange();
+  if (endSec - startSec < 0.05) {
+    showFooterToast('匯出區間至少需 0.05 秒，請先設好 IN / OUT 起終點');
+    return;
   }
 
   const jobSpec = {
@@ -603,27 +707,75 @@ async function enqueueCurrentRender() {
   }
 }
 
+let loadSeq = 0;
+let loadAbort = null;
+
 async function loadProject(projectId) {
+  const seq = ++loadSeq;
+  if (loadAbort) loadAbort.abort();
+  loadAbort = new AbortController();
+
+  videoEl.pause();
+  playBtn.textContent = '▶ 播放';
+  syncBadge.classList.remove('error');
   syncBadge.textContent = '解析中...';
-  const res = await fetch(`/api/telemetry?project=${encodeURIComponent(projectId)}`);
-  if (!res.ok) {
+
+  let data;
+  try {
+    const res = await fetch(`/api/telemetry?project=${encodeURIComponent(projectId)}`, {
+      signal: loadAbort.signal,
+    });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.error || `HTTP ${res.status}`);
+    }
+    data = await res.json();
+  } catch (err) {
+    if (err.name === 'AbortError' || seq !== loadSeq) return;
+    syncBadge.classList.add('error');
     syncBadge.textContent = '載入失敗';
+    syncDetail.textContent = err.message || '無法讀取數據檔';
     return;
   }
-  const data = await res.json();
+  if (seq !== loadSeq) return;
+
   currentPayload = data;
   activeProjectId = data.project.id;
   engine = new TelemetryEngine(data);
 
+  // Reset per-session state cleanly so previous project's sync offset / scrub / pills never leak
+  config.syncOffsetSec = 0;
+  syncSlider.value = '0';
+  syncVal.textContent = '+0.000s';
+  syncRangeCss(syncSlider);
+  lastScrubSyncSec = -1;
+  lastActiveLapPill = -1;
+
   config.trackLabel = data.track.shortName || data.track.name;
   trackInput.value = config.trackLabel;
 
-  const autoDelta = (data.video.videoStartUtcSec - data.meta.startUtcSec).toFixed(2);
+  const autoDelta =
+    typeof data.video.videoStartUtcSec === 'number'
+      ? (data.video.videoStartUtcSec - data.meta.startUtcSec).toFixed(2)
+      : null;
   syncBadge.textContent =
-    data.video.syncMethod === 'gopro-gps9'
+    data.video.syncMethod === 'gopro-gps9' && autoDelta !== null
       ? `GPS9 自動同步 (${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}s)`
       : `手動同步`;
   syncDetail.textContent = `起始 UTC ${data.video.videoStartUtcSec?.toFixed(2) ?? 'N/A'}s · 20Hz (${data.meta.sampleCount} 點) · ${data.laps.length} 圈`;
+
+  // Update native FPS label & best-lap availability dynamically
+  const nativeOpt = fpsModeSelect.querySelector('option[value="native"]');
+  if (nativeOpt && data.video.fps) {
+    nativeOpt.textContent = `原生 ${data.video.fps.toFixed(2).replace(/\.00$/, '')}fps`;
+  }
+  const bestLapOpt = exportRangeSelect.querySelector('option[value="best-lap"]');
+  if (bestLapOpt) {
+    bestLapOpt.disabled = data.bestLapIndex < 0;
+    if (data.bestLapIndex < 0 && exportRangeSelect.value === 'best-lap') {
+      exportRangeSelect.value = 'full';
+    }
+  }
 
   scrubSlider.max = String(data.video.durationSec);
   syncRangeCss(scrubSlider);
@@ -640,24 +792,50 @@ async function loadProject(projectId) {
   renderLapPills();
 
   videoEl.src = `/api/video?project=${encodeURIComponent(activeProjectId)}`;
-  await new Promise((resolve) => {
-    videoEl.addEventListener('loadeddata', resolve, { once: true });
+  const videoOk = await new Promise((resolve) => {
+    const onReady = () => {
+      cleanup();
+      resolve(true);
+    };
+    const onErr = () => {
+      cleanup();
+      resolve(false);
+    };
+    const cleanup = () => {
+      videoEl.removeEventListener('loadeddata', onReady);
+      videoEl.removeEventListener('error', onErr);
+    };
+    videoEl.addEventListener('loadeddata', onReady);
+    videoEl.addEventListener('error', onErr);
   });
+  if (seq !== loadSeq) return;
+  if (!videoOk) {
+    syncBadge.classList.add('error');
+    syncBadge.textContent = '影片載入失敗';
+    return;
+  }
 
   const initialJump = data.bestLapIndex >= 0 ? inPointSec + 2.0 : Math.min(180, data.video.durationSec / 2);
   videoEl.currentTime = initialJump;
-  videoEl.addEventListener('seeked', () => renderCurrentFrame(videoEl.currentTime), { once: true });
-  renderCurrentFrame(initialJump);
+  scheduleRender(initialJump);
 }
 
 // Event bindings
-playBtn.addEventListener('click', () => (videoEl.paused ? videoEl.play() : videoEl.pause()));
+playBtn.addEventListener('click', () => {
+  if (videoEl.paused) {
+    videoEl.play().catch(() => {
+      playBtn.textContent = '▶ 播放';
+    });
+  } else {
+    videoEl.pause();
+  }
+});
 videoEl.addEventListener('play', () => (playBtn.textContent = '❚❚ 暫停'));
 videoEl.addEventListener('pause', () => {
   playBtn.textContent = '▶ 播放';
-  renderCurrentFrame(videoEl.currentTime);
+  scheduleRender(videoEl.currentTime);
 });
-videoEl.addEventListener('seeked', () => renderCurrentFrame(videoEl.currentTime));
+videoEl.addEventListener('seeked', () => scheduleRender(videoEl.currentTime));
 
 stepBackBtn.addEventListener('click', () => {
   videoEl.pause();
@@ -669,6 +847,16 @@ stepFwdBtn.addEventListener('click', () => {
   const dt = 1 / (currentPayload?.video?.fps || 60);
   videoEl.currentTime = Math.min(videoEl.duration || 9999, videoEl.currentTime + dt);
 });
+
+scrubSlider.addEventListener('pointerdown', () => {
+  isScrubbing = true;
+});
+const endScrub = () => {
+  isScrubbing = false;
+};
+scrubSlider.addEventListener('pointerup', endScrub);
+scrubSlider.addEventListener('pointercancel', endScrub);
+scrubSlider.addEventListener('blur', endScrub);
 
 scrubSlider.addEventListener('input', () => {
   syncRangeCss(scrubSlider);
@@ -718,35 +906,41 @@ themeFileInput.addEventListener('change', async () => {
 exportThemeBtn.addEventListener('click', () => {
   const theme = resolveTheme(getActiveTheme());
   const blob = new Blob([JSON.stringify(theme, null, 2)], { type: 'application/json' });
+  const blobUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  a.href = blobUrl;
   a.download = `${theme.id}.theme.json`;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 });
 
 backdropSelect.addEventListener('change', () => {
   config.backdrop = backdropSelect.value;
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 unitNumberInput.addEventListener('input', () => {
   config.unitNumber = unitNumberInput.value.toUpperCase() || '00';
   topbarUnitChip.textContent = config.unitNumber;
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 pilotInput.addEventListener('input', () => {
   config.pilotLabel = pilotInput.value;
+  pilotCustomized = Boolean(
+    pilotInput.value.trim() &&
+      !pilotInput.value.includes('// PILOT') &&
+      !pilotInput.value.includes('// DRIVER')
+  );
   savePrefs();
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 trackInput.addEventListener('input', () => {
   config.trackLabel = trackInput.value;
-  renderCurrentFrame();
+  scheduleRender();
 });
 
 opacitySlider.addEventListener('input', () => {
@@ -802,7 +996,7 @@ const bindToggle = (el, key, persist = true) => {
   el.addEventListener('change', () => {
     config[key] = el.checked;
     if (persist) savePrefs();
-    renderCurrentFrame();
+    scheduleRender();
   });
 };
 
@@ -888,12 +1082,21 @@ function populateProjectsSelect(projects, selectedId = null) {
 
 openImportBtn.addEventListener('click', () => {
   showImportError('');
+  importMp4Input.value = '';
+  importVboInput.value = '';
+  importLabelInput.value = '';
   importDialog.showModal();
 });
 closeImportBtn.addEventListener('click', () => importDialog.close());
 cancelImportBtn.addEventListener('click', () => importDialog.close());
 
+let nativePickerBusy = false;
 async function triggerNativePick(kind) {
+  if (nativePickerBusy) return;
+  nativePickerBusy = true;
+  pickFolderBtn.disabled = true;
+  pickVideoBtn.disabled = true;
+  pickTelemetryBtn.disabled = true;
   showImportError('');
   try {
     const res = await fetch('/api/projects/pick', {
@@ -918,6 +1121,11 @@ async function triggerNativePick(kind) {
     }
   } catch (err) {
     showImportError(err.message);
+  } finally {
+    nativePickerBusy = false;
+    pickFolderBtn.disabled = false;
+    pickVideoBtn.disabled = false;
+    pickTelemetryBtn.disabled = false;
   }
 }
 
@@ -966,7 +1174,7 @@ function animatePreviewAlert(target) {
   const step = (now) => {
     const p = Math.min(1, (now - t0) / durationMs);
     config.previewAlertProgress = startVal + (target - startVal) * p;
-    renderCurrentFrame();
+    scheduleRender();
     if (p < 1) {
       previewAlertRaf = requestAnimationFrame(step);
     } else {
@@ -977,6 +1185,10 @@ function animatePreviewAlert(target) {
 }
 
 chkPreviewAlert.addEventListener('change', () => {
+  if (chkPreviewAlert.checked && !config.showAlerts) {
+    config.showAlerts = true;
+    chkAlerts.checked = true;
+  }
   config.previewAlert = chkPreviewAlert.checked;
   animatePreviewAlert(chkPreviewAlert.checked ? 1 : 0);
 });
@@ -990,7 +1202,7 @@ function animatePreviewOutro(target) {
   const step = (now) => {
     const p = Math.min(1, (now - t0) / durationMs);
     config.previewOutroProgress = startVal + (target - startVal) * p;
-    renderCurrentFrame();
+    scheduleRender();
     if (p < 1) {
       previewOutroRaf = requestAnimationFrame(step);
     } else {
@@ -1012,7 +1224,8 @@ function setSyncOffset(sec) {
   syncSlider.value = String(clamped);
   syncRangeCss(syncSlider);
   syncVal.textContent = `${clamped >= 0 ? '+' : ''}${clamped.toFixed(3)}s`;
-  renderCurrentFrame();
+  refreshPreviewClipSummary();
+  scheduleRender();
 }
 
 syncSlider.addEventListener('input', () => setSyncOffset(parseFloat(syncSlider.value)));
@@ -1021,31 +1234,45 @@ document.querySelectorAll('[data-nudge]').forEach((btn) => {
   btn.addEventListener('click', () => setSyncOffset(config.syncOffsetSec + parseFloat(btn.dataset.nudge)));
 });
 
-redlineInput.addEventListener('input', () => {
-  config.redlineRpm = parseInt(redlineInput.value, 10) || 6350;
-  savePrefs();
-  renderCurrentFrame();
-});
-coolantWarnInput.addEventListener('input', () => {
-  config.coolantWarnC = parseInt(coolantWarnInput.value, 10) || 98;
-  savePrefs();
-  renderCurrentFrame();
-});
-coolantAlertInput.addEventListener('input', () => {
-  config.coolantAlertC = parseInt(coolantAlertInput.value, 10) || 105;
-  savePrefs();
-  renderCurrentFrame();
-});
+const bindNumberInput = (el, key, minVal, maxVal, fallback) => {
+  el.addEventListener('input', () => {
+    const v = parseInt(el.value, 10);
+    if (Number.isFinite(v) && v >= minVal && v <= maxVal) {
+      config[key] = v;
+      savePrefs();
+      scheduleRender();
+    }
+  });
+  el.addEventListener('change', () => {
+    const raw = parseInt(el.value, 10);
+    const clamped = Number.isFinite(raw) ? Math.max(minVal, Math.min(maxVal, raw)) : fallback;
+    config[key] = clamped;
+    el.value = String(clamped);
+    savePrefs();
+    scheduleRender();
+  });
+};
+bindNumberInput(redlineInput, 'redlineRpm', 3000, 12000, 6350);
+bindNumberInput(coolantWarnInput, 'coolantWarnC', 60, 130, 98);
+bindNumberInput(coolantAlertInput, 'coolantAlertC', 65, 140, 105);
 
 enqueueBtn.addEventListener('click', enqueueCurrentRender);
 clearQueueBtn.addEventListener('click', async () => {
-  const res = await fetch('/api/jobs/clear', { method: 'POST' });
-  const data = await res.json();
-  if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
+  clearQueueBtn.disabled = true;
+  try {
+    const res = await fetch('/api/jobs/clear', { method: 'POST' });
+    const data = await res.json();
+    if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
+  } catch {
+    showFooterToast('清除失敗，請稍後再試');
+  } finally {
+    clearQueueBtn.disabled = false;
+  }
 });
 
 window.addEventListener('keydown', (e) => {
-  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  if (importDialog.open) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(document.activeElement?.tagName)) return;
   if (e.code === 'Space') {
     e.preventDefault();
     playBtn.click();
@@ -1100,25 +1327,31 @@ async function init() {
   startRenderLoop();
   connectQueueEvents();
 
-  const [themesRes, projRes, jobsRes] = await Promise.all([
-    fetch('/api/themes'),
-    fetch('/api/projects'),
-    fetch('/api/jobs'),
-  ]);
-  const { themes } = await themesRes.json();
-  const { projects } = await projRes.json();
-  const { jobs } = await jobsRes.json();
+  try {
+    const [themesRes, projRes, jobsRes] = await Promise.all([
+      fetch('/api/themes'),
+      fetch('/api/projects'),
+      fetch('/api/jobs'),
+    ]);
+    const { themes } = await themesRes.json();
+    const { projects } = await projRes.json();
+    const { jobs } = await jobsRes.json();
 
-  populateThemes(themes || [BASE_THEME]);
-  renderQueueUI(jobs || []);
+    populateThemes(themes || [BASE_THEME]);
+    renderQueueUI(jobs || []);
 
-  populateProjectsSelect(projects);
-  projectSelect.addEventListener('change', () => loadProject(projectSelect.value));
+    populateProjectsSelect(projects || []);
+    projectSelect.addEventListener('change', () => loadProject(projectSelect.value));
 
-  if (projects.length > 0) {
-    await loadProject(projects[0].id);
-  } else {
-    syncBadge.textContent = '未找到 MP4 + VBO 檔案';
+    if (projects && projects.length > 0) {
+      await loadProject(projects[0].id);
+    } else {
+      syncBadge.textContent = '未找到 MP4 + VBO 檔案';
+    }
+  } catch (err) {
+    syncBadge.classList.add('error');
+    syncBadge.textContent = '伺服器連線失敗';
+    syncDetail.textContent = err?.message || '請確認本地 Studio 伺服器是否正在執行';
   }
 }
 

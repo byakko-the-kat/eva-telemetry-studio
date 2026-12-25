@@ -20,6 +20,14 @@ const REGISTRY_FILE = path.join(__dirname, '.sessions-registry.json');
 
 const PORT = Number(process.env.PORT || 4000);
 const projectCache = new Map();
+let projectsListCache = null;
+let projectsListCacheTs = 0;
+const PROJECTS_TTL_MS = 5000;
+
+function invalidateProjectsCache() {
+  projectsListCache = null;
+  projectsListCacheTs = 0;
+}
 
 function loadThemesFromDisk() {
   const themes = [];
@@ -93,7 +101,11 @@ function pickMacOsPath(kind) {
   });
 }
 
-function discoverProjects() {
+function discoverProjects(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && projectsListCache && now - projectsListCacheTs < PROJECTS_TTL_MS) {
+    return projectsListCache;
+  }
   const projects = [];
   const seen = new Set();
   const skipDirs = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports', 'themes', 'public', 'shared']);
@@ -153,12 +165,14 @@ function discoverProjects() {
 
   if (fs.existsSync(SESSIONS_DIR)) walk(SESSIONS_DIR, SESSIONS_DIR, 0);
   walk(WORKSPACE_ROOT, WORKSPACE_ROOT, 0);
+  projectsListCache = projects;
+  projectsListCacheTs = Date.now();
   return projects;
 }
 
 function getProjectData(projectId) {
   const projects = discoverProjects();
-  const proj = projects.find((p) => p.id === projectId) || projects[0];
+  const proj = projectId ? projects.find((p) => p.id === projectId) : projects[0];
   if (!proj) return null;
 
   const cacheKey = `${proj.mp4Path}|${proj.vboPath}`;
@@ -219,250 +233,366 @@ function sendJson(res, status, obj) {
 
 function readJsonBody(req, limitBytes = 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    let raw = '';
+    const chunks = [];
     let size = 0;
+    let settled = false;
     req.on('data', (chunk) => {
+      if (settled) return;
       size += chunk.length;
       if (size > limitBytes) {
+        settled = true;
         reject(new Error('Payload too large'));
         req.destroy();
         return;
       }
-      raw += chunk.toString('utf8');
+      chunks.push(chunk);
     });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       try {
+        const raw = Buffer.concat(chunks).toString('utf8');
         resolve(raw ? JSON.parse(raw) : {});
       } catch {
         reject(new Error('Invalid JSON'));
       }
     });
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
+function isAllowedLocalMutation(req) {
+  const host = String(req.headers.host || '').toLowerCase();
+  if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return false;
+  const origin = req.headers.origin;
+  if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) return false;
+  if (req.method === 'POST') {
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
+    // Allow empty-body POST (e.g. /api/jobs/clear) or JSON content-type
+    const len = parseInt(req.headers['content-length'] || '0', 10);
+    if (len > 0 && !ct.includes('application/json')) return false;
+  }
+  return true;
+}
+
+function pipeFileStream(res, filePath, opts = undefined) {
+  const stream = fs.createReadStream(filePath, opts);
+  stream.on('error', () => {
+    if (!res.headersSent) {
+      res.writeHead(404);
+      res.end('File read error');
+    } else {
+      res.destroy();
+    }
+  });
+  res.on('close', () => {
+    if (!stream.destroyed) stream.destroy();
+  });
+  stream.pipe(res);
+}
+
 function streamVideoWithRange(req, res, filePath) {
-  const stat = fs.statSync(filePath);
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    res.writeHead(404);
+    return res.end('Video file missing on disk');
+  }
   const total = stat.size;
+  if (total <= 0) {
+    res.writeHead(416, { 'Content-Range': 'bytes */0' });
+    return res.end();
+  }
+  const contentType = /\.mov$/i.test(filePath) ? 'video/quicktime' : 'video/mp4';
   const range = req.headers.range;
 
   if (range) {
-    const match = range.match(/bytes=(\d+)-(\d*)/);
-    const start = match ? parseInt(match[1], 10) : 0;
-    const end = match && match[2] ? parseInt(match[2], 10) : Math.min(start + 8 * 1024 * 1024 - 1, total - 1);
+    const match = range.match(/^bytes=(\d+)-(\d*)$/);
+    if (!match) {
+      res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+      return res.end();
+    }
+    const start = parseInt(match[1], 10);
+    const reqEnd = match[2] ? parseInt(match[2], 10) : Math.min(start + 8 * 1024 * 1024 - 1, total - 1);
+    const end = Math.min(reqEnd, total - 1);
+    if (start >= total || start > end) {
+      res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+      return res.end();
+    }
     const chunkSize = end - start + 1;
     res.writeHead(206, {
       'Content-Range': `bytes ${start}-${end}/${total}`,
       'Accept-Ranges': 'bytes',
       'Content-Length': chunkSize,
-      'Content-Type': 'video/mp4',
+      'Content-Type': contentType,
     });
-    fs.createReadStream(filePath, { start, end }).pipe(res);
+    return pipeFileStream(res, filePath, { start, end });
   } else {
     res.writeHead(200, {
       'Content-Length': total,
       'Accept-Ranges': 'bytes',
-      'Content-Type': 'video/mp4',
+      'Content-Type': contentType,
     });
-    fs.createReadStream(filePath).pipe(res);
+    return pipeFileStream(res, filePath);
   }
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
 
-  // API: Projects & Telemetry
-  if (url.pathname === '/api/projects' && req.method === 'GET') {
-    return sendJson(res, 200, { projects: discoverProjects() });
-  }
-
-  if (url.pathname === '/api/projects/pick' && req.method === 'POST') {
-    try {
-      const body = await readJsonBody(req);
-      const kind = body.kind === 'folder' ? 'folder' : body.kind === 'video' ? 'video' : 'telemetry';
-      const selected = await pickMacOsPath(kind);
-      if (!selected) return sendJson(res, 200, { cancelled: true });
-
-      if (kind === 'folder') {
-        const entries = fs.readdirSync(selected);
-        const mp4 = entries.find((f) => /\.(mp4|mov)$/i.test(f));
-        const vbo = entries.find((f) => /\.(vbo|csv)$/i.test(f));
-        return sendJson(res, 200, {
-          cancelled: false,
-          folderPath: selected,
-          mp4Path: mp4 ? path.join(selected, mp4) : '',
-          vboPath: vbo ? path.join(selected, vbo) : '',
-          label: path.basename(selected),
-        });
-      }
-      return sendJson(res, 200, { cancelled: false, path: selected });
-    } catch (err) {
-      return sendJson(res, 400, { error: err.message });
+    if ((req.method === 'POST' || req.method === 'DELETE') && !isAllowedLocalMutation(req)) {
+      return sendJson(res, 403, { error: 'Forbidden cross-origin or non-JSON mutation request.' });
     }
-  }
 
-  if (url.pathname === '/api/projects/register' && req.method === 'POST') {
-    try {
-      const body = await readJsonBody(req);
-      let mp4Path = (body.mp4Path || '').trim();
-      let vboPath = (body.vboPath || '').trim();
-      const folderPath = (body.folderPath || '').trim();
-
-      if (folderPath && (!mp4Path || !vboPath)) {
-        if (!fs.existsSync(folderPath) || !fs.statSync(folderPath).isDirectory()) {
-          return sendJson(res, 400, { error: `找不到資料夾：${folderPath}` });
-        }
-        const entries = fs.readdirSync(folderPath);
-        if (!mp4Path) {
-          const m = entries.find((f) => /\.(mp4|mov)$/i.test(f));
-          if (m) mp4Path = path.join(folderPath, m);
-        }
-        if (!vboPath) {
-          const v = entries.find((f) => /\.(vbo|csv)$/i.test(f));
-          if (v) vboPath = path.join(folderPath, v);
-        }
-      }
-
-      if (!mp4Path || !fs.existsSync(mp4Path)) {
-        return sendJson(res, 400, { error: '請提供有效的本地影片檔路徑 (.MP4 / .MOV)' });
-      }
-      if (!vboPath || !fs.existsSync(vboPath)) {
-        return sendJson(res, 400, { error: '請提供有效的本地數據檔路徑 (.vbo / .csv)' });
-      }
-
-      const label = (body.label || path.basename(path.dirname(mp4Path)) || path.basename(mp4Path)).trim();
-      const id = `imp_${Date.now().toString(36)}`;
-      const reg = loadSessionRegistry().filter((x) => !(x.mp4Path === mp4Path && x.vboPath === vboPath));
-      const entry = { id, label, mp4Path, vboPath };
-      reg.unshift(entry);
-      saveSessionRegistry(reg);
-
-      return sendJson(res, 201, { project: entry, projects: discoverProjects() });
-    } catch (err) {
-      return sendJson(res, 400, { error: err.message });
+    // API: Projects & Telemetry
+    if (url.pathname === '/api/projects' && req.method === 'GET') {
+      return sendJson(res, 200, { projects: discoverProjects(url.searchParams.get('refresh') === '1') });
     }
-  }
 
-  const projDelMatch = url.pathname.match(/^\/api\/projects\/([a-zA-Z0-9_-]+)$/);
-  if (projDelMatch && req.method === 'DELETE') {
-    const targetId = projDelMatch[1];
-    const reg = loadSessionRegistry();
-    const next = reg.filter((x) => x.id !== targetId);
-    saveSessionRegistry(next);
-    return sendJson(res, 200, { ok: next.length < reg.length, projects: discoverProjects() });
-  }
-
-  if (url.pathname === '/api/telemetry' && req.method === 'GET') {
-    const id = url.searchParams.get('project') || '';
-    const loaded = getProjectData(id);
-    if (!loaded) return sendJson(res, 404, { error: 'No MP4 + VBO project found in workspace' });
-    return sendJson(res, 200, loaded.data);
-  }
-
-  if (url.pathname === '/api/video' && req.method === 'GET') {
-    const id = url.searchParams.get('project') || '';
-    const loaded = getProjectData(id);
-    if (!loaded) {
-      res.writeHead(404);
-      return res.end('Video not found');
-    }
-    return streamVideoWithRange(req, res, loaded.project.mp4Path);
-  }
-
-  // API: Pluggable Themes
-  if (url.pathname === '/api/themes' && req.method === 'GET') {
-    return sendJson(res, 200, { themes: loadThemesFromDisk() });
-  }
-
-  if (url.pathname === '/api/themes/import' && req.method === 'POST') {
-    try {
-      const theme = await readJsonBody(req);
-      if (!theme || typeof theme.id !== 'string' || typeof theme.name !== 'string') {
-        return sendJson(res, 400, { error: 'Theme JSON must include string "id" and "name".' });
-      }
-      const safeId = theme.id.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
-      if (!safeId) return sendJson(res, 400, { error: 'Invalid theme id.' });
-      theme.id = safeId;
-      fs.mkdirSync(THEMES_DIR, { recursive: true });
-      fs.writeFileSync(path.join(THEMES_DIR, `${safeId}.theme.json`), JSON.stringify(theme, null, 2) + '\n', 'utf8');
-      return sendJson(res, 200, { saved: true, theme, themes: loadThemesFromDisk() });
-    } catch (err) {
-      return sendJson(res, 400, { error: err.message });
-    }
-  }
-
-  // API: Background Render Queue + SSE
-  if (url.pathname === '/api/jobs' && req.method === 'GET') {
-    return sendJson(res, 200, { jobs: renderQueue.listJobs(), workerCount: renderQueue.workerCount });
-  }
-
-  if (url.pathname === '/api/jobs' && req.method === 'POST') {
-    try {
-      const body = await readJsonBody(req);
-      const job = renderQueue.enqueue(body);
-      return sendJson(res, 201, { job, jobs: renderQueue.listJobs() });
-    } catch (err) {
-      return sendJson(res, 400, { error: err.message });
-    }
-  }
-
-  if (url.pathname === '/api/jobs/clear' && req.method === 'POST') {
-    renderQueue.clearFinished();
-    return sendJson(res, 200, { jobs: renderQueue.listJobs() });
-  }
-
-  if (url.pathname === '/api/jobs/events' && req.method === 'GET') {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-    });
-    res.write(`data: ${JSON.stringify({ type: 'queue_snapshot', jobs: renderQueue.listJobs() })}\n\n`);
-    sseClients.add(res);
-    const keepAlive = setInterval(() => {
+    if (url.pathname === '/api/projects/pick' && req.method === 'POST') {
       try {
-        res.write(': ping\n\n');
-      } catch {
-        clearInterval(keepAlive);
+        const body = await readJsonBody(req);
+        const kind = body.kind === 'folder' ? 'folder' : body.kind === 'video' ? 'video' : 'telemetry';
+        const selected = await pickMacOsPath(kind);
+        if (!selected) return sendJson(res, 200, { cancelled: true });
+
+        if (kind === 'folder') {
+          const entries = fs.readdirSync(selected);
+          const mp4 = entries.find((f) => /\.(mp4|mov)$/i.test(f));
+          const vbo = entries.find((f) => /\.(vbo|csv)$/i.test(f));
+          return sendJson(res, 200, {
+            cancelled: false,
+            folderPath: selected,
+            mp4Path: mp4 ? path.join(selected, mp4) : '',
+            vboPath: vbo ? path.join(selected, vbo) : '',
+            label: path.basename(selected),
+          });
+        }
+        return sendJson(res, 200, { cancelled: false, path: selected });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
       }
-    }, 15000);
-    req.on('close', () => {
-      clearInterval(keepAlive);
-      sseClients.delete(res);
-    });
-    return;
-  }
+    }
 
-  const jobMatch = url.pathname.match(/^\/api\/jobs\/([a-zA-Z0-9_-]+)$/);
-  if (jobMatch && req.method === 'DELETE') {
-    const ok = renderQueue.cancelOrRemove(jobMatch[1]);
-    return sendJson(res, ok ? 200 : 404, { ok, jobs: renderQueue.listJobs() });
-  }
+    if (url.pathname === '/api/projects/register' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        let mp4Path = (body.mp4Path || '').trim();
+        let vboPath = (body.vboPath || '').trim();
+        const folderPath = (body.folderPath || '').trim();
 
-  // Serve shared HUD/Telemetry ES modules to browser
-  if (url.pathname.startsWith('/shared/')) {
-    const rel = url.pathname.slice('/shared/'.length);
-    const safePath = path.normalize(path.join(SHARED_DIR, rel));
-    if (!safePath.startsWith(SHARED_DIR) || !fs.existsSync(safePath)) {
+        if (folderPath && (!mp4Path || !vboPath)) {
+          if (!fs.existsSync(folderPath) || !fs.statSync(folderPath).isDirectory()) {
+            return sendJson(res, 400, { error: `找不到資料夾：${folderPath}` });
+          }
+          const entries = fs.readdirSync(folderPath);
+          if (!mp4Path) {
+            const m = entries.find((f) => /\.(mp4|mov)$/i.test(f));
+            if (m) mp4Path = path.join(folderPath, m);
+          }
+          if (!vboPath) {
+            const v = entries.find((f) => /\.(vbo|csv)$/i.test(f));
+            if (v) vboPath = path.join(folderPath, v);
+          }
+        }
+
+        if (
+          !mp4Path ||
+          !/\.(mp4|mov)$/i.test(mp4Path) ||
+          !fs.existsSync(mp4Path) ||
+          !fs.statSync(mp4Path).isFile()
+        ) {
+          return sendJson(res, 400, { error: '請提供有效的本地影片檔路徑 (.MP4 / .MOV)' });
+        }
+        if (
+          !vboPath ||
+          !/\.(vbo|csv)$/i.test(vboPath) ||
+          !fs.existsSync(vboPath) ||
+          !fs.statSync(vboPath).isFile()
+        ) {
+          return sendJson(res, 400, { error: '請提供有效的本地數據檔路徑 (.vbo / .csv)' });
+        }
+
+        const label = (body.label || path.basename(path.dirname(mp4Path)) || path.basename(mp4Path)).trim();
+        const id = `imp_${Date.now().toString(36)}`;
+        const reg = loadSessionRegistry().filter((x) => !(x.mp4Path === mp4Path && x.vboPath === vboPath));
+        const entry = { id, label, mp4Path, vboPath };
+        reg.unshift(entry);
+        saveSessionRegistry(reg);
+        invalidateProjectsCache();
+
+        return sendJson(res, 201, { project: entry, projects: discoverProjects(true) });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
+    }
+
+    const projDelMatch = url.pathname.match(/^\/api\/projects\/([a-zA-Z0-9_-]+)$/);
+    if (projDelMatch && req.method === 'DELETE') {
+      const targetId = projDelMatch[1];
+      const reg = loadSessionRegistry();
+      const next = reg.filter((x) => x.id !== targetId);
+      saveSessionRegistry(next);
+      invalidateProjectsCache();
+      return sendJson(res, 200, { ok: next.length < reg.length, projects: discoverProjects(true) });
+    }
+
+    if (url.pathname === '/api/telemetry' && req.method === 'GET') {
+      const id = url.searchParams.get('project') || '';
+      const loaded = getProjectData(id);
+      if (!loaded) return sendJson(res, 404, { error: 'No MP4 + VBO project found in workspace' });
+      return sendJson(res, 200, loaded.data);
+    }
+
+    if (url.pathname === '/api/video' && req.method === 'GET') {
+      const id = url.searchParams.get('project') || '';
+      const loaded = getProjectData(id);
+      if (!loaded) {
+        res.writeHead(404);
+        return res.end('Video not found');
+      }
+      return streamVideoWithRange(req, res, loaded.project.mp4Path);
+    }
+
+    // API: Pluggable Themes
+    if (url.pathname === '/api/themes' && req.method === 'GET') {
+      return sendJson(res, 200, { themes: loadThemesFromDisk() });
+    }
+
+    if (url.pathname === '/api/themes/import' && req.method === 'POST') {
+      try {
+        const theme = await readJsonBody(req);
+        if (!theme || typeof theme.id !== 'string' || typeof theme.name !== 'string') {
+          return sendJson(res, 400, { error: 'Theme JSON must include string "id" and "name".' });
+        }
+        const safeId = theme.id.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+        if (!safeId) return sendJson(res, 400, { error: 'Invalid theme id.' });
+        theme.id = safeId;
+        fs.mkdirSync(THEMES_DIR, { recursive: true });
+        fs.writeFileSync(path.join(THEMES_DIR, `${safeId}.theme.json`), JSON.stringify(theme, null, 2) + '\n', 'utf8');
+        return sendJson(res, 200, { saved: true, theme, themes: loadThemesFromDisk() });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
+    }
+
+    // API: Background Render Queue + SSE
+    if (url.pathname === '/api/jobs' && req.method === 'GET') {
+      return sendJson(res, 200, { jobs: renderQueue.listJobs(), workerCount: renderQueue.workerCount });
+    }
+
+    if (url.pathname === '/api/jobs' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const job = renderQueue.enqueue(body);
+        return sendJson(res, 201, { job, jobs: renderQueue.listJobs() });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
+    }
+
+    if (url.pathname === '/api/jobs/clear' && req.method === 'POST') {
+      renderQueue.clearFinished();
+      return sendJson(res, 200, { jobs: renderQueue.listJobs() });
+    }
+
+    if (url.pathname === '/api/jobs/events' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      res.write(`data: ${JSON.stringify({ type: 'queue_snapshot', jobs: renderQueue.listJobs() })}\n\n`);
+      sseClients.add(res);
+      const keepAlive = setInterval(() => {
+        try {
+          res.write(': ping\n\n');
+        } catch {
+          clearInterval(keepAlive);
+          sseClients.delete(res);
+        }
+      }, 15000);
+      req.on('close', () => {
+        clearInterval(keepAlive);
+        sseClients.delete(res);
+      });
+      return;
+    }
+
+    const jobMatch = url.pathname.match(/^\/api\/jobs\/([a-zA-Z0-9_-]+)$/);
+    if (jobMatch && req.method === 'DELETE') {
+      const ok = renderQueue.cancelOrRemove(jobMatch[1]);
+      return sendJson(res, ok ? 200 : 404, { ok, jobs: renderQueue.listJobs() });
+    }
+
+    // Serve shared HUD/Telemetry ES modules to browser
+    if (url.pathname.startsWith('/shared/')) {
+      const rel = url.pathname.slice('/shared/'.length);
+      const safePath = path.resolve(SHARED_DIR, rel);
+      if (
+        !safePath.startsWith(SHARED_DIR + path.sep) ||
+        !fs.existsSync(safePath) ||
+        fs.statSync(safePath).isDirectory()
+      ) {
+        res.writeHead(404);
+        return res.end('Not found');
+      }
+      const ext = path.extname(safePath);
+      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      return pipeFileStream(res, safePath);
+    }
+
+    // Static files under public/
+    const relPath = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+    const safePath = path.resolve(PUBLIC_DIR, relPath);
+    if (
+      !safePath.startsWith(PUBLIC_DIR + path.sep) ||
+      !fs.existsSync(safePath) ||
+      fs.statSync(safePath).isDirectory()
+    ) {
       res.writeHead(404);
       return res.end('Not found');
     }
     const ext = path.extname(safePath);
     res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-    return fs.createReadStream(safePath).pipe(res);
+    return pipeFileStream(res, safePath);
+  } catch (err) {
+    console.error('[HTTP Error]', err);
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: err?.message || 'Internal server error' });
+    } else {
+      res.destroy();
+    }
   }
-
-  // Static files under public/
-  const relPath = url.pathname === '/' ? '/index.html' : url.pathname;
-  const safePath = path.normalize(path.join(PUBLIC_DIR, relPath));
-  if (!safePath.startsWith(PUBLIC_DIR) || !fs.existsSync(safePath) || fs.statSync(safePath).isDirectory()) {
-    res.writeHead(404);
-    return res.end('Not found');
-  }
-  const ext = path.extname(safePath);
-  res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-  fs.createReadStream(safePath).pipe(res);
 });
+
+function gracefulShutdown() {
+  if (renderQueue.activeCancelFn) {
+    try {
+      renderQueue.activeCancelFn();
+    } catch {
+      // ignore
+    }
+  }
+  for (const res of sseClients) {
+    try {
+      res.end();
+    } catch {
+      // ignore
+    }
+  }
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1500).unref();
+}
+
+process.on('SIGINT', gracefulShutdown);
+process.on('SIGTERM', gracefulShutdown);
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(

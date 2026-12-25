@@ -19,7 +19,13 @@ export class TelemetryEngine {
     this.laps = payload.laps || [];
     this.bestLapIndex = payload.bestLapIndex ?? -1;
     this.samples = payload.samples || [];
-    this.videoStartUtcSec = payload.video?.videoStartUtcSec ?? this.meta.startUtcSec;
+    let rawStartUtc = payload.video?.videoStartUtcSec ?? this.meta?.startUtcSec ?? 0;
+    if (this.samples.length > 0 && Number.isFinite(rawStartUtc)) {
+      const firstSampleUtc = this.samples[0].utcSec;
+      if (rawStartUtc - firstSampleUtc < -43200) rawStartUtc += 86400;
+      else if (rawStartUtc - firstSampleUtc > 43200) rawStartUtc -= 86400;
+    }
+    this.videoStartUtcSec = rawStartUtc;
     this.bestLap = this.bestLapIndex >= 0 ? this.laps[this.bestLapIndex] : null;
 
     // 1. Pre-detect gear change events (direction + RPM for Upshift Wave & Downshift Rev-Match FX!)
@@ -66,32 +72,31 @@ export class TelemetryEngine {
    * Precompute summary metrics for a clip window [startSec, endSec] (for the PB MAGI Outro Card).
    */
   computeClipStats(startSec, endSec, syncOffsetSec = 0) {
+    if (!this.samples.length) {
+      return {
+        lapNumber: 0,
+        lapTimeSec: Math.max(0, endSec - startSec),
+        deltaVsPrevBest: null,
+        isNewBest: false,
+        maxSpeedKph: 0,
+        maxBrakeG: 0,
+        maxCornerG: 0,
+        maxCoolantC: 0,
+        maxRpm: 0,
+        trackName: this.track?.shortName || this.track?.name || 'CIRCUIT',
+      };
+    }
     const startUtc = this.videoTimeToUtc(startSec, syncOffsetSec);
     const endUtc = this.videoTimeToUtc(endSec, syncOffsetSec);
     const lo = Math.max(0, this.findIndexAtUtc(startUtc));
     const hi = Math.min(this.samples.length - 1, this.findIndexAtUtc(endUtc));
-
-    let maxSpeedKph = 0;
-    let maxBrakeG = 0;
-    let maxCornerG = 0;
-    let maxCoolantC = 0;
-    let maxRpm = 0;
-    for (let i = lo; i <= hi; i++) {
-      const s = this.samples[i];
-      if (!s) continue;
-      if (s.speedKph > maxSpeedKph) maxSpeedKph = s.speedKph;
-      if (-s.gLon > maxBrakeG) maxBrakeG = -s.gLon;
-      if (Math.abs(s.gLat) > maxCornerG) maxCornerG = Math.abs(s.gLat);
-      if (s.coolantC > maxCoolantC) maxCoolantC = s.coolantC;
-      if (s.rpm > maxRpm) maxRpm = s.rpm;
-    }
 
     // Best lap that completes inside [startUtc, endUtc], falling back to session best lap
     let lapObj = null;
     let lapRef = null;
     for (let i = 0; i < this.lapCompletions.length; i++) {
       const c = this.lapCompletions[i];
-      if (c.utcSec >= startUtc && c.utcSec <= endUtc + 1.0) {
+      if (c.utcSec >= startUtc && c.utcSec <= endUtc + 0.05) {
         if (!lapRef || c.durationSec < lapRef.durationSec) {
           lapRef = c;
           lapObj = this.laps[i] || null;
@@ -109,21 +114,29 @@ export class TelemetryEngine {
     }
 
     // Measure peak telemetry across that full completed lap (so the 4 metrics always match the displayed lap time!)
-    const statLo = lapObj ? Math.max(0, lapObj.startSampleIdx) : lo;
-    const statHi = lapObj ? Math.min(this.samples.length - 1, lapObj.endSampleIdx) : hi;
-    maxSpeedKph = 0;
-    maxBrakeG = 0;
-    maxCornerG = 0;
-    maxCoolantC = 0;
-    maxRpm = 0;
+    const hasValidLapIdx =
+      lapObj &&
+      Number.isInteger(lapObj.startSampleIdx) &&
+      Number.isInteger(lapObj.endSampleIdx) &&
+      lapObj.startSampleIdx >= 0 &&
+      lapObj.endSampleIdx >= lapObj.startSampleIdx &&
+      lapObj.endSampleIdx < this.samples.length;
+    const statLo = hasValidLapIdx ? lapObj.startSampleIdx : lo;
+    const statHi = hasValidLapIdx ? lapObj.endSampleIdx : hi;
+
+    let maxSpeedKph = 0;
+    let maxBrakeG = 0;
+    let maxCornerG = 0;
+    let maxCoolantC = 0;
+    let maxRpm = 0;
     for (let i = statLo; i <= statHi; i++) {
       const s = this.samples[i];
       if (!s) continue;
-      if (s.speedKph > maxSpeedKph) maxSpeedKph = s.speedKph;
-      if (-s.gLon > maxBrakeG) maxBrakeG = -s.gLon;
-      if (Math.abs(s.gLat) > maxCornerG) maxCornerG = Math.abs(s.gLat);
-      if (s.coolantC > maxCoolantC) maxCoolantC = s.coolantC;
-      if (s.rpm > maxRpm) maxRpm = s.rpm;
+      if ((s.speedKph || 0) > maxSpeedKph) maxSpeedKph = s.speedKph;
+      if (-(s.gLon || 0) > maxBrakeG) maxBrakeG = -s.gLon;
+      if (Math.abs(s.gLat || 0) > maxCornerG) maxCornerG = Math.abs(s.gLat);
+      if ((s.coolantC || 0) > maxCoolantC) maxCoolantC = s.coolantC;
+      if ((s.rpm || 0) > maxRpm) maxRpm = s.rpm;
     }
 
     return {
@@ -167,18 +180,28 @@ export class TelemetryEngine {
     const dt = s1.utcSec - s0.utcSec;
     const f = dt > 1e-6 ? Math.max(0, Math.min(1, (utcSec - s0.utcSec) / dt)) : 0;
 
-    // Most recent gear shift event
+    // Most recent gear shift event (binary search over sorted gearEvents)
     let sinceShiftSec = 99;
     let shiftDir = 0;
     let shiftRpm = 0;
-    for (let i = this.gearEvents.length - 1; i >= 0; i--) {
-      const ev = this.gearEvents[i];
-      const d = utcSec - ev.utcSec;
-      if (d >= 0) {
-        sinceShiftSec = d;
+    if (this.gearEvents.length > 0) {
+      let gLo = 0;
+      let gHi = this.gearEvents.length - 1;
+      let foundIdx = -1;
+      while (gLo <= gHi) {
+        const mid = (gLo + gHi) >> 1;
+        if (this.gearEvents[mid].utcSec <= utcSec) {
+          foundIdx = mid;
+          gLo = mid + 1;
+        } else {
+          gHi = mid - 1;
+        }
+      }
+      if (foundIdx >= 0) {
+        const ev = this.gearEvents[foundIdx];
+        sinceShiftSec = utcSec - ev.utcSec;
         shiftDir = ev.dir;
         shiftRpm = ev.rpm;
-        break;
       }
     }
 
@@ -223,21 +246,21 @@ export class TelemetryEngine {
       }
     }
 
-    const speedKph = lerp(s0.speedKph, s1.speedKph, f);
-    const rpm = lerp(s0.rpm, s1.rpm, f);
-    const throttlePct = lerp(s0.throttlePct, s1.throttlePct, f);
-    const brakePct = lerp(s0.brakePct, s1.brakePct, f);
-    const gLon = lerp(s0.gLon, s1.gLon, f);
-    const gLat = lerp(s0.gLat, s1.gLat, f);
+    const speedKph = lerp(s0.speedKph ?? 0, s1.speedKph ?? 0, f);
+    const rpm = lerp(s0.rpm ?? 0, s1.rpm ?? 0, f);
+    const throttlePct = lerp(s0.throttlePct ?? 0, s1.throttlePct ?? 0, f);
+    const brakePct = lerp(s0.brakePct ?? 0, s1.brakePct ?? 0, f);
+    const gLon = lerp(s0.gLon ?? 0, s1.gLon ?? 0, f);
+    const gLat = lerp(s0.gLat ?? 0, s1.gLat ?? 0, f);
     const gTotal = Math.hypot(gLon, gLat);
-    const engineLoad = lerp(s0.engineLoad, s1.engineLoad, f);
+    const engineLoad = lerp(s0.engineLoad ?? 0, s1.engineLoad ?? 0, f);
 
     const syncPct = Math.max(
       40.0,
       Math.min(100.0, 48.0 + (rpm / 6800) * 34.0 + (engineLoad / 100) * 18.0)
     );
 
-    // Collect rolling 5.0s trace history, 1.4s G-tail, 4.0s GPS comet trail, 2.5s Peak-G, and 0.9s coolant alert window
+    // Collect rolling 5.0s trace history, 2.4s G-tail (covers combat envelope release), 4.0s GPS comet trail, 2.5s Peak-G, and 0.9s coolant window
     const traceHistory = [];
     const gTail = [];
     const mapTrail = [];
@@ -247,54 +270,65 @@ export class TelemetryEngine {
     const traceStartUtc = utcSec - 5.0;
     const mapTrailStartUtc = utcSec - 4.0;
     const peakStartUtc = utcSec - 2.5;
-    const gTailStartUtc = utcSec - 1.4;
+    const gTailStartUtc = utcSec - 2.4;
     const coolantWinStartUtc = utcSec - 0.9;
     const startIdx = this.findIndexAtUtc(traceStartUtc);
 
     for (let i = Math.max(0, startIdx); i <= hiIdx; i++) {
       const pt = arr[i];
-      if (pt.utcSec > utcSec) break;
+      if (pt.utcSec >= utcSec - 1e-4) break;
       const ageSec = utcSec - pt.utcSec;
+      const ptThr = pt.throttlePct ?? 0;
+      const ptBrk = pt.brakePct ?? 0;
+      const ptGLon = pt.gLon ?? 0;
+      const ptGLat = pt.gLat ?? 0;
       traceHistory.push({
         ageSec,
-        throttlePct: pt.throttlePct,
-        brakePct: pt.brakePct,
+        throttlePct: ptThr,
+        brakePct: ptBrk,
       });
       if (pt.utcSec >= mapTrailStartUtc && i % 2 === 0) {
         mapTrail.push({ ageSec, lat: pt.lat, lon: pt.lon });
       }
       if (pt.utcSec >= peakStartUtc) {
-        const ptG = Math.hypot(pt.gLon, pt.gLat);
+        const ptG = Math.hypot(ptGLon, ptGLat);
         if (ptG > peakG.gTotal) {
-          peakG = { gLat: pt.gLat, gLon: pt.gLon, gTotal: ptG, ageSec };
+          peakG = { gLat: ptGLat, gLon: ptGLon, gTotal: ptG, ageSec };
         }
       }
       if (pt.utcSec >= gTailStartUtc) {
-        gTail.push({ ageSec, gLat: pt.gLat, gLon: pt.gLon });
+        gTail.push({ ageSec, gLat: ptGLat, gLon: ptGLon });
       }
       if (pt.utcSec >= coolantWinStartUtc) {
-        coolantWindow.push({ ageSec, coolantC: pt.coolantC });
+        coolantWindow.push({ ageSec, coolantC: pt.coolantC ?? 0 });
       }
     }
-    const curLat = lerp(s0.lat, s1.lat, f);
-    const curLon = lerp(s0.lon, s1.lon, f);
-    const curCoolantC = Math.round(lerp(s0.coolantC, s1.coolantC, f));
+    const curLat = lerp(s0.lat ?? 0, s1.lat ?? 0, f);
+    const curLon = lerp(s0.lon ?? 0, s1.lon ?? 0, f);
+    const curCoolantC = Math.round(lerp(s0.coolantC ?? 0, s1.coolantC ?? 0, f));
     traceHistory.push({ ageSec: 0, throttlePct, brakePct });
     mapTrail.push({ ageSec: 0, lat: curLat, lon: curLon });
     gTail.push({ ageSec: 0, gLat, gLon });
     coolantWindow.push({ ageSec: 0, coolantC: curCoolantC });
 
-    // Synchronize live delta with lapHold (during 4s S/F hold, freeze finished lap's delta!)
-    let hasDelta = false;
-    let deltaSec = 0;
+    // Separate live delta from lapHold so disabling lapHoldFx in HUD still shows accurate live delta!
+    let hasLiveDelta = false;
+    let liveDeltaSec = 0;
+    if (activeLap && typeof s0.deltaSec === 'number' && typeof s1.deltaSec === 'number') {
+      hasLiveDelta = true;
+      liveDeltaSec = lerp(s0.deltaSec, s1.deltaSec, f);
+    }
+
+    let hasDelta = hasLiveDelta;
+    let deltaSec = liveDeltaSec;
     if (lapHold) {
       if (typeof lapHold.deltaVsPrevBest === 'number') {
         hasDelta = true;
         deltaSec = lapHold.deltaVsPrevBest;
+      } else {
+        hasDelta = false;
+        deltaSec = 0;
       }
-    } else if (activeLap && typeof s0.deltaSec === 'number' && typeof s1.deltaSec === 'number') {
-      hasDelta = true;
-      deltaSec = lerp(s0.deltaSec, s1.deltaSec, f);
     }
 
     return {
@@ -302,25 +336,25 @@ export class TelemetryEngine {
       clipElapsedSec,
       utcSec,
       inBounds: utcSec >= arr[0].utcSec - 0.5 && utcSec <= arr[arr.length - 1].utcSec + 0.5,
-      sats: s1.sats,
+      sats: s1.sats ?? 0,
       lat: curLat,
       lon: curLon,
-      heading: lerpAngleDeg(s0.heading, s1.heading, f),
+      heading: lerpAngleDeg(s0.heading ?? 0, s1.heading ?? 0, f),
       speedKph,
       rpm,
-      gear: f < 0.5 ? s0.gear : s1.gear,
+      gear: (f < 0.5 ? s0.gear : s1.gear) ?? 0,
       sinceShiftSec,
       shiftDir,
       shiftRpm,
       throttlePct,
       brakePct,
-      brakeDerived: s1.brakeDerived,
+      brakeDerived: Boolean(s1.brakeDerived),
       gLon,
       gLat,
       gTotal,
       peakG,
       coolantC: curCoolantC,
-      intakeC: Math.round(lerp(s0.intakeC, s1.intakeC, f)),
+      intakeC: Math.round(lerp(s0.intakeC ?? 0, s1.intakeC ?? 0, f)),
       engineLoad: Math.round(engineLoad),
       syncPct,
       lapNumber: activeLap ? activeLap.lapNumber : 0,
@@ -328,6 +362,8 @@ export class TelemetryEngine {
       bestLapSec: bestSoFarSec,
       hasDelta,
       deltaSec,
+      hasLiveDelta,
+      liveDeltaSec,
       lapHold,
       completedLaps,
       traceHistory,
