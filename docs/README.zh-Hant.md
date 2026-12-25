@@ -15,7 +15,7 @@
   瀏覽器 60fps 即時曲面預覽 · 原生多執行緒 Skia + FFmpeg 極速導出 · 免無頭瀏覽器。
 </p>
 
-https://github.com/user-attachments/assets/16edacb3-9f71-4561-b51e-31cfa5412f98
+https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
 
 ---
 

@@ -15,7 +15,7 @@
   60fps WebGL 곡면 프리뷰 · 멀티스레드 Skia + FFmpeg 고속 내보내기 · 헤드리스 브라우저 불필요.
 </p>
 
-https://github.com/user-attachments/assets/16edacb3-9f71-4561-b51e-31cfa5412f98
+https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
 
 ---
 
