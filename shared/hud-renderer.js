@@ -902,6 +902,291 @@ export class EvaHudRenderer {
     ctx.restore();
   }
 
+  /**
+   * SPATIAL FX #1: Far-Plane 3D Perspective Pitch Ladder & Roll Horizon (0.32x optical depth).
+   * Keeps the central 370px track sightline 100% unobstructed while creating immediate
+   * foreground-vs-windshield 3D spatial separation!
+   */
+  renderSpatialHorizon(ctx, frame, theme, opacity, brkIntensity) {
+    const pal = theme.palette;
+    const typ = theme.typography;
+    const softLat = Math.tanh(frame.gLat / 1.15);
+    const softLon = Math.tanh(frame.gLon / 1.15);
+    const rollRad = (-softLat * 5.2 * Math.PI) / 180;
+    const pitchY = -softLon * 52;
+    const col = brkIntensity > 0.45 ? pal.danger : pal.primary;
+
+    ctx.save();
+    ctx.translate(960, 500 + pitchY);
+    ctx.rotate(rollRad);
+
+    // Clear central racing-line window: left rails at [-290..-188], right rails at [+188..+290]
+    const innerX = 188;
+    const outerX = 286;
+
+    ctx.lineCap = 'square';
+    const strokePair = (drawPath, alpha, width, dashed = false) => {
+      ctx.save();
+      if (dashed) ctx.setLineDash([7, 5]);
+      // Subtle dark optical backing so horizon stays crisp even against bright sky
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.strokeStyle = 'rgba(0, 8, 18, 0.85)';
+      ctx.lineWidth = width + 2.2;
+      drawPath();
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = width;
+      drawPath();
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // 0° Primary Horizon Wings
+    strokePair(
+      () => {
+        ctx.beginPath();
+        ctx.moveTo(-outerX, 0);
+        ctx.lineTo(-innerX, 0);
+        ctx.lineTo(-innerX, 10);
+        ctx.moveTo(outerX, 0);
+        ctx.lineTo(innerX, 0);
+        ctx.lineTo(innerX, 10);
+      },
+      0.52 * opacity,
+      1.8
+    );
+
+    // +5° / +10° (solid) and -5° / -10° (dashed) pitch rungs
+    const rungs = [
+      { deg: 10, y: -108, w: 56, dashed: false },
+      { deg: 5, y: -54, w: 40, dashed: false },
+      { deg: -5, y: 54, w: 40, dashed: true },
+      { deg: -10, y: 108, w: 56, dashed: true },
+    ];
+    for (const r of rungs) {
+      const tipDir = r.deg > 0 ? 7 : -7;
+      strokePair(
+        () => {
+          ctx.beginPath();
+          ctx.moveTo(-innerX - r.w, r.y);
+          ctx.lineTo(-innerX, r.y);
+          ctx.lineTo(-innerX, r.y + tipDir);
+          ctx.moveTo(innerX + r.w, r.y);
+          ctx.lineTo(innerX, r.y);
+          ctx.lineTo(innerX, r.y + tipDir);
+        },
+        (Math.abs(r.deg) === 5 ? 0.40 : 0.30) * opacity,
+        1.4,
+        r.dashed
+      );
+
+      if (Math.abs(r.deg) === 10) {
+        ctx.save();
+        ctx.globalAlpha = 0.52 * opacity;
+        ctx.font = `700 12px ${typ.monoFont}`;
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = 'rgba(0, 6, 16, 0.85)';
+        ctx.fillStyle = col;
+        const lbl = r.deg > 0 ? '+10' : '-10';
+        ctx.textAlign = 'right';
+        ctx.strokeText(lbl, -innerX - r.w - 6, r.y + 4);
+        ctx.fillText(lbl, -innerX - r.w - 6, r.y + 4);
+        ctx.textAlign = 'left';
+        ctx.strokeText(lbl, innerX + r.w + 6, r.y + 4);
+        ctx.fillText(lbl, innerX + r.w + 6, r.y + 4);
+        ctx.restore();
+      }
+    }
+
+    // Top roll-bank subtle scale arc (-15° .. +15°)
+    const arcR = 232;
+    strokePair(
+      () => {
+        ctx.beginPath();
+        ctx.arc(0, 0, arcR, -Math.PI / 2 - 0.28, -Math.PI / 2 + 0.28);
+        for (const deg of [-15, -10, -5, 0, 5, 10, 15]) {
+          const a = -Math.PI / 2 + (deg * Math.PI) / 180;
+          const len = deg === 0 ? 10 : 6;
+          ctx.moveTo(Math.cos(a) * arcR, Math.sin(a) * arcR);
+          ctx.lineTo(Math.cos(a) * (arcR + len), Math.sin(a) * (arcR + len));
+        }
+      },
+      0.38 * opacity,
+      1.4
+    );
+    ctx.restore();
+  }
+
+  /**
+   * SPATIAL FX #3: Heavy Braking A.T. FIELD Octagonal Perspective Barrier.
+   * Blooms ahead of the hood under hard braking (-0.68G+), keeping center track clear!
+   */
+  renderSpatialAtField(ctx, frame, theme, opacity) {
+    const atRaw = Math.max(
+      clamp01((-frame.gLon - 0.65) / 0.45),
+      clamp01((frame.brakePct - 58) / 38) * 0.85
+    );
+    const speedGate = clamp01((frame.speedKph - 40) / 35);
+    const intensity = atRaw * speedGate;
+    if (intensity <= 0.02) return;
+
+    const typ = theme.typography;
+    const t = frame.videoTimeSec;
+    const cx = 960;
+    const cy = 492;
+    const atGold = '#FFA622';
+    const atBright = '#FFE28A';
+
+    const drawOctagon = (rx, ry) => {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI / 8) + (i * Math.PI) / 4;
+        const px = cx + Math.cos(a) * rx;
+        const py = cy + Math.sin(a) * ry;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
+
+    ctx.save();
+    // 3 expanding concentric octagonal AT-Field perspective ripples
+    for (let ring = 0; ring < 3; ring++) {
+      const p = (t * 1.75 + ring / 3) % 1;
+      const ease = 1 - Math.pow(1 - p, 2);
+      const rx = 210 + ease * 310;
+      const ry = rx * 0.66;
+      const ringAlpha = Math.sin(p * Math.PI) * (0.74 - ring * 0.08) * intensity * opacity;
+      if (ringAlpha <= 0.01) continue;
+
+      // Outer golden field edge with crisp dark halo for daytime visibility
+      ctx.save();
+      ctx.globalAlpha = ringAlpha * 0.52;
+      ctx.strokeStyle = 'rgba(24, 10, 0, 0.85)';
+      ctx.lineWidth = 5.4 - ease * 1.4;
+      drawOctagon(rx, ry);
+      ctx.stroke();
+
+      ctx.globalAlpha = ringAlpha;
+      ctx.strokeStyle = ring === 0 ? atBright : atGold;
+      ctx.shadowColor = atGold;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 3.4 - ease * 1.3;
+      drawOctagon(rx, ry);
+      ctx.stroke();
+
+      // Inner paired octagon shimmer line (pure EVA AT-Field signature!)
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = ringAlpha * 0.55;
+      ctx.strokeStyle = atBright;
+      ctx.lineWidth = 1.2;
+      drawOctagon(rx * 0.94, ry * 0.94);
+      ctx.stroke();
+
+      // Subtle glowing corner lattice ticks at the 8 vertices
+      ctx.globalAlpha = ringAlpha * 0.72;
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI / 8) + (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * rx * 0.90, cy + Math.sin(a) * ry * 0.90);
+        ctx.lineTo(cx + Math.cos(a) * rx * 1.03, cy + Math.sin(a) * ry * 1.03);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Subtle far-plane A.T. FIELD tactical indicator cleanly positioned on dark top console below DECEL
+    if (intensity > 0.25) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.88, intensity * 0.95) * opacity;
+      this.drawHudText(ctx, `A.T. FIELD // 制動力場展開 ${Math.round(intensity * 100)}%`, cx, 72, {
+        font: typ.numericFont,
+        size: 15,
+        scaleX: 1.02,
+        color: atBright,
+        glow: atGold,
+        glowBlur: 10,
+        align: 'center',
+        weight: '700',
+      });
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /**
+   * SPATIAL FX #4: Deterministic Speed-Driven 3D Depth LCL Particles.
+   * Uses monotonic cumulative distance (`frame.cumDistM`) so particles fly forward smoothly
+   * at true physical speed without ever reversing during braking, and stay 100% deterministic
+   * across parallel Skia worker threads!
+   */
+  renderSpatialParticles(ctx, frame, theme, opacity, brkIntensity) {
+    const pal = theme.palette;
+    const dist = frame.cumDistM || 0;
+    const t = frame.videoTimeSec;
+    const speedNorm = clamp01(frame.speedKph / 170);
+    const travelPhase = dist * 0.011 + t * 0.045;
+    const cx = 960;
+    const cy = 500;
+    const count = 46;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    const baseCol = brkIntensity > 0.5 ? pal.accentWarm : pal.primary;
+    const brightCol = brkIntensity > 0.5 ? '#FFE5B8' : pal.primaryBright;
+
+    for (let i = 0; i < count; i++) {
+      const seedA = detNoise(i * 19.3 + 4.1);
+      const seedB = detNoise(i * 37.7 + 11.9);
+      const seedC = (detNoise(i * 71.1 + 2.7) + 1) * 0.5;
+      const angle = (i / count) * Math.PI * 2 + seedA * 0.14;
+      // Keep particles in the peripheral cockpit ring (never right in the center racing line)
+      const rRing = 155 + Math.abs(seedB) * 145;
+      const speedMult = 0.72 + seedC * 0.56;
+
+      // z flows smoothly from 1.0 (far) -> 0.10 (near camera)
+      const zFrac = (seedC - travelPhase * speedMult) % 1;
+      const z = 0.10 + ((zFrac + 1) % 1) * 0.90;
+      const invZ = 1 / z;
+      const nearness = clamp01((1 - z) / 0.9);
+
+      // Lateral & longitudinal G bend the 3D flight tunnel
+      const bendX = -frame.gLat * nearness * nearness * 135;
+      const bendY = -frame.gLon * nearness * nearness * 55;
+
+      const x1 = cx + Math.cos(angle) * rRing * invZ * 0.58 + bendX;
+      const y1 = cy + Math.sin(angle) * rRing * invZ * 0.36 + bendY;
+      if (x1 < -60 || x1 > 1980 || y1 < -60 || y1 > 1140) continue;
+      // Skip if too close to dead center
+      if (Math.hypot((x1 - cx) * 0.75, y1 - cy) < 220) continue;
+
+      // Trail tail point slightly further back in Z
+      const streakDz = 0.02 + speedNorm * 0.085;
+      const zPrev = Math.min(1.0, z + streakDz);
+      const invZp = 1 / zPrev;
+      const nearPrev = clamp01((1 - zPrev) / 0.9);
+      const x0 = cx + Math.cos(angle) * rRing * invZp * 0.58 - frame.gLat * nearPrev * nearPrev * 135;
+      const y0 = cy + Math.sin(angle) * rRing * invZp * 0.36 - frame.gLon * nearPrev * nearPrev * 55;
+
+      // Smooth fade-in from far distance and fade-out right before camera pass
+      const fade = Math.sin(nearness * Math.PI);
+      const alpha = fade * (0.20 + 0.34 * speedNorm) * opacity;
+      if (alpha <= 0.015) continue;
+
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = i % 3 === 0 ? brightCol : baseCol;
+      ctx.lineWidth = 1.0 + nearness * 1.9;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   renderCockpitReticle(ctx, frame, theme, opacity, brkIntensity) {
     ctx.save();
     ctx.globalAlpha = opacity * 0.76;
@@ -1000,6 +1285,17 @@ export class EvaHudRenderer {
     const fxEnabled = config.combatFx ?? theme.chrome.combatFx ?? true;
     const apexFxEnabled = config.apexFx ?? fxEnabled;
     const shiftFxEnabled = config.shiftFx ?? fxEnabled;
+    const spatialHorizon = config.spatialHorizon !== false;
+    const spatialMap3d = config.spatialMap3d !== false;
+    const spatialAtField = config.spatialAtField !== false;
+    const spatialParticles = config.spatialParticles !== false;
+    const spatialDepthGhost = config.spatialDepthGhost !== false;
+
+    // Holographic Z-Depth Glass Ghost offset (separates dynamically under G-force!)
+    const ghostX = spatialDepthGhost ? Math.max(-9, Math.min(9, -motion.dx * 0.14 - 2.4)) : 0;
+    const ghostY = spatialDepthGhost ? Math.max(-9, Math.min(9, -motion.dy * 0.14 + 2.4)) : 0;
+    this._depthGhost = { enabled: spatialDepthGhost, x: ghostX, y: ghostY };
+    this._spatialMap3d = spatialMap3d;
 
     const thrIntensity =
       fxEnabled && frame.speedKph > 45
@@ -1040,6 +1336,21 @@ export class EvaHudRenderer {
     if (bootT < 1.25) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
         this.renderBootSequenceBanner(ctx, bootT, theme);
+      });
+    }
+
+    // PLANE -1 (Deep Optical Space): 3D Speed-Driven LCL Particles + 3D Perspective Pitch Horizon + Braking A.T. Field
+    if (spatialParticles && alphaReticle > 0.01) {
+      this.renderSpatialParticles(ctx, frame, theme, alphaReticle, brkIntensity);
+    }
+    if (spatialHorizon && alphaReticle > 0.01) {
+      this.withParallaxLayer(ctx, motion, pDepth.reticle * 0.72, () => {
+        this.renderSpatialHorizon(ctx, frame, theme, alphaReticle, brkIntensity);
+      });
+    }
+    if (spatialAtField && alphaReticle > 0.01) {
+      this.withParallaxLayer(ctx, motion, pDepth.reticle, () => {
+        this.renderSpatialAtField(ctx, frame, theme, alphaReticle);
       });
     }
 
@@ -1251,6 +1562,29 @@ export class EvaHudRenderer {
       const cut = 14;
 
       ctx.save();
+      // SPATIAL FX #5: Back-plane Z-depth hologram wireframe echo behind MAGI octagon!
+      if (this._depthGhost?.enabled) {
+        const gxOff = this._depthGhost.x * 0.75;
+        const gyOff = this._depthGhost.y * 0.75;
+        ctx.save();
+        ctx.translate(gxOff, gyOff);
+        ctx.beginPath();
+        ctx.moveTo(nx + cut, nodeY);
+        ctx.lineTo(nx + nodeW - cut, nodeY);
+        ctx.lineTo(nx + nodeW, nodeY + cut);
+        ctx.lineTo(nx + nodeW, nodeY + nodeH - cut);
+        ctx.lineTo(nx + nodeW - cut, nodeY + nodeH);
+        ctx.lineTo(nx + cut, nodeY + nodeH);
+        ctx.lineTo(nx, nodeY + nodeH - cut);
+        ctx.lineTo(nx, nodeY + cut);
+        ctx.closePath();
+        ctx.globalAlpha = 0.24 * st.opacity;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.beginPath();
       ctx.moveTo(nx + cut, nodeY);
       ctx.lineTo(nx + nodeW - cut, nodeY);
@@ -1402,22 +1736,84 @@ export class EvaHudRenderer {
     ctx.stroke();
     ctx.restore();
 
-    // Left: Speed/Braking Thermal Track Outline + 4s Glowing Comet Trail
+    // Left: Speed/Braking Thermal Track Outline (2D Flat OR 3D Tilted Hologram Table!) + 4s Glowing Comet Trail
     const mapX = x + 16;
     const mapY = y + 52;
     const mapW = 266;
     const mapH = 212;
+    const map3d = this._spatialMap3d !== false;
 
     ctx.save();
     this.ensureTrackProjection(track, mapX, mapY, mapW, mapH);
 
+    // 3D perspective hologram table projection helper (recedes toward top, widens near bottom!)
+    const mcx = mapX + mapW / 2;
+    const mcy = mapY + mapH / 2 + (map3d ? 10 : 0);
+    const toMapPt = (px, py) => {
+      if (!map3d) return { x: px, y: py };
+      const u = (px - mcx) / (mapW * 0.5);
+      const v = (py - (mapY + mapH * 0.5)) / (mapH * 0.5);
+      const uTilt = u + Math.tanh(frame.gLat / 1.4) * 0.045;
+      const vTilt = v + Math.tanh(frame.gLon / 1.4) * 0.035;
+      const persp = 0.84 + (vTilt + 1) * 0.13; // 0.84x at far top -> 1.10x at near bottom
+      return {
+        x: mcx + uTilt * (mapW * 0.48) * persp,
+        y: mcy + vTilt * (mapH * 0.37) * persp,
+      };
+    };
+
     if (this.mapPoints.length > 2) {
+      // SPATIAL FX #2: Subtle receding 3D Hologram Table grid floor + floating drop-shadow!
+      if (map3d) {
+        ctx.save();
+        ctx.strokeStyle = pal.primary;
+        ctx.lineWidth = 1.0;
+        const gSteps = 4;
+        for (let i = 0; i <= gSteps; i++) {
+          const frac = i / gSteps;
+          const gyLine = mapY + 8 + frac * (mapH - 16);
+          const gl = toMapPt(mapX + 10, gyLine);
+          const gr = toMapPt(mapX + mapW - 10, gyLine);
+          ctx.globalAlpha = (0.14 + frac * 0.14) * opacity;
+          ctx.beginPath();
+          ctx.moveTo(gl.x, gl.y + 11);
+          ctx.lineTo(gr.x, gr.y + 11);
+          ctx.stroke();
+
+          const gxLine = mapX + 10 + frac * (mapW - 20);
+          const gt = toMapPt(gxLine, mapY + 8);
+          const gb = toMapPt(gxLine, mapY + mapH - 8);
+          ctx.globalAlpha = 0.18 * opacity;
+          ctx.beginPath();
+          ctx.moveTo(gt.x, gt.y + 11);
+          ctx.lineTo(gb.x, gb.y + 11);
+          ctx.stroke();
+        }
+        // Floating hologram ground shadow (+11px below track plane)
+        ctx.globalAlpha = 0.24 * opacity;
+        ctx.beginPath();
+        this.mapPoints.forEach((p, idx) => {
+          const q = toMapPt(p.x, p.y);
+          if (idx === 0) ctx.moveTo(q.x, q.y + 11);
+          else ctx.lineTo(q.x, q.y + 11);
+        });
+        ctx.closePath();
+        ctx.strokeStyle = pal.primary;
+        ctx.lineWidth = 4.2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Dark road contour halo
       ctx.beginPath();
-      this.mapPoints.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      this.mapPoints.forEach((p, idx) => {
+        const q = toMapPt(p.x, p.y);
+        if (idx === 0) ctx.moveTo(q.x, q.y);
+        else ctx.lineTo(q.x, q.y);
+      });
       ctx.closePath();
       ctx.strokeStyle = 'rgba(0, 4, 10, 0.88)';
-      ctx.lineWidth = 10.5;
+      ctx.lineWidth = 10.0;
       ctx.lineJoin = 'round';
       ctx.stroke();
 
@@ -1428,14 +1824,16 @@ export class EvaHudRenderer {
         for (let i = 1; i < this.mapPoints.length; i++) {
           const p0 = this.mapPoints[i - 1];
           const p1 = this.mapPoints[i];
+          const q0 = toMapPt(p0.x, p0.y);
+          const q1 = toMapPt(p1.x, p1.y);
           let segCol = pal.primary;
           if (p1.gLon < -0.35) segCol = pal.danger; // Heavy braking zone
           else if (p1.speedKph < 85) segCol = pal.accentYellow; // Slow apex
           else if (p1.speedKph > 142) segCol = pal.primaryBright; // High-speed straight
           ctx.strokeStyle = segCol;
           ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.lineTo(p1.x, p1.y);
+          ctx.moveTo(q0.x, q0.y);
+          ctx.lineTo(q1.x, q1.y);
           ctx.stroke();
         }
       } else {
@@ -1453,8 +1851,10 @@ export class EvaHudRenderer {
         ctx.lineCap = 'round';
         for (let i = 1; i < trail.length; i++) {
           const a = Math.max(0.08, 1 - trail[i].ageSec / 4.0);
-          const q0 = this.project(trail[i - 1].lat, trail[i - 1].lon);
-          const q1 = this.project(trail[i].lat, trail[i].lon);
+          const r0 = this.project(trail[i - 1].lat, trail[i - 1].lon);
+          const r1 = this.project(trail[i].lat, trail[i].lon);
+          const q0 = toMapPt(r0.x, r0.y);
+          const q1 = toMapPt(r1.x, r1.y);
           ctx.strokeStyle = '#FFFFFF';
           ctx.globalAlpha = a * 0.85 * opacity;
           ctx.lineWidth = 2.0 + a * 3.5;
@@ -1468,33 +1868,70 @@ export class EvaHudRenderer {
 
       // Start/Finish gate tick
       if (this.sfPoint) {
+        const sfA = toMapPt(this.sfPoint.x - this.sfNormal.x * 13, this.sfPoint.y - this.sfNormal.y * 13);
+        const sfB = toMapPt(this.sfPoint.x + this.sfNormal.x * 13, this.sfPoint.y + this.sfNormal.y * 13);
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 4.2;
+        ctx.lineWidth = 4.0;
         ctx.beginPath();
-        ctx.moveTo(this.sfPoint.x - this.sfNormal.x * 13, this.sfPoint.y - this.sfNormal.y * 13);
-        ctx.lineTo(this.sfPoint.x + this.sfNormal.x * 13, this.sfPoint.y + this.sfNormal.y * 13);
+        ctx.moveTo(sfA.x, sfA.y);
+        ctx.lineTo(sfB.x, sfB.y);
         ctx.stroke();
       }
 
-      // Live EVA position dot
+      // Live EVA position dot + 3D Hologram Beacon Pillar!
       if (this.project) {
-        const cur = this.project(frame.lat, frame.lon);
+        const rawCur = this.project(frame.lat, frame.lon);
+        const cur = toMapPt(rawCur.x, rawCur.y);
         const pulse = (frame.videoTimeSec * 1.4) % 1;
+
+        // Expanding tilted ripple ring in the 3D hologram plane
+        ctx.save();
         ctx.beginPath();
-        ctx.arc(cur.x, cur.y, 7 + pulse * 15, 0, Math.PI * 2);
+        const rRipple = 7 + pulse * 17;
+        ctx.ellipse(cur.x, cur.y, rRipple, map3d ? rRipple * 0.62 : rRipple, 0, 0, Math.PI * 2);
         ctx.strokeStyle = pal.danger;
-        ctx.globalAlpha = (1 - pulse) * 0.85 * opacity;
+        ctx.globalAlpha = (1 - pulse) * 0.88 * opacity;
         ctx.lineWidth = 2.0;
         ctx.stroke();
-        ctx.globalAlpha = opacity;
+        ctx.restore();
+
+        if (map3d) {
+          // Vertical glowing hologram beacon beam rising straight UP from the tilted track!
+          const beamH = 26;
+          const beamGrad = ctx.createLinearGradient(cur.x, cur.y, cur.x, cur.y - beamH);
+          beamGrad.addColorStop(0, pal.danger);
+          beamGrad.addColorStop(0.55, '#FF8890');
+          beamGrad.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
+          ctx.save();
+          ctx.strokeStyle = beamGrad;
+          ctx.lineWidth = 2.6;
+          ctx.shadowColor = pal.danger;
+          ctx.shadowBlur = 10 * gs;
+          ctx.beginPath();
+          ctx.moveTo(cur.x, cur.y);
+          ctx.lineTo(cur.x, cur.y - beamH);
+          ctx.stroke();
+
+          // Glowing diamond beacon cap at the top of the 3D pillar
+          const topY = cur.y - beamH;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.moveTo(cur.x, topY - 5);
+          ctx.lineTo(cur.x + 4.2, topY);
+          ctx.lineTo(cur.x, topY + 5);
+          ctx.lineTo(cur.x - 4.2, topY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
 
         ctx.beginPath();
-        ctx.arc(cur.x, cur.y, 6.8, 0, Math.PI * 2);
+        ctx.arc(cur.x, cur.y, 5.8, 0, Math.PI * 2);
         ctx.fillStyle = '#FFFFFF';
         ctx.shadowColor = pal.danger;
         ctx.shadowBlur = 14 * gs;
         ctx.fill();
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 2.4;
         ctx.strokeStyle = pal.danger;
         ctx.stroke();
       }
@@ -1538,6 +1975,27 @@ export class EvaHudRenderer {
       weight: '900',
       glowStrength: gs,
     });
+
+    // SPATIAL FX #5: Subtle back-plane holographic Z-ghost behind 7-Segment Lap Timer
+    if (this._depthGhost?.enabled) {
+      ctx.save();
+      ctx.globalAlpha = 0.22 * opacity;
+      this.drawSevenSegString(
+        ctx,
+        lapStr,
+        tx + this._depthGhost.x * 0.8,
+        ty + 32 + this._depthGhost.y * 0.8,
+        27,
+        54,
+        5.2,
+        8.2,
+        timerGlow,
+        'rgba(0,0,0,0)',
+        timerGlow,
+        0
+      );
+      ctx.restore();
+    }
 
     this.drawSevenSegString(
       ctx,
@@ -1885,6 +2343,16 @@ export class EvaHudRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
+
+    // SPATIAL FX #5: Dynamic Z-Depth Hologram Glass Ghost behind hero Gear digit!
+    if (this._depthGhost?.enabled) {
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = gearColor;
+      ctx.fillText(gearStr, this._depthGhost.x * 1.25, this._depthGhost.y * 1.25);
+      ctx.restore();
+    }
+
     ctx.lineWidth = 8;
     ctx.strokeStyle = 'rgba(0, 4, 12, 0.9)';
     ctx.strokeText(gearStr, 0, 0);
@@ -1953,6 +2421,27 @@ export class EvaHudRenderer {
       weight: '800',
       glowStrength: gs,
     });
+    if (this._depthGhost?.enabled) {
+      ctx.save();
+      ctx.globalAlpha = 0.25 * st.opacity;
+      this.drawHudText(
+        ctx,
+        String(Math.round(frame.speedKph)),
+        mx + this._depthGhost.x * 1.0,
+        my + 98 + this._depthGhost.y * 1.0,
+        {
+          font: typ.numericFont,
+          size: 98,
+          scaleX: 0.95,
+          color: st.brkIntensity > 0.45 ? pal.danger : pal.primary,
+          weight: '700',
+          halo: false,
+          glowStrength: 0,
+        }
+      );
+      ctx.restore();
+    }
+
     this.drawHudText(ctx, String(Math.round(frame.speedKph)), mx, my + 98, {
       font: typ.numericFont,
       size: 98,

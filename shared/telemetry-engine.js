@@ -22,6 +22,16 @@ export class TelemetryEngine {
     this.videoStartUtcSec = payload.video?.videoStartUtcSec ?? this.meta.startUtcSec;
     this.bestLap = this.bestLapIndex >= 0 ? this.laps[this.bestLapIndex] : null;
 
+    // 0. Precompute monotonic cumulative distance (meters) for smooth, deterministic 3D depth particles
+    this.cumDistM = new Float64Array(this.samples.length);
+    let distAcc = 0;
+    for (let i = 1; i < this.samples.length; i++) {
+      const dt = Math.max(0, Math.min(1.0, this.samples[i].utcSec - this.samples[i - 1].utcSec));
+      const avgMps = ((this.samples[i - 1].speedKph + this.samples[i].speedKph) * 0.5) / 3.6;
+      distAcc += avgMps * dt;
+      this.cumDistM[i] = distAcc;
+    }
+
     // 1. Pre-detect gear change events (direction + RPM for Upshift Wave & Downshift Rev-Match FX!)
     this.gearEvents = [];
     for (let i = 1; i < this.samples.length; i++) {
@@ -203,6 +213,8 @@ export class TelemetryEngine {
     });
 
     const speedKph = lerp(s0.speedKph, s1.speedKph, f);
+    const cumDistM =
+      this.cumDistM.length > hiIdx ? lerp(this.cumDistM[loIdx], this.cumDistM[hiIdx], f) : 0;
     const rpm = lerp(s0.rpm, s1.rpm, f);
     const throttlePct = lerp(s0.throttlePct, s1.throttlePct, f);
     const brakePct = lerp(s0.brakePct, s1.brakePct, f);
@@ -273,6 +285,7 @@ export class TelemetryEngine {
       lon: curLon,
       heading: lerpAngleDeg(s0.heading, s1.heading, f),
       speedKph,
+      cumDistM,
       rpm,
       gear: f < 0.5 ? s0.gear : s1.gear,
       sinceShiftSec,

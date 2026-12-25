@@ -55,6 +55,11 @@ const chkShiftFx = document.getElementById('chkShiftFx');
 const chkLapHoldFx = document.getElementById('chkLapHoldFx');
 const chkBootIntro = document.getElementById('chkBootIntro');
 const chkReticle = document.getElementById('chkReticle');
+const chkSpatialHorizon = document.getElementById('chkSpatialHorizon');
+const chkSpatialMap3d = document.getElementById('chkSpatialMap3d');
+const chkSpatialAtField = document.getElementById('chkSpatialAtField');
+const chkSpatialParticles = document.getElementById('chkSpatialParticles');
+const chkSpatialDepthGhost = document.getElementById('chkSpatialDepthGhost');
 
 const syncSlider = document.getElementById('syncSlider');
 const syncVal = document.getElementById('syncVal');
@@ -120,6 +125,11 @@ const config = {
   lapHoldFx: savedPrefs.lapHoldFx ?? true,
   bootIntro: savedPrefs.bootIntro ?? true,
   showReticle: savedPrefs.showReticle ?? true,
+  spatialHorizon: savedPrefs.spatialHorizon ?? true,
+  spatialMap3d: savedPrefs.spatialMap3d ?? true,
+  spatialAtField: savedPrefs.spatialAtField ?? true,
+  spatialParticles: savedPrefs.spatialParticles ?? true,
+  spatialDepthGhost: savedPrefs.spatialDepthGhost ?? true,
   syncOffsetSec: 0,
   showMagi: true,
   showMap: true,
@@ -154,6 +164,11 @@ function savePrefs() {
         lapHoldFx: config.lapHoldFx,
         bootIntro: config.bootIntro,
         showReticle: config.showReticle,
+        spatialHorizon: config.spatialHorizon,
+        spatialMap3d: config.spatialMap3d,
+        spatialAtField: config.spatialAtField,
+        spatialParticles: config.spatialParticles,
+        spatialDepthGhost: config.spatialDepthGhost,
         thermalMap: config.thermalMap,
         showSectors: config.showSectors,
         redlineRpm: config.redlineRpm,
@@ -683,6 +698,11 @@ bindToggle(chkShiftFx, 'shiftFx');
 bindToggle(chkLapHoldFx, 'lapHoldFx');
 bindToggle(chkBootIntro, 'bootIntro');
 bindToggle(chkReticle, 'showReticle');
+bindToggle(chkSpatialHorizon, 'spatialHorizon');
+bindToggle(chkSpatialMap3d, 'spatialMap3d');
+bindToggle(chkSpatialAtField, 'spatialAtField');
+bindToggle(chkSpatialParticles, 'spatialParticles');
+bindToggle(chkSpatialDepthGhost, 'spatialDepthGhost');
 bindToggle(chkMagi, 'showMagi', false);
 bindToggle(chkMap, 'showMap', false);
 bindToggle(chkTelemetry, 'showTelemetry', false);
@@ -785,6 +805,11 @@ async function init() {
   chkLapHoldFx.checked = config.lapHoldFx;
   chkBootIntro.checked = config.bootIntro;
   chkReticle.checked = config.showReticle;
+  chkSpatialHorizon.checked = config.spatialHorizon;
+  chkSpatialMap3d.checked = config.spatialMap3d;
+  chkSpatialAtField.checked = config.spatialAtField;
+  chkSpatialParticles.checked = config.spatialParticles;
+  chkSpatialDepthGhost.checked = config.spatialDepthGhost;
   chkThermalMap.checked = config.thermalMap;
   chkSectors.checked = config.showSectors;
   redlineInput.value = String(config.redlineRpm);
