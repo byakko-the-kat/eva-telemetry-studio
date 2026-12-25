@@ -24,6 +24,7 @@ const EXPORTS_DIR = process.env.EXPORTS_DIR
   : path.join(__dirname, 'exports');
 const HISTORY_FILE = path.join(__dirname, '.jobs-history.json');
 const REGISTRY_FILE = path.join(__dirname, '.sessions-registry.json');
+const HIDDEN_FILE = path.join(__dirname, '.hidden-sessions.json');
 const SF_OVERRIDES_FILE = path.join(__dirname, '.sf-overrides.json');
 
 const PORT = Number(process.env.PORT || 4000);
@@ -128,6 +129,40 @@ function saveSessionRegistry(entries) {
   }
 }
 
+function loadHiddenSessions() {
+  if (!fs.existsSync(HIDDEN_FILE)) return [];
+  try {
+    const raw = JSON.parse(fs.readFileSync(HIDDEN_FILE, 'utf8'));
+    return Array.isArray(raw) ? raw.filter((k) => typeof k === 'string' && k.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHiddenSessions(keys) {
+  try {
+    const uniq = [...new Set(keys)];
+    fs.writeFileSync(HIDDEN_FILE, JSON.stringify(uniq, null, 2) + '\n', 'utf8');
+  } catch (err) {
+    console.warn('Failed to save hidden sessions:', err.message);
+  }
+}
+
+function sessionKeyFor(mp4Path, vboPath) {
+  const m = mp4Path ? path.resolve(mp4Path) : '';
+  const v = vboPath ? path.resolve(vboPath) : 'gopro-gpmf';
+  return `${m}|${v}`;
+}
+
+function detectSourceKind(vboPath, isDemo = false) {
+  if (isDemo) return 'demo';
+  if (!vboPath) return 'gpmf';
+  const ext = path.extname(vboPath).toLowerCase();
+  if (ext === '.gpx') return 'gpx';
+  if (ext === '.csv') return 'csv';
+  return 'vbo';
+}
+
 function pickMacOsPath(kind) {
   return new Promise((resolve, reject) => {
     if (process.platform !== 'darwin') {
@@ -159,23 +194,27 @@ function discoverProjects(forceRefresh = false) {
   const projects = [];
   const seen = new Set();
   const usedIds = new Set();
+  const hiddenSet = new Set(loadHiddenSessions());
   const skipDirs = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports', 'themes', 'public', 'shared', 'demo']);
 
   // 1. User-imported local sessions from .sessions-registry.json (shown first!)
   for (const item of loadSessionRegistry()) {
-    const key = `${item.mp4Path}|${item.vboPath || 'gopro-gpmf'}`;
+    const mp4Resolved = path.resolve(item.mp4Path);
+    const vboResolved = item.vboPath ? path.resolve(item.vboPath) : null;
+    const key = sessionKeyFor(mp4Resolved, vboResolved);
     if (seen.has(key)) continue;
     seen.add(key);
     usedIds.add(item.id);
     projects.push({
       id: item.id,
-      label: item.label || path.basename(path.dirname(item.mp4Path)),
-      mp4Path: item.mp4Path,
-      vboPath: item.vboPath || null,
-      mp4Name: path.basename(item.mp4Path),
-      vboName: item.vboPath ? path.basename(item.vboPath) : 'GoPro GPMF (GPS+IMU)',
+      label: item.label || path.basename(path.dirname(mp4Resolved)),
+      mp4Path: mp4Resolved,
+      vboPath: vboResolved,
+      mp4Name: path.basename(mp4Resolved),
+      vboName: vboResolved ? path.basename(vboResolved) : 'GoPro GPMF (GPS+IMU)',
+      sourceKind: detectSourceKind(vboResolved, false),
       imported: true,
-      goproStandalone: !item.vboPath,
+      goproStandalone: !vboResolved,
     });
   }
 
@@ -202,8 +241,8 @@ function discoverProjects(forceRefresh = false) {
     if (mp4s.length && vbos.length) {
       mp4s.sort((a, b) => a.localeCompare(b));
       vbos.sort((a, b) => a.localeCompare(b));
-      const key = `${mp4s[0]}|${vbos[0]}`;
-      if (seen.has(key)) return;
+      const key = sessionKeyFor(mp4s[0], vbos[0]);
+      if (seen.has(key) || hiddenSet.has(key)) return;
       seen.add(key);
       const rel = path.relative(rootBase, dir) || path.basename(dir);
       const baseId = rel.replace(/[^a-zA-Z0-9_-]/g, '_') || 'session';
@@ -216,10 +255,11 @@ function discoverProjects(forceRefresh = false) {
       projects.push({
         id,
         label: rel,
-        mp4Path: mp4s[0],
-        vboPath: vbos[0],
+        mp4Path: path.resolve(mp4s[0]),
+        vboPath: path.resolve(vbos[0]),
         mp4Name: path.basename(mp4s[0]),
         vboName: path.basename(vbos[0]),
+        sourceKind: detectSourceKind(vbos[0], false),
         imported: false,
       });
     }
@@ -239,6 +279,7 @@ function discoverProjects(forceRefresh = false) {
       vboPath: DEMO_VBO_PATH,
       mp4Name: path.basename(DEMO_MP4_PATH),
       vboName: path.basename(DEMO_VBO_PATH),
+      sourceKind: 'demo',
       imported: false,
       isDemo: true,
       hasVideo: true,
@@ -251,6 +292,7 @@ function discoverProjects(forceRefresh = false) {
       vboPath: null,
       mp4Name: 'Built-in Synthetic Demo',
       vboName: '20Hz Simulated',
+      sourceKind: 'demo',
       imported: false,
       isDemo: true,
       hasVideo: false,
@@ -533,9 +575,98 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/projects' && req.method === 'GET') {
       return sendJson(res, 200, {
         projects: discoverProjects(url.searchParams.get('refresh') === '1'),
+        hiddenCount: loadHiddenSessions().length,
         platform: process.platform,
         encoderLabel: process.platform === 'darwin' ? 'VideoToolbox' : 'CPU x264/x265',
       });
+    }
+
+    if (url.pathname === '/api/projects/restore-hidden' && req.method === 'POST') {
+      saveHiddenSessions([]);
+      invalidateProjectsCache();
+      return sendJson(res, 200, {
+        ok: true,
+        projects: discoverProjects(true),
+        hiddenCount: 0,
+      });
+    }
+
+    if (url.pathname === '/api/projects/inspect' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const result = { video: null, telemetry: null };
+
+        if (body.mp4Path && String(body.mp4Path).trim()) {
+          try {
+            const mp4Path = normalizeUserPath(body.mp4Path);
+            if (!/\.(mp4|mov)$/i.test(mp4Path)) {
+              result.video = { ok: false, reason: 'invalid_ext' };
+            } else if (!fs.existsSync(mp4Path) || !fs.statSync(mp4Path).isFile()) {
+              result.video = { ok: false, reason: 'not_found' };
+            } else {
+              const info = probeGoProVideo(mp4Path);
+              const dir = path.dirname(mp4Path);
+              let siblingTelemetry = null;
+              try {
+                const sibs = fs
+                  .readdirSync(dir)
+                  .filter((f) => !f.startsWith('.') && /\.(vbo|csv|gpx)$/i.test(f))
+                  .sort((a, b) => a.localeCompare(b));
+                if (sibs.length) {
+                  siblingTelemetry = {
+                    path: path.join(dir, sibs[0]),
+                    name: sibs[0],
+                    kind: detectSourceKind(sibs[0], false),
+                  };
+                }
+              } catch {
+                // ignore directory scan error
+              }
+              result.video = {
+                ok: true,
+                path: mp4Path,
+                name: path.basename(mp4Path),
+                suggestedLabel: path.basename(dir) || path.parse(mp4Path).name,
+                width: info.width,
+                height: info.height,
+                fps: info.fps,
+                durationSec: info.durationSec,
+                hasGpmd: info.hasGpmd,
+                syncMethod: info.syncMethod,
+                siblingTelemetry,
+              };
+            }
+          } catch (err) {
+            result.video = { ok: false, reason: 'error', error: err.message };
+          }
+        }
+
+        if (body.vboPath && String(body.vboPath).trim()) {
+          try {
+            const vboPath = normalizeUserPath(body.vboPath);
+            if (!/\.(vbo|csv|gpx)$/i.test(vboPath)) {
+              result.telemetry = { ok: false, reason: 'invalid_ext' };
+            } else if (!fs.existsSync(vboPath) || !fs.statSync(vboPath).isFile()) {
+              result.telemetry = { ok: false, reason: 'not_found' };
+            } else {
+              const stat = fs.statSync(vboPath);
+              result.telemetry = {
+                ok: true,
+                path: vboPath,
+                name: path.basename(vboPath),
+                kind: detectSourceKind(vboPath, false),
+                sizeBytes: stat.size,
+              };
+            }
+          } catch (err) {
+            result.telemetry = { ok: false, reason: 'error', error: err.message };
+          }
+        }
+
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
     }
 
     if (url.pathname === '/api/projects/set-sf' && req.method === 'POST') {
@@ -655,16 +786,24 @@ const server = http.createServer(async (req, res) => {
         const defaultBaseLabel = path.basename(path.dirname(mp4Path)) || path.basename(mp4Path);
         const label = (body.label || (vboPath ? defaultBaseLabel : `${path.parse(mp4Path).name} (GoPro GPMF)`)).trim();
         const id = `imp_${Date.now().toString(36)}`;
+        const key = sessionKeyFor(mp4Path, vboPath);
+        // Unhide if the user is intentionally re-importing a previously hidden session
+        const hidden = loadHiddenSessions().filter((k) => k !== key);
+        saveHiddenSessions(hidden);
         // Preserve unplugged external-drive sessions when updating registry
         const reg = readSessionRegistryRaw().filter(
-          (x) => !(x.mp4Path === mp4Path && (x.vboPath || null) === (vboPath || null))
+          (x) => sessionKeyFor(x.mp4Path, x.vboPath || null) !== key
         );
         const entry = { id, label, mp4Path, vboPath };
         reg.unshift(entry);
         saveSessionRegistry(reg);
         invalidateProjectsCache();
 
-        return sendJson(res, 201, { project: entry, projects: discoverProjects(true) });
+        return sendJson(res, 201, {
+          project: entry,
+          projects: discoverProjects(true),
+          hiddenCount: hidden.length,
+        });
       } catch (err) {
         return sendJson(res, 400, { error: err.message });
       }
@@ -673,15 +812,44 @@ const server = http.createServer(async (req, res) => {
     const projDelMatch = url.pathname.match(/^\/api\/projects\/([a-zA-Z0-9_-]+)$/);
     if (projDelMatch && req.method === 'DELETE') {
       const targetId = projDelMatch[1];
-      const reg = readSessionRegistryRaw();
-      const removed = reg.find((x) => x.id === targetId);
-      const next = reg.filter((x) => x.id !== targetId);
-      if (removed) {
-        projectCache.delete(`${removed.mp4Path}|${removed.vboPath || 'gopro-gpmf'}`);
+      if (targetId === DEMO_PROJECT_ID) {
+        return sendJson(res, 400, { error: 'Built-in Demo session cannot be deleted.' });
       }
-      saveSessionRegistry(next);
+      const currentList = discoverProjects(true);
+      const targetProj = currentList.find((p) => p.id === targetId);
+      const reg = readSessionRegistryRaw();
+      const removedReg = reg.find((x) => x.id === targetId);
+      let changed = false;
+
+      if (removedReg) {
+        const nextReg = reg.filter((x) => x.id !== targetId);
+        saveSessionRegistry(nextReg);
+        const k = sessionKeyFor(removedReg.mp4Path, removedReg.vboPath || null);
+        projectCache.delete(k);
+        // Also hide matching auto-discovered workspace pair so it doesn't pop back after deletion
+        const hidden = loadHiddenSessions();
+        if (!hidden.includes(k)) {
+          hidden.push(k);
+          saveHiddenSessions(hidden);
+        }
+        changed = true;
+      } else if (targetProj && !targetProj.isDemo) {
+        const k = sessionKeyFor(targetProj.mp4Path, targetProj.vboPath || null);
+        projectCache.delete(k);
+        const hidden = loadHiddenSessions();
+        if (!hidden.includes(k)) {
+          hidden.push(k);
+          saveHiddenSessions(hidden);
+        }
+        changed = true;
+      }
+
       invalidateProjectsCache();
-      return sendJson(res, 200, { ok: next.length < reg.length, projects: discoverProjects(true) });
+      return sendJson(res, 200, {
+        ok: changed,
+        projects: discoverProjects(true),
+        hiddenCount: loadHiddenSessions().length,
+      });
     }
 
     if (url.pathname === '/api/telemetry' && req.method === 'GET') {

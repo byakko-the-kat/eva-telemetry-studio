@@ -37,7 +37,15 @@ if (!visorGl.ready) {
 }
 
 const topbarUnitChip = document.getElementById('topbarUnitChip');
-const projectSelect = document.getElementById('projectSelect');
+const sessionTrigger = document.getElementById('sessionTrigger');
+const sessionTriggerBadge = document.getElementById('sessionTriggerBadge');
+const sessionTriggerLabel = document.getElementById('sessionTriggerLabel');
+const sessionPopover = document.getElementById('sessionPopover');
+const sessionPopoverTitle = document.getElementById('sessionPopoverTitle');
+const sessionListEl = document.getElementById('sessionList');
+const refreshSessionsBtn = document.getElementById('refreshSessionsBtn');
+const popoverImportBtn = document.getElementById('popoverImportBtn');
+const restoreHiddenBtn = document.getElementById('restoreHiddenBtn');
 const syncBadge = document.getElementById('syncBadge');
 const syncDetail = document.getElementById('syncDetail');
 const topbarQueuePill = document.getElementById('topbarQueuePill');
@@ -115,9 +123,20 @@ const openImportBtn = document.getElementById('openImportBtn');
 const importDialog = document.getElementById('importDialog');
 const closeImportBtn = document.getElementById('closeImportBtn');
 const cancelImportBtn = document.getElementById('cancelImportBtn');
+const importQuickGrid = document.getElementById('importQuickGrid');
 const pickFolderBtn = document.getElementById('pickFolderBtn');
+const pickQuickVideoBtn = document.getElementById('pickQuickVideoBtn');
 const pickVideoBtn = document.getElementById('pickVideoBtn');
 const pickTelemetryBtn = document.getElementById('pickTelemetryBtn');
+const clearMp4Btn = document.getElementById('clearMp4Btn');
+const clearVboBtn = document.getElementById('clearVboBtn');
+const videoSlot = document.getElementById('videoSlot');
+const telemetrySlot = document.getElementById('telemetrySlot');
+const importVideoStatus = document.getElementById('importVideoStatus');
+const importTelemetryStatus = document.getElementById('importTelemetryStatus');
+const importSiblingBar = document.getElementById('importSiblingBar');
+const importSiblingText = document.getElementById('importSiblingText');
+const applySiblingBtn = document.getElementById('applySiblingBtn');
 const importMp4Input = document.getElementById('importMp4Input');
 const importVboInput = document.getElementById('importVboInput');
 const importLabelInput = document.getElementById('importLabelInput');
@@ -414,6 +433,8 @@ function applyUiLanguage(langCode) {
   updateSyncStatusLabels();
   updateCoolantFHint();
   updateFooterSummary();
+  renderSessionList();
+  updateImportConfirmState();
   lastQueueStructSig = '';
   renderQueueUI(lastJobsSnapshot);
   if (isTourOpen()) renderTourStep();
@@ -1511,7 +1532,7 @@ async function loadProject(projectId) {
     syncBadge.classList.add('error');
     syncBadge.textContent = t().syncLoadFail;
     syncDetail.textContent = err.message || t().syncLoadFail;
-    if (activeProjectId) projectSelect.value = activeProjectId;
+    updateSessionTrigger(activeProjectId);
     return;
   }
   if (seq !== loadSeq) return;
@@ -1523,6 +1544,8 @@ async function loadProject(projectId) {
 
   currentPayload = data;
   activeProjectId = data.project.id;
+  updateSessionTrigger(activeProjectId);
+  renderSessionList();
   // Synthetic 2D fallback mode only when the built-in Demo has no real MP4 video asset
   isDemoSession = Boolean((data.project.isDemo || data.video?.isDemo) && !data.project.hasVideo);
   engine = new TelemetryEngine(data);
@@ -2105,17 +2128,251 @@ function showImportError(msg) {
   }
 }
 
-function populateProjectsSelect(projects, selectedId = null) {
-  projectSelect.innerHTML = '';
-  for (const p of projects) {
-    const opt = document.createElement('option');
-    opt.value = p.id;
-    opt.textContent = `${p.imported ? '★ ' : ''}${p.label} (${p.mp4Name})`;
-    projectSelect.appendChild(opt);
+let availableProjects = [];
+let hiddenSessionsCount = 0;
+let armedDeleteId = null;
+let armedDeleteTimer = null;
+
+function formatKindBadge(kind) {
+  const k = String(kind || 'vbo').toLowerCase();
+  if (k === 'demo') return { text: 'DEMO', cls: 'kind-demo' };
+  if (k === 'gpmf') return { text: 'GPMF', cls: 'kind-gpmf' };
+  if (k === 'csv') return { text: 'CSV', cls: 'kind-csv' };
+  if (k === 'gpx') return { text: 'GPX', cls: 'kind-gpx' };
+  return { text: 'VBO', cls: 'kind-vbo' };
+}
+
+function updateSessionTrigger(selectedId = activeProjectId) {
+  const proj =
+    availableProjects.find((p) => p.id === selectedId) ||
+    availableProjects[0] ||
+    null;
+  if (!proj) {
+    sessionTriggerBadge.textContent = '---';
+    sessionTriggerBadge.className = 'session-badge kind-demo';
+    sessionTriggerLabel.textContent = t().syncNoFiles;
+    return;
   }
-  if (selectedId && projects.some((p) => p.id === selectedId)) {
-    projectSelect.value = selectedId;
+  const badge = formatKindBadge(proj.sourceKind || (proj.isDemo ? 'demo' : proj.goproStandalone ? 'gpmf' : 'vbo'));
+  sessionTriggerBadge.textContent = badge.text;
+  sessionTriggerBadge.className = `session-badge ${badge.cls}`;
+  sessionTriggerLabel.textContent = proj.label;
+  sessionTrigger.title = `${proj.label} (${proj.mp4Name})`;
+}
+
+function clearArmedDelete() {
+  armedDeleteId = null;
+  if (armedDeleteTimer) {
+    clearTimeout(armedDeleteTimer);
+    armedDeleteTimer = null;
   }
+}
+
+function renderSessionList() {
+  if (!sessionListEl) return;
+  const dict = t();
+  sessionPopoverTitle.textContent = dict.sessionListCount(availableProjects.length);
+  sessionListEl.innerHTML = '';
+
+  const localProjects = availableProjects.filter((p) => !p.isDemo);
+  const demoProjects = availableProjects.filter((p) => p.isDemo);
+
+  const appendRow = (p) => {
+    const row = document.createElement('div');
+    row.className = `session-row${p.id === activeProjectId ? ' is-active' : ''}`;
+
+    const mainBtn = document.createElement('button');
+    mainBtn.type = 'button';
+    mainBtn.className = 'session-row-main';
+    mainBtn.addEventListener('click', () => {
+      clearArmedDelete();
+      try {
+        sessionPopover.hidePopover();
+      } catch {
+        // ignore if already closed
+      }
+      if (p.id !== activeProjectId) {
+        loadProject(p.id);
+      }
+    });
+
+    const top = document.createElement('div');
+    top.className = 'session-row-top';
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'session-row-name';
+    nameSpan.textContent = p.label;
+
+    const badgeInfo = formatKindBadge(p.sourceKind || (p.isDemo ? 'demo' : p.goproStandalone ? 'gpmf' : 'vbo'));
+    const badgeSpan = document.createElement('span');
+    badgeSpan.className = `session-badge ${badgeInfo.cls}`;
+    badgeSpan.textContent = badgeInfo.text;
+
+    top.append(nameSpan, badgeSpan);
+
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'session-row-meta';
+    metaSpan.textContent = p.vboName && !p.isDemo ? `${p.mp4Name} · ${p.vboName}` : p.mp4Name;
+
+    mainBtn.append(top, metaSpan);
+    row.appendChild(mainBtn);
+
+    if (!p.isDemo) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      const isArmed = armedDeleteId === p.id;
+      delBtn.className = `session-del-btn${isArmed ? ' armed' : ''}`;
+      delBtn.textContent = isArmed ? dict.sessionRemoveConfirm : '✕';
+      delBtn.title = dict.sessionRemoveTitle;
+      delBtn.setAttribute('aria-label', isArmed ? dict.sessionRemoveConfirm : dict.sessionRemoveTitle);
+
+      delBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        if (armedDeleteId !== p.id) {
+          clearArmedDelete();
+          armedDeleteId = p.id;
+          renderSessionList();
+          armedDeleteTimer = setTimeout(() => {
+            if (armedDeleteId === p.id) {
+              armedDeleteId = null;
+              renderSessionList();
+            }
+          }, 3500);
+          return;
+        }
+
+        clearArmedDelete();
+        delBtn.disabled = true;
+        try {
+          const res = await fetch(`/api/projects/${encodeURIComponent(p.id)}`, { method: 'DELETE' });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || dict.toastOpFail);
+          const wasActive = p.id === activeProjectId;
+          populateProjectsSelect(data.projects || [], wasActive ? null : activeProjectId, data.hiddenCount ?? hiddenSessionsCount);
+          showFooterToast(dict.toastSessionRemoved);
+          if (wasActive && availableProjects.length) {
+            await loadProject(availableProjects[0].id);
+          }
+        } catch (err) {
+          showFooterToast(err.message || dict.toastOpFail);
+          renderSessionList();
+        }
+      });
+
+      row.appendChild(delBtn);
+    }
+
+    sessionListEl.appendChild(row);
+  };
+
+  if (localProjects.length) {
+    const sec = document.createElement('div');
+    sec.className = 'session-section-label';
+    sec.textContent = dict.sessionSecLocal;
+    sessionListEl.appendChild(sec);
+    localProjects.forEach(appendRow);
+  }
+
+  if (demoProjects.length) {
+    if (localProjects.length) {
+      const hr = document.createElement('hr');
+      hr.className = 'session-divider';
+      hr.setAttribute('aria-hidden', 'true');
+      sessionListEl.appendChild(hr);
+    }
+    const sec = document.createElement('div');
+    sec.className = 'session-section-label';
+    sec.textContent = dict.sessionSecDemo;
+    sessionListEl.appendChild(sec);
+    demoProjects.forEach(appendRow);
+  }
+
+  if (restoreHiddenBtn) {
+    if (hiddenSessionsCount > 0) {
+      restoreHiddenBtn.hidden = false;
+      restoreHiddenBtn.textContent = dict.restoreHidden(hiddenSessionsCount);
+    } else {
+      restoreHiddenBtn.hidden = true;
+    }
+  }
+}
+
+function populateProjectsSelect(projects, selectedId = null, hiddenCount = null) {
+  availableProjects = Array.isArray(projects) ? projects : [];
+  if (typeof hiddenCount === 'number') hiddenSessionsCount = hiddenCount;
+  if (selectedId && availableProjects.some((p) => p.id === selectedId)) {
+    activeProjectId = selectedId;
+  } else if (!availableProjects.some((p) => p.id === activeProjectId)) {
+    activeProjectId = availableProjects[0]?.id ?? null;
+  }
+  updateSessionTrigger(activeProjectId);
+  renderSessionList();
+}
+
+// Anchor-position fallback for browsers lacking CSS `position-area`
+function positionSessionPopoverFallback() {
+  if (window.CSS?.supports?.('position-area', 'block-end')) return;
+  const r = sessionTrigger.getBoundingClientRect();
+  const popW = Math.min(372, window.innerWidth - 24);
+  const left = Math.max(12, Math.min(window.innerWidth - popW - 12, r.right - popW));
+  const top = Math.min(window.innerHeight - 120, r.bottom + 6);
+  sessionPopover.style.left = `${Math.round(left)}px`;
+  sessionPopover.style.top = `${Math.round(top)}px`;
+}
+
+if (sessionPopover && sessionTrigger) {
+  sessionPopover.addEventListener('toggle', (ev) => {
+    const isOpen = ev.newState === 'open';
+    sessionTrigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    if (isOpen) {
+      renderSessionList();
+      positionSessionPopoverFallback();
+    } else {
+      clearArmedDelete();
+    }
+  });
+}
+
+if (refreshSessionsBtn) {
+  refreshSessionsBtn.addEventListener('click', async () => {
+    refreshSessionsBtn.disabled = true;
+    try {
+      const res = await fetch('/api/projects?refresh=1');
+      const data = await res.json();
+      if (res.ok) {
+        populateProjectsSelect(data.projects || [], activeProjectId, data.hiddenCount ?? 0);
+      }
+    } finally {
+      refreshSessionsBtn.disabled = false;
+    }
+  });
+}
+
+if (popoverImportBtn) {
+  popoverImportBtn.addEventListener('click', () => {
+    try {
+      sessionPopover.hidePopover();
+    } catch {
+      // ignore
+    }
+    openImportDialog();
+  });
+}
+
+if (restoreHiddenBtn) {
+  restoreHiddenBtn.addEventListener('click', async () => {
+    restoreHiddenBtn.disabled = true;
+    try {
+      const res = await fetch('/api/projects/restore-hidden', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok) {
+        populateProjectsSelect(data.projects || [], activeProjectId, data.hiddenCount ?? 0);
+        showFooterToast(t().toastSessionRestored);
+      }
+    } finally {
+      restoreHiddenBtn.disabled = false;
+    }
+  });
 }
 
 // Smooth top-layer dialog exit fallback for browsers without CSS `overlay` / discrete `display` transition (Safari/Firefox)
@@ -2180,23 +2437,210 @@ importDialog.addEventListener('cancel', (event) => {
   closeImportDialogSmooth();
 });
 
-openImportBtn.addEventListener('click', () => {
+let importInspectSeq = 0;
+let importInspectTimer = null;
+let lastInspectResult = { video: null, telemetry: null };
+let importSubmitting = false;
+
+function fmtDurShort(sec) {
+  if (!Number.isFinite(sec) || sec <= 0) return '00:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function fmtSizeShort(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function setSlotStatus(slotEl, chipEl, level, text) {
+  slotEl.classList.remove('is-ok', 'is-warn', 'is-err');
+  if (level === 'ok') slotEl.classList.add('is-ok');
+  else if (level === 'warn') slotEl.classList.add('is-warn');
+  else if (level === 'err') slotEl.classList.add('is-err');
+
+  if (!text) {
+    chipEl.hidden = true;
+    chipEl.textContent = '';
+    chipEl.className = 'import-status-chip';
+  } else {
+    chipEl.hidden = false;
+    chipEl.textContent = text;
+    chipEl.className = `import-status-chip ${level || 'info'}`;
+  }
+}
+
+function updateImportConfirmState() {
+  if (!confirmImportBtn) return;
+  const dict = t();
+  const mp4Val = importMp4Input.value.trim();
+  const vboVal = importVboInput.value.trim();
+  clearMp4Btn.hidden = !mp4Val;
+  clearVboBtn.hidden = !vboVal;
+
+  const v = lastInspectResult.video;
+  const tel = lastInspectResult.telemetry;
+
+  // Render live video status chip
+  if (!mp4Val) {
+    setSlotStatus(videoSlot, importVideoStatus, '', '');
+  } else if (v) {
+    if (v.ok) {
+      const resStr = `${v.width}×${v.height}`;
+      const fpsStr = Number(v.fps || 0).toFixed(2).replace(/\.00$/, '');
+      const durStr = fmtDurShort(v.durationSec);
+      if (v.hasGpmd) {
+        setSlotStatus(videoSlot, importVideoStatus, 'ok', dict.inspectVideoOk(resStr, fpsStr, durStr));
+      } else {
+        setSlotStatus(videoSlot, importVideoStatus, vboVal ? 'ok' : 'warn', dict.inspectVideoNoGps(resStr, fpsStr, durStr));
+      }
+    } else if (v.reason === 'invalid_ext') {
+      setSlotStatus(videoSlot, importVideoStatus, 'err', dict.inspectInvalidVideo);
+    } else if (v.reason === 'not_found') {
+      setSlotStatus(videoSlot, importVideoStatus, 'err', dict.inspectNotFound);
+    } else {
+      setSlotStatus(videoSlot, importVideoStatus, 'err', v.error || dict.inspectNotFound);
+    }
+  }
+
+  // Render sibling suggestion pill when user picked video only and a sibling telemetry file exists
+  if (v?.ok && v.siblingTelemetry && !vboVal) {
+    importSiblingBar.hidden = false;
+    importSiblingText.textContent = dict.inspectSiblingFound(v.siblingTelemetry.name);
+  } else {
+    importSiblingBar.hidden = true;
+  }
+
+  // Render telemetry status chip
+  if (!vboVal) {
+    if (v?.ok && v.hasGpmd) {
+      setSlotStatus(telemetrySlot, importTelemetryStatus, 'info', dict.inspectTelGoProReady);
+    } else {
+      setSlotStatus(telemetrySlot, importTelemetryStatus, '', '');
+    }
+  } else if (tel) {
+    if (tel.ok) {
+      setSlotStatus(telemetrySlot, importTelemetryStatus, 'ok', dict.inspectTelOk(tel.kind, fmtSizeShort(tel.sizeBytes)));
+    } else if (tel.reason === 'invalid_ext') {
+      setSlotStatus(telemetrySlot, importTelemetryStatus, 'err', dict.inspectInvalidTelemetry);
+    } else if (tel.reason === 'not_found') {
+      setSlotStatus(telemetrySlot, importTelemetryStatus, 'err', dict.inspectNotFound);
+    } else {
+      setSlotStatus(telemetrySlot, importTelemetryStatus, 'err', tel.error || dict.inspectNotFound);
+    }
+  }
+
+  // Update CTA label & enabled state
+  if (importSubmitting) {
+    confirmImportBtn.disabled = true;
+    confirmImportBtn.textContent = dict.confirmImportLoading;
+    return;
+  }
+
+  const isGoProOnly = Boolean(mp4Val && !vboVal && v?.ok && v.hasGpmd);
+  confirmImportBtn.textContent = isGoProOnly ? dict.confirmImportGoPro : dict.confirmImport;
+
+  const hasInvalidVideo = Boolean(mp4Val && v && !v.ok);
+  const hasInvalidTel = Boolean(vboVal && tel && !tel.ok);
+  const needsTelemetry = Boolean(mp4Val && !vboVal && v?.ok && !v.hasGpmd);
+  confirmImportBtn.disabled = !mp4Val || hasInvalidVideo || hasInvalidTel || needsTelemetry;
+}
+
+async function inspectImportInputsNow() {
+  const mp4Path = importMp4Input.value.trim();
+  const vboPath = importVboInput.value.trim();
+  if (!mp4Path && !vboPath) {
+    lastInspectResult = { video: null, telemetry: null };
+    updateImportConfirmState();
+    return;
+  }
+  const seq = ++importInspectSeq;
+  try {
+    const res = await fetch('/api/projects/inspect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mp4Path, vboPath }),
+    });
+    if (seq !== importInspectSeq) return;
+    if (res.ok) {
+      lastInspectResult = await res.json();
+      if (lastInspectResult.video?.ok && !importLabelInput.value.trim()) {
+        importLabelInput.placeholder = lastInspectResult.video.suggestedLabel || t().phImportLabel;
+      }
+      updateImportConfirmState();
+    }
+  } catch {
+    // Non-fatal; allow user to still attempt submit
+  }
+}
+
+function scheduleImportInspect(delayMs = 260) {
+  updateImportConfirmState();
+  if (importInspectTimer) clearTimeout(importInspectTimer);
+  importInspectTimer = setTimeout(inspectImportInputsNow, delayMs);
+}
+
+function openImportDialog() {
   if (isTourOpen()) closeTour(true);
   importDialog.removeAttribute('data-closing');
   showImportError('');
   importMp4Input.value = '';
   importVboInput.value = '';
   importLabelInput.value = '';
+  importLabelInput.placeholder = t().phImportLabel;
+  lastInspectResult = { video: null, telemetry: null };
+  importSubmitting = false;
+  updateImportConfirmState();
   if (!importDialog.open) importDialog.showModal();
-});
+}
+
+openImportBtn.addEventListener('click', openImportDialog);
 closeImportBtn.addEventListener('click', () => closeImportDialogSmooth());
 cancelImportBtn.addEventListener('click', () => closeImportDialogSmooth());
 
+importMp4Input.addEventListener('input', () => {
+  showImportError('');
+  scheduleImportInspect(260);
+});
+importVboInput.addEventListener('input', () => {
+  showImportError('');
+  scheduleImportInspect(260);
+});
+importMp4Input.addEventListener('blur', () => inspectImportInputsNow());
+importVboInput.addEventListener('blur', () => inspectImportInputsNow());
+
+clearMp4Btn.addEventListener('click', () => {
+  importMp4Input.value = '';
+  lastInspectResult.video = null;
+  showImportError('');
+  updateImportConfirmState();
+  importMp4Input.focus();
+});
+
+clearVboBtn.addEventListener('click', () => {
+  importVboInput.value = '';
+  lastInspectResult.telemetry = null;
+  showImportError('');
+  updateImportConfirmState();
+  importVboInput.focus();
+});
+
+applySiblingBtn.addEventListener('click', () => {
+  const sib = lastInspectResult.video?.siblingTelemetry;
+  if (!sib) return;
+  importVboInput.value = sib.path;
+  showImportError('');
+  inspectImportInputsNow();
+});
+
 let nativePickerBusy = false;
-async function triggerNativePick(kind) {
+async function triggerNativePick(kind, clearTelemetryOnVideo = false) {
   if (nativePickerBusy) return;
   nativePickerBusy = true;
   pickFolderBtn.disabled = true;
+  pickQuickVideoBtn.disabled = true;
   pickVideoBtn.disabled = true;
   pickTelemetryBtn.disabled = true;
   showImportError('');
@@ -2211,33 +2655,38 @@ async function triggerNativePick(kind) {
     if (data.cancelled) return;
     if (kind === 'folder') {
       if (data.mp4Path) importMp4Input.value = data.mp4Path;
-      if (data.vboPath) importVboInput.value = data.vboPath;
+      importVboInput.value = data.vboPath || '';
       if (data.label && !importLabelInput.value) importLabelInput.value = data.label;
       if (!data.mp4Path) {
         showImportError(t().errFolderIncomplete);
       }
     } else if (kind === 'video' && data.path) {
       importMp4Input.value = data.path;
+      if (clearTelemetryOnVideo) importVboInput.value = '';
     } else if (kind === 'telemetry' && data.path) {
       importVboInput.value = data.path;
     }
+    await inspectImportInputsNow();
   } catch (err) {
     showImportError(err.message);
   } finally {
     nativePickerBusy = false;
     pickFolderBtn.disabled = false;
+    pickQuickVideoBtn.disabled = false;
     pickVideoBtn.disabled = false;
     pickTelemetryBtn.disabled = false;
   }
 }
 
 pickFolderBtn.addEventListener('click', () => triggerNativePick('folder'));
-pickVideoBtn.addEventListener('click', () => triggerNativePick('video'));
+pickQuickVideoBtn.addEventListener('click', () => triggerNativePick('video', true));
+pickVideoBtn.addEventListener('click', () => triggerNativePick('video', false));
 pickTelemetryBtn.addEventListener('click', () => triggerNativePick('telemetry'));
 
 confirmImportBtn.addEventListener('click', async () => {
   showImportError('');
-  confirmImportBtn.disabled = true;
+  importSubmitting = true;
+  updateImportConfirmState();
   try {
     const res = await fetch('/api/projects/register', {
       method: 'POST',
@@ -2252,17 +2701,18 @@ confirmImportBtn.addEventListener('click', async () => {
     if (!res.ok) throw new Error(data.error || t().errImportFail);
     // If user cancelled/closed the dialog while registration was in flight, update dropdown without hijacking playback
     if (!importDialog.open || importDialog.hasAttribute('data-closing')) {
-      populateProjectsSelect(data.projects, activeProjectId);
+      populateProjectsSelect(data.projects, activeProjectId, data.hiddenCount);
       return;
     }
-    populateProjectsSelect(data.projects, data.project.id);
+    populateProjectsSelect(data.projects, data.project.id, data.hiddenCount);
     await closeImportDialogSmooth();
     await loadProject(data.project.id);
     showFooterToast(t().toastLoaded(data.project.label));
   } catch (err) {
     showImportError(err.message);
   } finally {
-    confirmImportBtn.disabled = false;
+    importSubmitting = false;
+    updateImportConfirmState();
   }
 });
 bindToggle(chkMagi, 'showMagi', false);
@@ -2581,12 +3031,12 @@ async function init() {
       fetch('/api/jobs'),
     ]);
     const { themes } = await themesRes.json();
-    const { projects, platform } = await projRes.json();
+    const { projects, hiddenCount, platform } = await projRes.json();
     const { jobs } = await jobsRes.json();
 
     // Adapt UI cleanly on Linux / Windows (hide macOS-only AppleScript file pickers, update codec labels & OS path hints)
     if (platform && platform !== 'darwin') {
-      pickFolderBtn.hidden = true;
+      importQuickGrid.hidden = true;
       pickVideoBtn.hidden = true;
       pickTelemetryBtn.hidden = true;
       const h264Opt = codecSelect.querySelector('option[value="h264"]');
@@ -2606,8 +3056,7 @@ async function init() {
     applyConsoleThemeAccent(getActiveTheme());
     renderQueueUI(jobs || []);
 
-    populateProjectsSelect(projects || []);
-    projectSelect.addEventListener('change', () => loadProject(projectSelect.value));
+    populateProjectsSelect(projects || [], null, hiddenCount ?? 0);
 
     if (projects && projects.length > 0) {
       await loadProject(projects[0].id);

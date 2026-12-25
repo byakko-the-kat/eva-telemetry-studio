@@ -3,6 +3,7 @@ exports/
 sessions/
 .jobs-history.json
 .sessions-registry.json
+.hidden-sessions.json
 .sf-overrides.json
 .DS_Store
 *.dlap

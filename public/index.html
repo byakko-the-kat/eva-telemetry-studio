@@ -19,10 +19,33 @@
 
       <div class="topbar-right">
         <div class="session-bar">
-          <label class="session-picker" for="projectSelect">
-            <span class="sr-only" data-i18n="sessionPickerLabel">專案檔案</span>
-            <select id="projectSelect"></select>
-          </label>
+          <div class="session-switcher">
+            <button
+              type="button"
+              class="session-trigger"
+              id="sessionTrigger"
+              popovertarget="sessionPopover"
+              aria-expanded="false"
+              aria-controls="sessionPopover"
+            >
+              <span class="session-badge" id="sessionTriggerBadge">---</span>
+              <span class="session-trigger-label" id="sessionTriggerLabel" data-i18n="parsing">解析中...</span>
+              <span class="session-trigger-caret" aria-hidden="true">▾</span>
+            </button>
+
+            <div id="sessionPopover" popover="auto" class="session-popover">
+              <div class="session-popover-hazard" aria-hidden="true"></div>
+              <div class="session-popover-head">
+                <span class="session-popover-title" id="sessionPopoverTitle" data-i18n="sessionListTitle">場次清單</span>
+                <button type="button" class="btn-icon-mini" id="refreshSessionsBtn" data-i18n-title="refreshSessionsTitle" aria-label="Refresh">↺</button>
+              </div>
+              <div class="session-list" id="sessionList"></div>
+              <div class="session-popover-foot">
+                <button type="button" class="btn btn-import session-popover-import" id="popoverImportBtn" data-i18n="importNewSession">+ 匯入新場次…</button>
+                <button type="button" class="btn-link-subtle" id="restoreHiddenBtn" hidden></button>
+              </div>
+            </div>
+          </div>
           <button type="button" class="btn btn-import" id="openImportBtn" data-i18n="importBtn" data-i18n-title="importBtnTitle">+ 匯入</button>
         </div>
 
@@ -486,36 +509,64 @@
       <div class="dialog-body">
         <p class="hint" data-i18n="importHint">直接讀取本機檔案路徑（不複製大檔）：純 GoPro 影片可留空遙測欄直接提取內建 GPS + 陀螺儀；亦支援 Dragy .vbo、RaceChrono / AiM / RaceBox .csv 與 .gpx，自動辨識全球 46 條賽道。</p>
 
-        <div class="import-quick">
-          <button type="button" class="btn btn-play" id="pickFolderBtn" data-i18n="pickFolder">從資料夾一鍵配對 MP4 + 遙測檔…</button>
+        <div class="import-quick-grid" id="importQuickGrid">
+          <button type="button" class="import-quick-card" id="pickFolderBtn">
+            <span class="iq-title" data-i18n="pickFolderTitle">一鍵配對資料夾</span>
+            <span class="iq-sub" data-i18n="pickFolderSub">自動配對影片 + VBO / CSV / GPX</span>
+          </button>
+          <button type="button" class="import-quick-card accent" id="pickQuickVideoBtn">
+            <span class="iq-title" data-i18n="pickGoProTitle">單選 GoPro 原片</span>
+            <span class="iq-sub" data-i18n="pickGoProSub">免遙測檔 · 直接讀取內建 GPS + IMU</span>
+          </button>
         </div>
 
-        <div class="field">
-          <label for="importMp4Input" data-i18n="lblImportMp4">賽道影片路徑 (.MP4 / .MOV)</label>
+        <div class="import-slot" id="videoSlot">
+          <div class="import-slot-head">
+            <label for="importMp4Input" data-i18n="lblImportMp4">賽道影片 (.MP4 / .MOV)</label>
+            <span class="slot-tag required" data-i18n="tagRequired">必填</span>
+          </div>
           <div class="path-row">
-            <input type="text" id="importMp4Input" placeholder="/Users/.../GX010034.MP4" />
+            <div class="path-input-wrap">
+              <input type="text" id="importMp4Input" placeholder="/Users/.../GX010034.MP4" autocomplete="off" spellcheck="false" />
+              <button type="button" class="path-clear-btn" id="clearMp4Btn" aria-label="Clear" hidden>✕</button>
+            </div>
             <button type="button" class="btn btn-inline" id="pickVideoBtn" data-i18n="pickFile">選擇…</button>
           </div>
+          <div class="import-status-chip" id="importVideoStatus" hidden></div>
         </div>
 
-        <div class="field">
-          <label for="importVboInput" data-i18n="lblImportVbo">遙測數據路徑（純 GoPro 可留空 · .vbo / .csv / .gpx）</label>
+        <div class="import-slot" id="telemetrySlot">
+          <div class="import-slot-head">
+            <label for="importVboInput" data-i18n="lblImportVbo">遙測數據 (.vbo / .csv / .gpx)</label>
+            <span class="slot-tag optional" data-i18n="tagOptionalGoPro">純 GoPro 可留空</span>
+          </div>
           <div class="path-row">
-            <input type="text" id="importVboInput" placeholder="留空自動讀取 GoPro GPMF，或填 /Users/.../dragylap.vbo" />
+            <div class="path-input-wrap">
+              <input type="text" id="importVboInput" data-i18n-placeholder="phImportVbo" placeholder="留空自動讀取 GoPro GPMF，或貼上 .vbo / .csv / .gpx 路徑" autocomplete="off" spellcheck="false" />
+              <button type="button" class="path-clear-btn" id="clearVboBtn" aria-label="Clear" hidden>✕</button>
+            </div>
             <button type="button" class="btn btn-inline" id="pickTelemetryBtn" data-i18n="pickFile">選擇…</button>
           </div>
+          <div class="import-sibling-bar" id="importSiblingBar" hidden>
+            <span class="sibling-text" id="importSiblingText"></span>
+            <button type="button" class="btn-sibling-apply" id="applySiblingBtn" data-i18n="applySibling">一鍵附加</button>
+          </div>
+          <div class="import-status-chip" id="importTelemetryStatus" hidden></div>
         </div>
 
-        <div class="field">
-          <label for="importLabelInput" data-i18n="lblImportLabel">場次名稱（選填）</label>
-          <input type="text" id="importLabelInput" data-i18n-placeholder="phImportLabel" placeholder="例如：2027-05-12 Mosport DDT" />
+        <div class="field import-label-field">
+          <label for="importLabelInput" data-i18n="lblImportLabel">場次名稱（選填，留空自動命名）</label>
+          <input type="text" id="importLabelInput" data-i18n-placeholder="phImportLabel" placeholder="例如：2027-05-12 Mosport DDT" autocomplete="off" />
         </div>
 
         <p class="import-error" id="importError" hidden></p>
       </div>
       <div class="dialog-foot">
-        <button type="button" class="btn btn-inline" id="cancelImportBtn" data-i18n="cancel">取消</button>
-        <button type="button" class="btn btn-export" id="confirmImportBtn" data-i18n="confirmImport">載入並自動同步</button>
+        <span class="dialog-foot-note" data-i18n="importNoCopyNote">僅索引本機路徑 · 不複製原檔</span>
+        <div class="dialog-foot-actions">
+          <button type="button" class="btn btn-inline" id="cancelImportBtn" data-i18n="cancel">取消</button>
+          <button type="button" class="btn btn-export" id="confirmImportBtn" data-i18n="confirmImport">載入並自動同步</button>
+        </div>
       </div>
     </dialog>
 
