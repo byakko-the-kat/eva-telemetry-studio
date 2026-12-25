@@ -58,6 +58,7 @@ const stepBackBtn = document.getElementById('stepBackBtn');
 const stepFwdBtn = document.getElementById('stepFwdBtn');
 const speedBtn = document.getElementById('speedBtn');
 const muteBtn = document.getElementById('muteBtn');
+const snapshotBtn = document.getElementById('snapshotBtn');
 const timelineTrack = document.getElementById('timelineTrack');
 const timelineCanvas = document.getElementById('timelineCanvas');
 const timelineMarkers = document.getElementById('timelineMarkers');
@@ -133,6 +134,9 @@ const clearVboBtn = document.getElementById('clearVboBtn');
 const videoSlot = document.getElementById('videoSlot');
 const telemetrySlot = document.getElementById('telemetrySlot');
 const importVideoStatus = document.getElementById('importVideoStatus');
+const importChaptersBar = document.getElementById('importChaptersBar');
+const chkStitchChapters = document.getElementById('chkStitchChapters');
+const importChaptersText = document.getElementById('importChaptersText');
 const importTelemetryStatus = document.getElementById('importTelemetryStatus');
 const importSiblingBar = document.getElementById('importSiblingBar');
 const importSiblingText = document.getElementById('importSiblingText');
@@ -167,6 +171,13 @@ const exportRangeSelect = document.getElementById('exportRangeSelect');
 const codecSelect = document.getElementById('codecSelect');
 const fpsModeSelect = document.getElementById('fpsModeSelect');
 const outputNameInput = document.getElementById('outputNameInput');
+const hwBackendSelect = document.getElementById('hwBackendSelect');
+const resolutionSelect = document.getElementById('resolutionSelect');
+const qualitySelect = document.getElementById('qualitySelect');
+const audioModeSelect = document.getElementById('audioModeSelect');
+const lapBufferSelect = document.getElementById('lapBufferSelect');
+const chkNotifyDone = document.getElementById('chkNotifyDone');
+const exportAdvSummary = document.getElementById('exportAdvSummary');
 const enqueueBtn = document.getElementById('enqueueBtn');
 const footerSummary = document.getElementById('footerSummary');
 const footerToast = document.getElementById('footerToast');
@@ -248,7 +259,7 @@ function renderDemoBackdrop(sample) {
   const spd = sample?.speedKph || 100;
   const gLat = sample?.gLat || 0;
   const gLon = sample?.gLon || 0;
-  const t = sample?.videoTimeSec || 0;
+  const timeSec = sample?.videoTimeSec || 0;
 
   // Deep atmospheric twilight sky + dark circuit asphalt
   const horizonY = Math.round(h * 0.48 - gLon * 14);
@@ -279,7 +290,7 @@ function renderDemoBackdrop(sample) {
   gctx.fill();
 
   // Animated perspective grid & rumble-strip kerbs driven by speed
-  const scroll = (t * (spd / 22)) % 1;
+  const scroll = (timeSec * (spd / 22)) % 1;
   gctx.strokeStyle = 'rgba(104, 220, 255, 0.16)';
   gctx.lineWidth = 1.5;
   gctx.beginPath();
@@ -432,6 +443,8 @@ function applyUiLanguage(langCode) {
   playBtn.textContent = isMediaPaused() ? dict.play : dict.pause;
   updateSyncStatusLabels();
   updateCoolantFHint();
+  populateHwBackends();
+  updateSessionTrigger(activeProjectId);
   updateFooterSummary();
   renderSessionList();
   updateImportConfirmState();
@@ -559,6 +572,12 @@ function flushSavePrefs() {
         redlineCustomized,
         coolantWarnC: config.coolantWarnC,
         coolantAlertC: config.coolantAlertC,
+        hwBackend: hwBackendSelect?.value || 'auto',
+        resolution: resolutionSelect?.value || 'source',
+        quality: qualitySelect?.value || 'balanced',
+        audioMode: audioModeSelect?.value || 'keep',
+        lapBuffer: lapBufferSelect?.value || 'standard',
+        notifyDone: chkNotifyDone ? chkNotifyDone.checked : true,
       })
     );
   } catch {
@@ -970,17 +989,65 @@ function updateRangeDisplay() {
   updateFooterSummary();
 }
 
+let serverHwEncoders = { defaultBackend: 'cpu', defaultLabel: 'CPU', backends: [] };
+
+function getLapBufferSec() {
+  const mode = lapBufferSelect?.value || 'standard';
+  if (mode === '0') return { pre: 0, post: 0 };
+  if (mode === 'long') return { pre: 3.0, post: 3.0 };
+  return { pre: 1.5, post: 2.0 };
+}
+
+function updateExportAdvSummary() {
+  if (!exportAdvSummary) return;
+  const d = t();
+  const hwId = hwBackendSelect?.value || 'auto';
+  const hwObj = serverHwEncoders.backends?.find((b) => b.id === hwId);
+  const hwTxt = hwId === 'auto' ? serverHwEncoders.defaultLabel || 'Auto' : hwObj?.shortLabel || hwId.toUpperCase();
+  const resVal = resolutionSelect?.value || 'source';
+  const resTxt = resVal === 'source' ? d.optResSource : resVal;
+  const qVal = qualitySelect?.value || 'balanced';
+  const qTxt = qVal === 'high' ? d.optQualHigh : qVal === 'compact' ? d.optQualCompact : d.optQualBalanced;
+  const muteTxt = audioModeSelect?.value === 'mute' ? ' · 🔇' : '';
+  exportAdvSummary.textContent = `${hwTxt} · ${resTxt} · ${qTxt}${muteTxt}`;
+}
+
+function populateHwBackends(hwInfo) {
+  if (hwInfo) serverHwEncoders = hwInfo;
+  if (!hwBackendSelect) return;
+  const prev = hwBackendSelect.value || savedPrefs.hwBackend || 'auto';
+  hwBackendSelect.innerHTML = '';
+  const autoOpt = document.createElement('option');
+  autoOpt.value = 'auto';
+  autoOpt.textContent = `${t().optHwAuto} (${serverHwEncoders.defaultLabel || 'CPU'})`;
+  hwBackendSelect.appendChild(autoOpt);
+  for (const b of serverHwEncoders.backends || []) {
+    const opt = document.createElement('option');
+    opt.value = b.id;
+    opt.textContent = b.label;
+    hwBackendSelect.appendChild(opt);
+  }
+  if ([...hwBackendSelect.options].some((o) => o.value === prev)) {
+    hwBackendSelect.value = prev;
+  } else if (savedPrefs.hwBackend && [...hwBackendSelect.options].some((o) => o.value === savedPrefs.hwBackend)) {
+    hwBackendSelect.value = savedPrefs.hwBackend;
+  }
+  updateExportAdvSummary();
+}
+
 function computeSelectedExportRange() {
   if (!engine || !currentPayload) return { startSec: 0, endSec: 0 };
   const vid = currentPayload.video;
   const dur = vid.durationSec || 0;
   const rangeMode = exportRangeSelect.value;
+  const buf = getLapBufferSec();
+  const outroPad = config.outroCard ? 2.5 : 0;
   let startSec = 0;
   let endSec = dur;
-  if (rangeMode === 'best-lap' && currentPayload.bestLapIndex >= 0) {
+  if ((rangeMode === 'best-lap' || rangeMode === 'all-laps') && currentPayload.bestLapIndex >= 0) {
     const best = currentPayload.laps[currentPayload.bestLapIndex];
-    startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - 1.5);
-    endSec = Math.min(dur, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + 4.5);
+    startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - buf.pre);
+    endSec = Math.min(dur, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + buf.post + outroPad);
   } else if (rangeMode === 'custom') {
     startSec = Math.max(0, Math.min(dur, inPointSec));
     endSec = Math.max(startSec, Math.min(dur, outPointSec));
@@ -996,13 +1063,17 @@ function refreshPreviewClipSummary() {
 
 function updateFooterSummary() {
   refreshPreviewClipSummary();
+  updateExportAdvSummary();
   const { startSec, endSec } = computeSelectedExportRange();
+  const lapCount = currentPayload?.laps?.length || 0;
   const rangeTxt =
     exportRangeSelect.value === 'best-lap'
       ? t().rangeBestShort
-      : exportRangeSelect.value === 'custom'
-        ? `${fmtMMSS(startSec)}→${fmtMMSS(endSec)}`
-        : t().rangeFullShort;
+      : exportRangeSelect.value === 'all-laps'
+        ? t().rangeAllLapsShort(lapCount)
+        : exportRangeSelect.value === 'custom'
+          ? `${fmtMMSS(startSec)}→${fmtMMSS(endSec)}`
+          : t().rangeFullShort;
   const codecTxt = codecSelect.value === 'hevc' ? 'HEVC' : 'H.264';
   const nativeFps = currentPayload?.video?.fps;
   const nativeFpsStr = nativeFps ? `${nativeFps.toFixed(2).replace(/\.00$/, '')}fps` : t().fpsNativePrefix;
@@ -1242,7 +1313,61 @@ function formatJobStat(job) {
   return d.statusCancelled;
 }
 
+const prevJobStatuses = new Map();
+
+function playMagiConfirmChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const tones = [
+      { freq: 880, start: 0, dur: 0.09 },
+      { freq: 1318.5, start: 0.095, dur: 0.16 },
+    ];
+    for (const tn of tones) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(tn.freq, now + tn.start);
+      gain.gain.setValueAtTime(0.0001, now + tn.start);
+      gain.gain.exponentialRampToValueAtTime(0.07, now + tn.start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + tn.start + tn.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + tn.start);
+      osc.stop(now + tn.start + tn.dur + 0.02);
+    }
+    setTimeout(() => ctx.close().catch(() => {}), 500);
+  } catch {
+    // ignore autoplay restriction
+  }
+}
+
+function notifyRenderCompleted(job) {
+  if (!chkNotifyDone?.checked) return;
+  playMagiConfirmChime();
+  showFooterToast(t().toastJobDoneNotify(job.outputName));
+  if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    try {
+      new Notification('EVA Telemetry Studio', {
+        body: t().toastJobDoneNotify(job.outputName),
+      });
+    } catch {
+      // ignore
+    }
+  }
+}
+
 function renderQueueUI(jobs) {
+  // Detect rendering -> done transitions for completion chime & desktop notification
+  for (const job of jobs || []) {
+    const prev = prevJobStatuses.get(job.id);
+    if (prev && (prev === 'rendering' || prev === 'queued') && job.status === 'done') {
+      notifyRenderCompleted(job);
+    }
+    prevJobStatuses.set(job.id, job.status);
+  }
   lastJobsSnapshot = jobs || [];
   const d = t();
   const activeJobs = jobs.filter((j) => j.status === 'queued' || j.status === 'rendering');
@@ -1263,7 +1388,11 @@ function renderQueueUI(jobs) {
   queueSummary.textContent = d.queueHeaderSummary(activeJobs.length, jobs.length);
 
   // Fast in-place patch when only progress/fps/eta changed (avoids tearing down DOM 4x/sec during SSE!)
-  const structSig = `${uiLang}|` + jobs.map((j) => `${j.id}:${j.status}`).join('|');
+  const structSig =
+    `${uiLang}|` +
+    jobs
+      .map((j) => `${j.id}:${j.status}:${j.hwBackendUsed || ''}:${j.hwFallbackFrom || ''}:${j.canRetry ? 1 : 0}`)
+      .join('|');
   if (structSig === lastQueueStructSig && jobs.length > 0) {
     for (const job of jobs) {
       const refs = jobCardNodes.get(job.id);
@@ -1322,10 +1451,28 @@ function renderQueueUI(jobs) {
     const meta = document.createElement('div');
     meta.className = 'job-meta';
     const rangeSpan = document.createElement('span');
-    rangeSpan.textContent = `${fmtMMSS(job.startSec)} → ${fmtMMSS(job.endSec)} (${job.codec.toUpperCase()})`;
+    const resTag = job.width && job.height ? ` · ${job.width}×${job.height}` : '';
+    const muteTag = job.audioMode === 'mute' ? ' · 🔇' : '';
+    rangeSpan.textContent = `${fmtMMSS(job.startSec)} → ${fmtMMSS(job.endSec)} (${job.codec.toUpperCase()}${resTag}${muteTag})`;
+    const rightMeta = document.createElement('span');
+    rightMeta.style.display = 'inline-flex';
+    rightMeta.style.alignItems = 'center';
+    rightMeta.style.gap = '5px';
+    if (job.hwFallbackFrom) {
+      const fb = document.createElement('span');
+      fb.className = 'job-hw-tag fallback';
+      fb.textContent = `${job.hwFallbackFrom}→CPU`;
+      rightMeta.appendChild(fb);
+    } else if (job.hwBackendUsed) {
+      const hw = document.createElement('span');
+      hw.className = 'job-hw-tag';
+      hw.textContent = job.hwBackendUsed;
+      rightMeta.appendChild(hw);
+    }
     const themeSpan = document.createElement('span');
     themeSpan.textContent = job.themeId;
-    meta.append(rangeSpan, themeSpan);
+    rightMeta.appendChild(themeSpan);
+    meta.append(rangeSpan, rightMeta);
 
     card.append(top, meta);
 
@@ -1360,6 +1507,26 @@ function renderQueueUI(jobs) {
       revealBtn.addEventListener('click', () => openExport(true));
 
       btns.append(openBtn, revealBtn);
+    } else if ((job.status === 'failed' || job.status === 'cancelled') && job.canRetry) {
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'btn btn-ghost btn-open';
+      retryBtn.textContent = `↻ ${d.btnRetry}`;
+      retryBtn.addEventListener('click', async () => {
+        retryBtn.disabled = true;
+        try {
+          const res = await fetch(`/api/jobs/${encodeURIComponent(job.id)}/retry`, { method: 'POST' });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || t().toastOpFail);
+          if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
+          showFooterToast(t().toastEnqueued(data.job.id));
+        } catch (err) {
+          showFooterToast(err.message || t().toastOpFail);
+        } finally {
+          retryBtn.disabled = false;
+        }
+      });
+      btns.appendChild(retryBtn);
     }
 
     const delBtn = document.createElement('button');
@@ -1444,45 +1611,103 @@ function showFooterToast(text) {
 
 async function enqueueCurrentRender() {
   if (!engine || !currentPayload) return;
+
+  // Request desktop notification permission lazily on user click if enabled
+  if (chkNotifyDone?.checked && 'Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission().catch(() => {});
+  }
+
+  const isVertical = config.aspectRatio === '9:16';
+  const rawName = outputNameInput.value.trim() || `EVA_HUD_${Date.now()}.mp4`;
+  const baseWithAspect =
+    isVertical && !/9x16|vertical|reels/i.test(rawName)
+      ? rawName.replace(/(\.mp4)?$/i, '_9x16.mp4')
+      : rawName;
+
+  const frozenCfg = structuredClone({
+    ...config,
+    previewAlert: false,
+    previewAlertProgress: 0,
+    previewOutro: false,
+    previewOutroProgress: 0,
+    clipSummary: null,
+  });
+
+  const sharedOpts = {
+    projectId: activeProjectId,
+    themeId: config.themeId,
+    themeSnapshot: structuredClone(getActiveTheme()),
+    codec: codecSelect.value,
+    hwBackend: hwBackendSelect?.value || 'auto',
+    resolution: resolutionSelect?.value || 'source',
+    quality: qualitySelect?.value || 'balanced',
+    audioMode: audioModeSelect?.value || 'keep',
+    fpsMode: fpsModeSelect.value,
+    config: frozenCfg,
+  };
+
+  // Batch enqueue ALL valid laps if selected!
+  if (exportRangeSelect.value === 'all-laps' && currentPayload.laps.length > 0) {
+    const dur = currentPayload.video.durationSec || 0;
+    const buf = getLapBufferSec();
+    const outroPad = config.outroCard ? 2.5 : 0;
+    const cleanStem = rawName
+      .replace(/\.mp4$/i, '')
+      .replace(/_BestLap$/i, '')
+      .replace(/_Lap\d+$/i, '')
+      .replace(/_AllLaps$/i, '');
+    const aspectSuffix = isVertical && !/9x16|vertical|reels/i.test(cleanStem) ? '_9x16' : '';
+    enqueueBtn.disabled = true;
+    let lastJobs = null;
+    let count = 0;
+    try {
+      for (const lap of currentPayload.laps) {
+        const sSec = Math.max(0, engine.utcToVideoTime(lap.startUtc, config.syncOffsetSec) - buf.pre);
+        const eSec = Math.min(dur, engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec) + buf.post + outroPad);
+        if (eSec - sSec < 0.05) continue;
+        const res = await fetch('/api/jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...sharedOpts,
+            startSec: sSec,
+            endSec: eSec,
+            outputName: `${cleanStem}_Lap${lap.lapNumber}${aspectSuffix}.mp4`,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Enqueue failed');
+        lastJobs = data.jobs;
+        count++;
+      }
+      if (Array.isArray(lastJobs)) renderQueueUI(lastJobs);
+      showFooterToast(t().toastBatchEnqueued(count));
+    } catch (err) {
+      if (Array.isArray(lastJobs)) renderQueueUI(lastJobs);
+      alert(t().alertEnqueueFail(count > 0 ? `(${count} queued) ${err.message}` : err.message));
+    } finally {
+      enqueueBtn.disabled = isDemoSession;
+    }
+    return;
+  }
+
   const { startSec, endSec } = computeSelectedExportRange();
   if (endSec - startSec < 0.05) {
     showFooterToast(t().toastRangeTooShort);
     return;
   }
 
-  const isVertical = config.aspectRatio === '9:16';
-  const rawName = outputNameInput.value.trim() || `EVA_HUD_${Date.now()}.mp4`;
-  const finalOutName =
-    isVertical && !/9x16|vertical|reels/i.test(rawName)
-      ? rawName.replace(/(\.mp4)?$/i, '_9x16.mp4')
-      : rawName;
-
-  const jobSpec = {
-    projectId: activeProjectId,
-    themeId: config.themeId,
-    themeSnapshot: structuredClone(getActiveTheme()),
-    startSec,
-    endSec,
-    ...(isVertical ? { width: 1080, height: 1920 } : {}),
-    codec: codecSelect.value,
-    fpsMode: fpsModeSelect.value,
-    outputName: finalOutName,
-    config: structuredClone({
-      ...config,
-      previewAlert: false,
-      previewAlertProgress: 0,
-      previewOutro: false,
-      previewOutroProgress: 0,
-      clipSummary: null,
-    }),
-  };
-
   enqueueBtn.disabled = true;
   try {
     const res = await fetch('/api/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(jobSpec),
+      body: JSON.stringify({
+        ...sharedOpts,
+        startSec,
+        endSec,
+        outputName: baseWithAspect,
+      }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Enqueue failed');
@@ -1493,6 +1718,74 @@ async function enqueueCurrentRender() {
   } finally {
     enqueueBtn.disabled = isDemoSession;
   }
+}
+
+/**
+ * 1-Click High-Res PNG Screenshot (Video/Demo + Live Curved WebGL HUD composited 1:1).
+ */
+function captureHighResSnapshot() {
+  if (!engine || !currentPayload) return;
+  const isVertical = config.aspectRatio === '9:16';
+  const outW = isVertical ? 1080 : 1920;
+  const outH = isVertical ? 1920 : 1080;
+
+  // Ensure hudCanvas holds a freshly rendered frame synchronously right before readback
+  if (typeof renderCurrentFrame === 'function') renderCurrentFrame();
+
+  const snap = document.createElement('canvas');
+  snap.width = outW;
+  snap.height = outH;
+  const sctx = snap.getContext('2d');
+  sctx.fillStyle = '#05070b';
+  sctx.fillRect(0, 0, outW, outH);
+
+  const srcEl = isDemoSession ? demoBgCanvas : videoEl;
+  const srcW = isDemoSession ? demoBgCanvas.width : videoEl.videoWidth || 1920;
+  const srcH = isDemoSession ? demoBgCanvas.height : videoEl.videoHeight || 1080;
+  if (srcW > 0 && srcH > 0) {
+    if (isVertical) {
+      if (config.verticalFit === 'letterbox') {
+        const scale = Math.min(outW / srcW, outH / srcH);
+        const dw = srcW * scale;
+        const dh = srcH * scale;
+        sctx.drawImage(srcEl, (outW - dw) / 2, (outH - dh) / 2, dw, dh);
+      } else {
+        const scale = Math.max(outW / srcW, outH / srcH);
+        const dw = srcW * scale;
+        const dh = srcH * scale;
+        const panFactor = Math.max(0, Math.min(1, 0.5 + (Number(config.verticalPan) || 0) / 100));
+        const dx = -(dw - outW) * panFactor;
+        const dy = -(dh - outH) * 0.5;
+        sctx.drawImage(srcEl, dx, dy, dw, dh);
+      }
+    } else {
+      // Preserve aspect ratio cleanly for non-16:9 sources (e.g. GoPro 4:3 or 8:7 Open Gate)
+      const scale = Math.min(outW / srcW, outH / srcH);
+      const dw = srcW * scale;
+      const dh = srcH * scale;
+      sctx.drawImage(srcEl, (outW - dw) / 2, (outH - dh) / 2, dw, dh);
+    }
+  }
+
+  try {
+    const hudDrawSource = visorGl && visorGl.ready ? hudCanvas : hudSourceCanvas;
+    sctx.drawImage(hudDrawSource, 0, 0, outW, outH);
+  } catch {
+    // ignore
+  }
+
+  const tc = fmtMMSS(getCurrentMediaTime()).replace(':', '-');
+  const fileName = `EVA_${config.themeId}_${isVertical ? '9x16_' : ''}${tc}.png`;
+  snap.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showFooterToast(t().toastSnapSaved(fileName));
+  }, 'image/png');
 }
 
 let loadSeq = 0;
@@ -1578,9 +1871,11 @@ async function loadProject(projectId) {
   playBtn.disabled = false;
 
   const bestLapOpt = exportRangeSelect.querySelector('option[value="best-lap"]');
+  const allLapsOpt = exportRangeSelect.querySelector('option[value="all-laps"]');
   if (bestLapOpt) {
     bestLapOpt.disabled = data.bestLapIndex < 0;
-    if (data.bestLapIndex < 0 && exportRangeSelect.value === 'best-lap') {
+    if (allLapsOpt) allLapsOpt.disabled = !data.laps || data.laps.length === 0;
+    if (data.bestLapIndex < 0 && (exportRangeSelect.value === 'best-lap' || exportRangeSelect.value === 'all-laps')) {
       exportRangeSelect.value = 'full';
     }
   }
@@ -1889,9 +2184,41 @@ function markOutAt(sec) {
 markInBtn.addEventListener('click', () => markInAt(getCurrentMediaTime()));
 markOutBtn.addEventListener('click', () => markOutAt(getCurrentMediaTime()));
 
-exportRangeSelect.addEventListener('change', updateRangeDisplay);
-codecSelect.addEventListener('change', updateFooterSummary);
-fpsModeSelect.addEventListener('change', updateFooterSummary);
+  exportRangeSelect.addEventListener('change', () => {
+    if (exportRangeSelect.value === 'all-laps') {
+      const cur = outputNameInput.value.trim();
+      if (!cur || /_BestLap(\.mp4)?$/i.test(cur) || /_Lap\d+(\.mp4)?$/i.test(cur)) {
+        outputNameInput.value = `EVA_${config.themeId}_AllLaps.mp4`;
+      }
+    } else if (exportRangeSelect.value === 'best-lap' && /_AllLaps(\.mp4)?$/i.test(outputNameInput.value.trim())) {
+      outputNameInput.value = `EVA_${config.themeId}_BestLap.mp4`;
+    }
+    updateRangeDisplay();
+  });
+  codecSelect.addEventListener('change', updateFooterSummary);
+  fpsModeSelect.addEventListener('change', updateFooterSummary);
+  hwBackendSelect?.addEventListener('change', () => {
+    savePrefs();
+    updateFooterSummary();
+  });
+  resolutionSelect?.addEventListener('change', () => {
+    savePrefs();
+    updateFooterSummary();
+  });
+  qualitySelect?.addEventListener('change', () => {
+    savePrefs();
+    updateFooterSummary();
+  });
+  audioModeSelect?.addEventListener('change', () => {
+    savePrefs();
+    updateFooterSummary();
+  });
+  lapBufferSelect?.addEventListener('change', () => {
+    savePrefs();
+    updateRangeDisplay();
+  });
+  chkNotifyDone?.addEventListener('change', savePrefs);
+  snapshotBtn?.addEventListener('click', captureHighResSnapshot);
 
 themeSelect.addEventListener('change', () => applyThemeSelection(themeSelect.value, true));
 importThemeBtn.addEventListener('click', () => themeFileInput.click());
@@ -2066,7 +2393,12 @@ bindToggle(chkApexFx, 'apexFx');
 bindToggle(chkShiftFx, 'shiftFx');
 bindToggle(chkLapHoldFx, 'lapHoldFx');
 bindToggle(chkBootIntro, 'bootIntro');
-bindToggle(chkOutroCard, 'outroCard');
+chkOutroCard.addEventListener('change', () => {
+  config.outroCard = chkOutroCard.checked;
+  savePrefs();
+  updateRangeDisplay();
+  scheduleRender();
+});
 bindToggle(chkReticle, 'showReticle');
 bindToggle(chkSpatialMap3d, 'spatialMap3d');
 bindToggle(chkSpatialDepthGhost, 'spatialDepthGhost');
@@ -2505,6 +2837,17 @@ function updateImportConfirmState() {
     }
   }
 
+  // Render GoPro multi-chapter auto-stitch checkbox when >= 2 sequential chapters exist
+  if (importChaptersBar) {
+    if (v?.ok && v.chapters && v.chapters.count >= 2) {
+      importChaptersBar.hidden = false;
+      const previewNames = v.chapters.names.slice(0, 3).join(' + ') + (v.chapters.names.length > 3 ? '…' : '');
+      importChaptersText.textContent = dict.inspectChaptersFound(v.chapters.count, previewNames);
+    } else {
+      importChaptersBar.hidden = true;
+    }
+  }
+
   // Render sibling suggestion pill when user picked video only and a sibling telemetry file exists
   if (v?.ok && v.siblingTelemetry && !vboVal) {
     importSiblingBar.hidden = false;
@@ -2584,12 +2927,19 @@ function scheduleImportInspect(delayMs = 260) {
 
 function openImportDialog() {
   if (isTourOpen()) closeTour(true);
+  if (importInspectTimer) {
+    clearTimeout(importInspectTimer);
+    importInspectTimer = null;
+  }
+  importInspectSeq++;
   importDialog.removeAttribute('data-closing');
   showImportError('');
   importMp4Input.value = '';
   importVboInput.value = '';
   importLabelInput.value = '';
   importLabelInput.placeholder = t().phImportLabel;
+  if (chkStitchChapters) chkStitchChapters.checked = true;
+  if (importChaptersBar) importChaptersBar.hidden = true;
   lastInspectResult = { video: null, telemetry: null };
   importSubmitting = false;
   updateImportConfirmState();
@@ -2712,6 +3062,9 @@ confirmImportBtn.addEventListener('click', async () => {
         mp4Path: importMp4Input.value.trim(),
         vboPath: importVboInput.value.trim(),
         label: importLabelInput.value.trim(),
+        stitchChapters: Boolean(
+          lastInspectResult.video?.chapters?.count >= 2 && chkStitchChapters?.checked
+        ),
       }),
     });
     const data = await res.json();
@@ -2857,9 +3210,11 @@ async function updateStartFinishGate(reset = false) {
     currentPayload = updated;
     engine = new TelemetryEngine(updated);
     const bestLapOpt = exportRangeSelect.querySelector('option[value="best-lap"]');
+    const allLapsOpt = exportRangeSelect.querySelector('option[value="all-laps"]');
     if (bestLapOpt) {
       bestLapOpt.disabled = updated.bestLapIndex < 0;
-      if (updated.bestLapIndex < 0 && exportRangeSelect.value === 'best-lap') {
+      if (allLapsOpt) allLapsOpt.disabled = !updated.laps || updated.laps.length === 0;
+      if (updated.bestLapIndex < 0 && (exportRangeSelect.value === 'best-lap' || exportRangeSelect.value === 'all-laps')) {
         exportRangeSelect.value = 'full';
       }
     }
@@ -2953,8 +3308,10 @@ window.addEventListener(
           return;
         }
       }
+      // Never leak global playback/stage shortcuts behind an active onboarding tour
+      return;
     }
-    if (importDialog.open) return;
+    if (importDialog.open || sessionPopover?.matches?.(':popover-open')) return;
     const active = document.activeElement;
     const tag = active?.tagName;
     const inputType = tag === 'INPUT' ? (active.type || 'text').toLowerCase() : '';
@@ -2966,8 +3323,11 @@ window.addEventListener(
 
     if (isTextEntry) return;
     const noMod = !e.metaKey && !e.ctrlKey && !e.altKey;
+    const totalDur = currentPayload?.video?.durationSec || (isDemoSession ? 28 : videoEl.duration || 0);
 
     if (noMod && e.code === 'Space') {
+      // Let <summary> (collapsible disclosure) toggle natively when focused
+      if (tag === 'SUMMARY') return;
       e.preventDefault();
       e.stopPropagation();
       // Blur clicked buttons/checkboxes so releasing Space can never re-trigger them
@@ -2977,10 +3337,18 @@ window.addEventListener(
       togglePlayPause();
     } else if (noMod && e.code === 'ArrowLeft' && inputType !== 'range') {
       e.preventDefault();
-      stepBackBtn.click();
+      if (e.shiftKey) {
+        setCurrentMediaTime(Math.max(0, getCurrentMediaTime() - 1.0));
+      } else {
+        stepBackBtn.click();
+      }
     } else if (noMod && e.code === 'ArrowRight' && inputType !== 'range') {
       e.preventDefault();
-      stepFwdBtn.click();
+      if (e.shiftKey) {
+        setCurrentMediaTime(Math.min(totalDur, getCurrentMediaTime() + 1.0));
+      } else {
+        stepFwdBtn.click();
+      }
     } else if (noMod && e.code === 'KeyI') {
       e.preventDefault();
       markInBtn.click();
@@ -2990,6 +3358,16 @@ window.addEventListener(
     } else if (noMod && e.code === 'KeyM') {
       e.preventDefault();
       toggleMute();
+    } else if (noMod && e.code === 'KeyS') {
+      e.preventDefault();
+      captureHighResSnapshot();
+    } else if (noMod && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+      const lapIdx = parseInt(e.code.slice(5), 10) - 1;
+      const pills = lapPills.querySelectorAll('.lap-pill');
+      if (pills[lapIdx]) {
+        e.preventDefault();
+        pills[lapIdx].click();
+      }
     }
   },
   { capture: true }
@@ -3030,6 +3408,21 @@ async function init() {
   redlineInput.value = String(config.redlineRpm);
   coolantWarnInput.value = String(config.coolantWarnC);
   coolantAlertInput.value = String(config.coolantAlertC);
+  if (resolutionSelect && ['source', '1080p', '720p'].includes(savedPrefs.resolution)) {
+    resolutionSelect.value = savedPrefs.resolution;
+  }
+  if (qualitySelect && ['high', 'balanced', 'compact'].includes(savedPrefs.quality)) {
+    qualitySelect.value = savedPrefs.quality;
+  }
+  if (audioModeSelect && ['keep', 'mute'].includes(savedPrefs.audioMode)) {
+    audioModeSelect.value = savedPrefs.audioMode;
+  }
+  if (lapBufferSelect && ['0', 'standard', 'long'].includes(savedPrefs.lapBuffer)) {
+    lapBufferSelect.value = savedPrefs.lapBuffer;
+  }
+  if (chkNotifyDone && typeof savedPrefs.notifyDone === 'boolean') {
+    chkNotifyDone.checked = savedPrefs.notifyDone;
+  }
 
   syncRangeCss(opacitySlider);
   syncRangeCss(gSwaySlider);
@@ -3048,25 +3441,21 @@ async function init() {
       fetch('/api/jobs'),
     ]);
     const { themes } = await themesRes.json();
-    const { projects, hiddenCount, platform } = await projRes.json();
+    const { projects, hiddenCount, platform, nativePicker, hwEncoders } = await projRes.json();
     const { jobs } = await jobsRes.json();
 
-    // Adapt UI cleanly on Linux / Windows (hide macOS-only AppleScript file pickers, update codec labels & OS path hints)
-    if (platform && platform !== 'darwin') {
+    populateHwBackends(hwEncoders);
+
+    // Hide native picker buttons ONLY on environments without macOS/Windows/Linux dialog support
+    if (nativePicker === false) {
       importQuickGrid.hidden = true;
       pickVideoBtn.hidden = true;
       pickTelemetryBtn.hidden = true;
-      const h264Opt = codecSelect.querySelector('option[value="h264"]');
-      const hevcOpt = codecSelect.querySelector('option[value="hevc"]');
-      if (h264Opt) h264Opt.textContent = 'H.264 (libx264)';
-      if (hevcOpt) hevcOpt.textContent = 'H.265 (libx265)';
-      if (platform === 'win32') {
-        importMp4Input.placeholder = 'C:\\Users\\...\\GX010034.MP4';
-        importVboInput.placeholder = 'Optional for GoPro · C:\\Users\\...\\dragylap.vbo';
-      } else {
-        importMp4Input.placeholder = '/home/.../GX010034.MP4';
-        importVboInput.placeholder = 'Optional for GoPro · /home/.../dragylap.vbo';
-      }
+    }
+    if (platform === 'win32') {
+      importMp4Input.placeholder = 'C:\\Users\\...\\GX010034.MP4';
+    } else if (platform && platform !== 'darwin') {
+      importMp4Input.placeholder = '/home/.../GX010034.MP4';
     }
 
     populateThemes(themes || [BASE_THEME]);

@@ -20,7 +20,7 @@
   <code>16:9 &amp; 9:16 Reels</code> &nbsp;·&nbsp;
   <code>Standalone GoPro GPS+IMU</code> &nbsp;·&nbsp;
   <code>5 Languages</code> &nbsp;·&nbsp;
-  <code>46 Circuits</code>
+  <code>76 Circuits</code>
 </p>
 
 https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
@@ -118,13 +118,13 @@ Every preset ships with its own color system, typography, RPM bar geometry, gear
 | **Jerk Spring-Damper Physics** | Deterministic 2nd-order underdamped spring-damper + instantaneous Jerk (`ΔG/Δt`) drives 3-layer cockpit parallax — real helmet-strap brake bite and chicane rebound, never flat 2D stickers. |
 | **Trail-Braking G-Radar & Grip Halo** | Auto-calibrates your session's 99th-percentile tire limit; draws a 2s **Red (Brake) → Amber (Transition) → Cyan (Throttle)** arc and elastically bulges the glowing outer ring toward peak load. |
 | **`SYNC %` Overdrive (>100%)** | Blends engine output with live tire grip saturation — cruising sits around ~75%, while pushing your tires to 100% grip spikes `SYNC` past `100%` with a white-hot EVA overdrive flash. |
-| **Curved Visor & 3D Gyro Map** | Concave helmet-visor projection + radial optical CA matched 1:1 between WebGL and FFmpeg; 3D hologram track tilts dynamically with pitch/roll G-forces across 46 built-in circuits (+ 1-click S/F gate). |
+| **Curved Visor & 3D Gyro Map** | Concave helmet-visor projection + radial optical CA matched 1:1 between WebGL and FFmpeg; 3D hologram track tilts dynamically with pitch/roll G-forces across 76 built-in circuits (incl. 19 Greater China tracks + 1-click S/F gate). |
 | **NERV Tactical Timeline** | Scrubber with per-lap segments, F1-purple PB indicator, speed-terrain sparkline, auto-clustered brake/apex/overheat pins, hover telemetry readout, and magnetic draggable `IN / OUT` handles. |
 | **Works With Any Car** | Auto-clusters `RPM / Speed` peaks to learn gearbox ratios and redline for any vehicle (5MT–10AT or EV). Degrades cleanly on GPS-only sessions without OBD. |
 | **Combat FX & PB Outro Card** | Full-throttle speed streaks, hard-braking crimson tunnel, apex centrifugal arc, upshift/downshift pulses, 4s S/F lap freeze + `NEW RECORD` laser, and 3.2s MAGI PB Session Report outro. |
 | **16:9 &amp; 9:16 Vertical Reels Mode** | Dedicated `1080×1920` vertical layouts tailored to all 10 themes (full-bleed crop with horizontal pan, or 16:9 window fit) for Instagram Reels, TikTok, YouTube Shorts &amp; Xiaohongshu. |
 | **Standalone GoPro GPMF Mode** | Drop in a standalone GoPro Hero 5–13 `.MP4` with **no external telemetry file** — extracts embedded `GPS9`/`GPS5` + 200Hz `ACCL` IMU and auto-calibrates mount orientation via 3-axis ridge regression (`0.00s` sync!). |
-| **Multi-Threaded Skia Export** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + `SharedArrayBuffer` parallel LUT Visor+CA warper piped into FFmpeg (`VideoToolbox` on macOS, `libx264`/`libx265` on Windows &amp; Linux) — 60fps real-time export with background queue. |
+| **Multi-Threaded Skia Export** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + `SharedArrayBuffer` parallel LUT Visor+CA warper piped into FFmpeg with **automatic GPU acceleration & fallback** (macOS VideoToolbox, Windows NVENC / AMD AMF / Intel QSV, Linux NVENC / VA-API, CPU fallback) + batch per-lap queue. |
 
 ---
 

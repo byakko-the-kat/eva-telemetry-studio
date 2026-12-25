@@ -29,7 +29,7 @@
               aria-controls="sessionPopover"
             >
               <span class="session-badge" id="sessionTriggerBadge">---</span>
-              <span class="session-trigger-label" id="sessionTriggerLabel" data-i18n="parsing">解析中...</span>
+              <span class="session-trigger-label" id="sessionTriggerLabel">…</span>
               <span class="session-trigger-caret" aria-hidden="true">▾</span>
             </button>
 
@@ -94,6 +94,12 @@
               <button type="button" class="btn btn-icon" id="stepFwdBtn" data-i18n-title="stepFwdTitle">▶</button>
               <button type="button" class="btn btn-mini" id="speedBtn" data-i18n-title="speedTitle">1×</button>
               <button type="button" class="btn btn-icon" id="muteBtn" data-i18n-title="muteTitle">🔊</button>
+              <button type="button" class="btn btn-icon btn-snap" id="snapshotBtn" data-i18n-title="snapTitle" aria-label="Save Screenshot">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+                  <circle cx="12" cy="13" r="4"></circle>
+                </svg>
+              </button>
             </div>
 
             <div class="scrub-wrap" id="timelineTrack">
@@ -447,6 +453,7 @@
                 <label for="exportRangeSelect" data-i18n="lblRange">導出範圍</label>
                 <select id="exportRangeSelect">
                   <option value="best-lap" data-i18n="optRangeBest">最佳單圈 Best Lap（自動含緩衝）</option>
+                  <option value="all-laps" data-i18n="optRangeAllLaps">全部有效單圈（逐圈批次入隊）</option>
                   <option value="custom" data-i18n="optRangeCustom">自訂區間（IN → OUT）</option>
                   <option value="full" data-i18n="optRangeFull">完整影片 Full Session</option>
                 </select>
@@ -454,9 +461,9 @@
 
               <div class="field-pair">
                 <label class="field">
-                  <span data-i18n="lblCodec">編碼器</span>
+                  <span data-i18n="lblCodec">編碼格式</span>
                   <select id="codecSelect">
-                    <option value="h264">H.264 VideoToolbox</option>
+                    <option value="h264">H.264 (MP4)</option>
                     <option value="hevc">H.265 HEVC</option>
                   </select>
                 </label>
@@ -473,6 +480,63 @@
                 <label for="outputNameInput" data-i18n="lblOutputName">輸出檔名（存於 exports/）</label>
                 <input type="text" id="outputNameInput" value="EVA_HUD_BestLap.mp4" />
               </div>
+
+              <details class="export-advanced" id="exportAdvancedDetails">
+                <summary class="export-advanced-summary">
+                  <span data-i18n="exportAdvTitle">進階畫質、GPU 與音軌</span>
+                  <span class="adv-summary-pill" id="exportAdvSummary">Auto · 原生 · 均衡</span>
+                </summary>
+                <div class="export-advanced-body">
+                  <div class="field">
+                    <label for="hwBackendSelect" data-i18n="lblHwAccel">GPU 硬體加速</label>
+                    <select id="hwBackendSelect">
+                      <option value="auto" data-i18n="optHwAuto">自動選擇最佳 GPU</option>
+                    </select>
+                  </div>
+
+                  <div class="field-pair">
+                    <label class="field">
+                      <span data-i18n="lblResolution">輸出解析度</span>
+                      <select id="resolutionSelect">
+                        <option value="source" data-i18n="optResSource">原生畫質</option>
+                        <option value="1080p">1080p Full HD</option>
+                        <option value="720p" data-i18n="optRes720">720p 輕量</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span data-i18n="lblQuality">畫質 / 體積</span>
+                      <select id="qualitySelect">
+                        <option value="high" data-i18n="optQualHigh">高畫質存檔</option>
+                        <option value="balanced" selected data-i18n="optQualBalanced">均衡推薦</option>
+                        <option value="compact" data-i18n="optQualCompact">緊湊分享</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div class="field-pair">
+                    <label class="field">
+                      <span data-i18n="lblAudioMode">音軌</span>
+                      <select id="audioModeSelect">
+                        <option value="keep" data-i18n="optAudioKeep">保留原車聲浪</option>
+                        <option value="mute" data-i18n="optAudioMute">靜音（無音軌）</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span data-i18n="lblLapBuffer">單圈前後緩衝</span>
+                      <select id="lapBufferSelect">
+                        <option value="0" data-i18n="optBufNone">無緩衝 (0s)</option>
+                        <option value="standard" selected data-i18n="optBufStd">標準 (1.5s / 2s)</option>
+                        <option value="long" data-i18n="optBufLong">加長 (3s / 3s)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label class="check-row export-notify-row">
+                    <input type="checkbox" id="chkNotifyDone" checked />
+                    <span data-i18n="chkNotifyDone">渲染完成時播放提示音與通知</span>
+                  </label>
+                </div>
+              </details>
             </div>
 
             <div class="group">
@@ -507,7 +571,7 @@
         <button type="button" class="btn btn-icon-close" id="closeImportBtn" aria-label="Close">✕</button>
       </div>
       <div class="dialog-body">
-        <p class="hint" data-i18n="importHint">直接讀取本機檔案路徑（不複製大檔）：純 GoPro 影片可留空遙測欄直接提取內建 GPS + 陀螺儀；亦支援 Dragy .vbo、RaceChrono / AiM / RaceBox .csv 與 .gpx，自動辨識全球 46 條賽道。</p>
+        <p class="hint" data-i18n="importHint">直接讀取本機檔案路徑（不複製大檔）：純 GoPro 影片可留空遙測欄直接提取內建 GPS + 陀螺儀；亦支援 Dragy .vbo、RaceChrono / AiM / RaceBox .csv 與 .gpx，自動辨識全球 76 條賽道。</p>
 
         <div class="import-quick-grid" id="importQuickGrid">
           <button type="button" class="import-quick-card" id="pickFolderBtn">
@@ -533,6 +597,10 @@
             <button type="button" class="btn btn-inline" id="pickVideoBtn" data-i18n="pickFile">選擇…</button>
           </div>
           <div class="import-status-chip" id="importVideoStatus" hidden></div>
+          <label class="import-chapters-bar" id="importChaptersBar" hidden>
+            <input type="checkbox" id="chkStitchChapters" checked />
+            <span id="importChaptersText"></span>
+          </label>
         </div>
 
         <div class="import-slot" id="telemetrySlot">

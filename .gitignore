@@ -5,6 +5,8 @@ sessions/
 .sessions-registry.json
 .hidden-sessions.json
 .sf-overrides.json
+.studio-state.json
+.stitched/
 .DS_Store
 *.dlap
 *.DLAP

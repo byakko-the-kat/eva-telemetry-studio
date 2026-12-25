@@ -1,11 +1,15 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseTelemetryFile, recomputeLapsForPayload } from './lib/vbo-parser.js';
 import { probeGoProVideo } from './lib/gopro-sync.js';
 import { extractGoProTelemetry } from './lib/gopro-telemetry.js';
+import { detectGoProChapters, stitchGoProChapters, cleanupStaleStitchTemps } from './lib/gopro-chapters.js';
+import { probeHardwareEncodersAsync } from './lib/hw-encoders.js';
+import { pickNativePath, canUseNativePicker, rememberPickerDir } from './lib/native-picker.js';
 import { RenderQueue } from './lib/render-queue.js';
 import { DEMO_PROJECT_ID, buildDemoSessionPayload } from './lib/demo-session.js';
 
@@ -26,6 +30,8 @@ const HISTORY_FILE = path.join(__dirname, '.jobs-history.json');
 const REGISTRY_FILE = path.join(__dirname, '.sessions-registry.json');
 const HIDDEN_FILE = path.join(__dirname, '.hidden-sessions.json');
 const SF_OVERRIDES_FILE = path.join(__dirname, '.sf-overrides.json');
+const STATE_FILE = path.join(__dirname, '.studio-state.json');
+const STITCHED_DIR = path.join(__dirname, '.stitched');
 
 const PORT = Number(process.env.PORT || 4000);
 const MAX_PROJECT_CACHE = 8;
@@ -149,8 +155,12 @@ function saveHiddenSessions(keys) {
 }
 
 function sessionKeyFor(mp4Path, vboPath) {
-  const m = mp4Path ? path.resolve(mp4Path) : '';
-  const v = vboPath ? path.resolve(vboPath) : 'gopro-gpmf';
+  const norm = (p) => {
+    const r = path.resolve(p);
+    return process.platform === 'win32' || process.platform === 'darwin' ? r.toLowerCase() : r;
+  };
+  const m = mp4Path ? norm(mp4Path) : '';
+  const v = vboPath ? norm(vboPath) : 'gopro-gpmf';
   return `${m}|${v}`;
 }
 
@@ -163,27 +173,9 @@ function detectSourceKind(vboPath, isDemo = false) {
   return 'vbo';
 }
 
-function pickMacOsPath(kind) {
-  return new Promise((resolve, reject) => {
-    if (process.platform !== 'darwin') {
-      return reject(new Error('Native file dialog is only supported on macOS. Paste file paths directly instead.'));
-    }
-    let script;
-    if (kind === 'folder') {
-      script = 'POSIX path of (choose folder with prompt "選擇包含賽道影片與遙測檔的資料夾")';
-    } else if (kind === 'video') {
-      script = 'POSIX path of (choose file with prompt "選擇 GoPro / 賽道影片 (.MP4 / .MOV)" of type {"public.mpeg-4", "com.apple.quicktime-movie", "mp4", "mov"})';
-    } else {
-      script = 'POSIX path of (choose file with prompt "選擇遙測數據檔 (.vbo / .csv / .gpx)")';
-    }
-    execFile('osascript', ['-e', script], { timeout: 120000 }, (err, stdout) => {
-      if (err) {
-        if (/User canceled|-128/i.test(err.message || '')) return resolve(null);
-        return reject(new Error('Failed to open native file dialog.'));
-      }
-      resolve(stdout.trim());
-    });
-  });
+// Cross-platform native file/folder picker (macOS AppleScript, Windows PowerShell STA, Linux zenity/kdialog)
+function pickOsPath(kind) {
+  return pickNativePath(kind, STATE_FILE);
 }
 
 function discoverProjects(forceRefresh = false) {
@@ -421,7 +413,7 @@ function normalizeUserPath(input) {
       if (err?.message?.includes('Remote file://')) throw err;
     }
   }
-  if (/^\\\\/.test(s)) {
+  if (/^(\\\\|\/\/)/.test(s)) {
     throw new Error('Network UNC paths are not allowed. Please use a local drive path.');
   }
   return s ? path.resolve(s) : '';
@@ -573,11 +565,14 @@ const server = http.createServer(async (req, res) => {
 
     // API: Projects & Telemetry
     if (url.pathname === '/api/projects' && req.method === 'GET') {
+      const hwEncoders = await probeHardwareEncodersAsync();
       return sendJson(res, 200, {
         projects: discoverProjects(url.searchParams.get('refresh') === '1'),
         hiddenCount: loadHiddenSessions().length,
         platform: process.platform,
-        encoderLabel: process.platform === 'darwin' ? 'VideoToolbox' : 'CPU x264/x265',
+        nativePicker: canUseNativePicker(),
+        hwEncoders,
+        encoderLabel: hwEncoders.defaultLabel,
       });
     }
 
@@ -622,6 +617,7 @@ const server = http.createServer(async (req, res) => {
               } catch {
                 // ignore directory scan error
               }
+              const chaptersInfo = detectGoProChapters(mp4Path);
               result.video = {
                 ok: true,
                 path: mp4Path,
@@ -634,6 +630,13 @@ const server = http.createServer(async (req, res) => {
                 hasGpmd: info.hasGpmd,
                 syncMethod: info.syncMethod,
                 siblingTelemetry,
+                chapters: chaptersInfo
+                  ? {
+                      count: chaptersInfo.count,
+                      totalBytes: chaptersInfo.totalBytes,
+                      names: chaptersInfo.chapters.map((c) => c.name),
+                    }
+                  : null,
               };
             }
           } catch (err) {
@@ -710,11 +713,15 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await readJsonBody(req);
         const kind = body.kind === 'folder' ? 'folder' : body.kind === 'video' ? 'video' : 'telemetry';
-        const selected = await pickMacOsPath(kind);
+        const selected = await pickOsPath(kind);
         if (!selected) return sendJson(res, 200, { cancelled: true });
 
         if (kind === 'folder') {
-          const entries = fs.readdirSync(selected).filter((f) => !f.startsWith('.')).sort((a, b) => a.localeCompare(b));
+          const entries = fs
+            .readdirSync(selected, { withFileTypes: true })
+            .filter((e) => !e.name.startsWith('.') && e.isFile())
+            .map((e) => e.name)
+            .sort((a, b) => a.localeCompare(b));
           const mp4 = entries.find((f) => /\.(mp4|mov)$/i.test(f));
           const vbo = entries.find((f) => /\.(vbo|csv|gpx)$/i.test(f));
           return sendJson(res, 200, {
@@ -762,6 +769,8 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 400, { error: 'Please provide a valid local video file path (.MP4 / .MOV).' });
         }
 
+        const origMp4Path = mp4Path;
+
         if (vboPath) {
           if (
             !/\.(vbo|csv|gpx)$/i.test(vboPath) ||
@@ -773,7 +782,6 @@ const server = http.createServer(async (req, res) => {
             });
           }
         } else {
-          // Standalone GoPro GPMF mode: verify the video actually contains an embedded gpmd stream
           const video = probeGoProVideo(mp4Path);
           if (!video.hasGpmd) {
             return sendJson(res, 400, {
@@ -783,9 +791,29 @@ const server = http.createServer(async (req, res) => {
           vboPath = null;
         }
 
-        const defaultBaseLabel = path.basename(path.dirname(mp4Path)) || path.basename(mp4Path);
-        const label = (body.label || (vboPath ? defaultBaseLabel : `${path.parse(mp4Path).name} (GoPro GPMF)`)).trim();
-        const id = `imp_${Date.now().toString(36)}`;
+        // Optional lossless GoPro multi-chapter auto-stitch (GX01 + GX02 + ...) — async so event loop never blocks!
+        let stitchedChaptersCount = 0;
+        if (body.stitchChapters) {
+          const chInfo = detectGoProChapters(origMp4Path);
+          if (chInfo && chInfo.count >= 2) {
+            mp4Path = await stitchGoProChapters(
+              chInfo.chapters.map((c) => c.path),
+              STITCHED_DIR,
+              { requireGpmd: !vboPath }
+            );
+            stitchedChaptersCount = chInfo.count;
+          }
+        }
+
+        rememberPickerDir(STATE_FILE, origMp4Path);
+
+        const defaultBaseLabel = path.basename(path.dirname(origMp4Path)) || path.basename(origMp4Path);
+        const chapterSuffix = stitchedChaptersCount >= 2 ? ` (${stitchedChaptersCount}ch)` : '';
+        const label = (
+          body.label ||
+          (vboPath ? `${defaultBaseLabel}${chapterSuffix}` : `${path.parse(origMp4Path).name}${chapterSuffix} (GoPro GPMF)`)
+        ).trim();
+        const id = `imp_${crypto.randomUUID().slice(0, 8)}`;
         const key = sessionKeyFor(mp4Path, vboPath);
         // Unhide if the user is intentionally re-importing a previously hidden session
         const hidden = loadHiddenSessions().filter((k) => k !== key);
@@ -936,6 +964,16 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    const jobRetryMatch = url.pathname.match(/^\/api\/jobs\/([a-zA-Z0-9_-]+)\/retry$/);
+    if (jobRetryMatch && req.method === 'POST') {
+      try {
+        const job = renderQueue.retryJob(jobRetryMatch[1]);
+        return sendJson(res, 201, { job, jobs: renderQueue.listJobs() });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
+    }
+
     const jobMatch = url.pathname.match(/^\/api\/jobs\/([a-zA-Z0-9_-]+)$/);
     if (jobMatch && req.method === 'DELETE') {
       const ok = renderQueue.cancelOrRemove(jobMatch[1]);
@@ -1000,8 +1038,8 @@ const server = http.createServer(async (req, res) => {
           } else {
             // Pass path via env var so spaces & PowerShell metacharacters can never inject or break
             cmd = 'powershell.exe';
-            args = ['-NoProfile', '-Command', 'Invoke-Item -LiteralPath $env:EVA_OPEN_PATH'];
-            execOpts = { env: { ...process.env, EVA_OPEN_PATH: fullPath } };
+            args = ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', 'Invoke-Item -LiteralPath $env:EVA_OPEN_PATH'];
+            execOpts = { windowsHide: true, env: { ...process.env, EVA_OPEN_PATH: fullPath } };
           }
         } else {
           cmd = 'xdg-open';
@@ -1079,8 +1117,21 @@ function gracefulShutdown() {
 process.on('SIGINT', gracefulShutdown);
 process.on('SIGTERM', gracefulShutdown);
 
+server.on('error', (err) => {
+  if (err?.code === 'EADDRINUSE') {
+    console.error(`[ERROR] Port ${PORT} is already in use. EVA Telemetry Studio may already be running at http://127.0.0.1:${PORT}`);
+  } else {
+    console.error('[Server Error]', err);
+  }
+  process.exit(1);
+});
+
 server.listen(PORT, '127.0.0.1', () => {
+  cleanupStaleStitchTemps(STITCHED_DIR);
   console.log(
-    `EVA Telemetry Studio running at http://127.0.0.1:${PORT} (Backend Skia Render Queue: ${renderQueue.workerCount} workers)`
+    `EVA Telemetry Studio running at http://127.0.0.1:${PORT} (Skia Queue: ${renderQueue.workerCount} workers · probing GPU encoders...)`
   );
+  probeHardwareEncodersAsync().then((hw) => {
+    console.log(`[HW Encoders] Ready: ${hw.defaultLabel} (${hw.backends.map((b) => b.id).join(', ')})`);
+  });
 });

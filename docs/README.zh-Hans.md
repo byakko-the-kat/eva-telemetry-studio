@@ -20,7 +20,7 @@
   <code>16:9 &amp; 9:16 竖屏</code> &nbsp;·&nbsp;
   <code>纯 GoPro 零遥测模式</code> &nbsp;·&nbsp;
   <code>5 种语言</code> &nbsp;·&nbsp;
-  <code>46 条赛道</code>
+  <code>76 条赛道</code>
 </p>
 
 https://github.com/user-attachments/assets/47e8bfc9-ea8f-4e18-acea-c220d887256b
@@ -118,13 +118,13 @@ npm start
 | **Jerk 弹簧阻尼座舱惯性** | 确定性二阶欠阻尼弹簧 + 瞬时加加速度（`ΔG/Δt`）驱动三层景深视差：重刹有安全带前顿回弹感，S 弯翻切有真实过冲，彻底告别静态贴纸。 |
 | **循迹刹车雷达 & 胎极限光环** | 自动按本场 99% 分位总 G 标定轮胎极限；2 秒轨迹按 **红(刹)→黄(过渡)→青(油)** 分色绘制，逼近极限时外环沿受力方向弹性发光外鼓。 |
 | **同步率 `SYNC` 突破 100%** | 将发动机输出与轮胎抓地力饱和度融合：直道巡航 ~75%，重刹切弯压榨极限时 `SYNC` 一路飙破 `100%` 泛白闪烁。 |
-| **曲面头盔 & 3D 陀螺仪沙盘** | 凹面球形护目镜投影 + 径向光学色差（WebGL 与 FFmpeg 1:1 一致）；3D 全息赛道随 G 值动态俯仰/侧倾，内置全球 46 条赛道 + 一键设起终点。 |
+| **曲面头盔 & 3D 陀螺仪沙盘** | 凹面球形护目镜投影 + 径向光学色差（WebGL 与 FFmpeg 1:1 一致）；3D 全息赛道随 G 值动态俯仰/侧倾，内置全球 76 条赛道（含上赛/天马/浙赛/GIC/株洲/天府/金港/锐思等 19 条大中华赛道）+ 一键设起终点。 |
 | **NERV 战术遥测时间轴** | 分圈区间段、F1 紫色 PB 标记、车速地形微图、自动聚类高能事件钉（重刹/弯心/超温）、悬浮实时读数与磁吸拖拽 `IN / OUT` 截取手柄。 |
 | **不挑车型自动适配** | 自动聚类 `RPM / 车速` 学习任意车型的齿比与红线（5MT–10AT 或电车）；无 OBD 纯 GPS 文件同样自动优雅降级。 |
 | **战斗特效 & PB 结算卡** | 全油门速度线、重刹红光隧道、高 G 离心光弧、升/降挡脉冲、过线 4 秒定格与新纪录激光、3.2 秒 MAGI 结算报告卡。 |
 | **16:9 &amp; 9:16 竖屏短视频模式** | 全部 10 款主题均配备专属 `1080×1920` 竖屏构图（支持满屏裁切平移 / 16:9 画框），适配 Reels / Shorts / 抖音 / 小红书。 |
 | **纯 GoPro GPMF 零门槛模式** | 只需丢进 GoPro Hero 5–13 原片 `.MP4`（无需 Dragy/OBD 文件），自动提取内嵌 `GPS9`/`GPS5` + 200Hz 三轴 `ACCL` 陀螺仪并自动标定安装姿态（`0.00s` 精准同步）。 |
-| **多线程 Skia 极速导出** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 共享内存 `SharedArrayBuffer` LUT 曲面/色差并行渲染直连 FFmpeg（macOS VideoToolbox / Win·Linux x264·x265），实测 60fps 实时级导出。 |
+| **多线程 Skia + 跨平台 GPU 加速** | Node `worker_threads` + `@napi-rs/canvas` + 共享内存 LUT 并行渲染直连 FFmpeg，**自动探测并启用硬件 GPU 加速（macOS VideoToolbox / Windows NVENC·AMF·QSV / Linux VA-API，异常自动回退 CPU）**，支持逐圈批量入队与高清 PNG 截图。 |
 
 ---
 
