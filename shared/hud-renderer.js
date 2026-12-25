@@ -3137,9 +3137,10 @@ export class EvaHudRenderer {
     const maxR = 76;
     const maxG = 1.5;
 
-    // Circular radial clamp so high combined G vectors stay cleanly inside the 1.5G radar ring
+    // Inertial weight-transfer ("ball-in-bowl") coordinates matching OEM/Dragy G-meters:
+    // Braking (gLon < 0) -> UP (front load); Left turn (gLat < 0) -> RIGHT (outer-right tire load)!
     const clampRadarPt = (gLat, gLon) => {
-      let dx = (gLat / maxG) * maxR;
+      let dx = (-gLat / maxG) * maxR;
       let dy = (gLon / maxG) * maxR;
       const dist = Math.hypot(dx, dy);
       if (dist > maxR) {
@@ -3169,7 +3170,7 @@ export class EvaHudRenderer {
 
     if (gripRatio >= 0.72 && frame.gTotal > 0.25) {
       const satT = clamp01((gripRatio - 0.72) / 0.28);
-      const loadAng = Math.atan2(frame.gLon, frame.gLat);
+      const loadAng = Math.atan2(frame.gLon, -frame.gLat);
       const bulgeMax = satT * 6.0;
       const haloCol =
         satT > 0.68
