@@ -14,10 +14,13 @@
       </div>
 
       <div class="topbar-right">
-        <label class="session-picker" for="projectSelect">
-          <span class="sr-only">專案檔案</span>
-          <select id="projectSelect"></select>
-        </label>
+        <div class="session-bar">
+          <label class="session-picker" for="projectSelect">
+            <span class="sr-only">專案檔案</span>
+            <select id="projectSelect"></select>
+          </label>
+          <button type="button" class="btn btn-import" id="openImportBtn" title="匯入本機 GoPro 影片與 Dragy VBO / RaceChrono CSV">+ 匯入</button>
+        </div>
         <div class="status-pill sync-pill" id="syncBadge" aria-live="polite">解析中...</div>
         <button type="button" class="status-pill queue-pill" id="topbarQueuePill" title="檢視背景渲染隊列">
           <span class="pulse-dot" id="queuePulseDot"></span>
@@ -61,18 +64,19 @@
         </div>
       </section>
 
-      <!-- Right: Structured Tabbed Command Dock + Pinned Export Footer -->
+      <!-- Right: Clean 4-Tab Broadcast Command Dock + Pinned Export Footer -->
       <aside class="command-dock" aria-label="控制台">
         <nav class="dock-tabs" role="tablist" aria-label="設定分頁">
-          <button type="button" class="dock-tab active" role="tab" aria-selected="true" data-tab="style">樣式主題</button>
-          <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="fx">特效與同步</button>
+          <button type="button" class="dock-tab active" role="tab" aria-selected="true" data-tab="style">樣式</button>
+          <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="mount">機位</button>
+          <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="fx">特效</button>
           <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="queue">
-            渲染隊列 <span class="tab-count" id="tabQueueCount">0</span>
+            隊列 <span class="tab-count" id="tabQueueCount">0</span>
           </button>
         </nav>
 
         <div class="dock-body">
-          <!-- TAB 1: STYLE & THEME -->
+          <!-- TAB 1: STYLE & IDENTITY -->
           <div class="tab-pane active" role="tabpanel" data-pane="style">
             <div class="group">
               <div class="group-head">
@@ -122,7 +126,7 @@
                 </label>
               </div>
               <div class="field">
-                <label for="trackInput">賽道顯示名稱</label>
+                <label for="trackInput">賽道顯示名稱（自動辨識）</label>
                 <input type="text" id="trackInput" value="CIRCUIT" />
               </div>
             </div>
@@ -136,33 +140,66 @@
                 <label class="check-row"><input type="checkbox" id="chkMap" checked /> <span>戰術地圖與計時</span></label>
                 <label class="check-row"><input type="checkbox" id="chkTelemetry" checked /> <span>主遙測與 G 雷達</span></label>
                 <label class="check-row"><input type="checkbox" id="chkThermalMap" checked /> <span>地圖速度熱力色</span></label>
-                <label class="check-row"><input type="checkbox" id="chkSectors" checked /> <span>單圈圈速紀錄列表</span></label>
-                <label class="check-row"><input type="checkbox" id="chkAlerts" checked /> <span>高溫非常事態警報</span></label>
+                <label class="check-row"><input type="checkbox" id="chkSectors" checked /> <span>單圈圈速紀錄</span></label>
+                <label class="check-row"><input type="checkbox" id="chkAlerts" checked /> <span>高溫非常事態</span></label>
               </div>
             </div>
           </div>
 
-          <!-- TAB 2: COCKPIT FX & SYNC -->
-          <div class="tab-pane" role="tabpanel" data-pane="fx" hidden>
+          <!-- TAB 2: CAMERA MOUNT & VISOR OPTICS -->
+          <div class="tab-pane" role="tabpanel" data-pane="mount" hidden>
             <div class="group">
               <div class="group-head">
-                <h2>機甲座艙慣性與曲面頭盔</h2>
+                <h2>機位排版預設</h2>
+                <button type="button" class="btn btn-ghost" id="resetMountBtn">恢復預設</button>
               </div>
-              <label class="check-row">
-                <input type="checkbox" id="chkGSway" checked />
-                <span>啟用 G 值三層景深晃動與煞車前傾視差</span>
-              </label>
-              <div class="field">
-                <div class="field-row">
-                  <label for="gSwaySlider">晃動與視差強度</label>
-                  <output id="gSwayVal">100%</output>
-                </div>
-                <input type="range" id="gSwaySlider" min="0" max="250" step="5" value="100" />
+              <div class="preset-bar" role="group" aria-label="機位預設">
+                <button type="button" class="preset-btn active" data-mount="helmet">頭盔視角</button>
+                <button type="button" class="preset-btn" data-mount="headrest">頭枕機位</button>
+                <button type="button" class="preset-btn" data-mount="windshield">前擋吸盤</button>
               </div>
 
+              <div class="field">
+                <div class="field-row">
+                  <label for="hudScaleSlider">HUD 整體縮放</label>
+                  <output id="hudScaleVal">100%</output>
+                </div>
+                <input type="range" id="hudScaleSlider" min="80" max="115" step="1" value="100" />
+              </div>
+
+              <div class="field-pair">
+                <div class="field">
+                  <div class="field-row">
+                    <label for="topOffsetSlider">上區縱向</label>
+                    <output id="topOffsetVal">0px</output>
+                  </div>
+                  <input type="range" id="topOffsetSlider" min="-40" max="60" step="2" value="0" />
+                </div>
+                <div class="field">
+                  <div class="field-row">
+                    <label for="bottomOffsetSlider">下區縱向</label>
+                    <output id="bottomOffsetVal">0px</output>
+                  </div>
+                  <input type="range" id="bottomOffsetSlider" min="-60" max="40" step="2" value="0" />
+                </div>
+              </div>
+
+              <div class="field">
+                <div class="field-row">
+                  <label for="sideInsetSlider">左右邊距內收</label>
+                  <output id="sideInsetVal">0px</output>
+                </div>
+                <input type="range" id="sideInsetSlider" min="-30" max="50" step="2" value="0" />
+              </div>
+            </div>
+
+            <div class="group">
+              <div class="group-head">
+                <h2>曲面頭盔與光學色散</h2>
+              </div>
               <label class="check-row">
                 <input type="checkbox" id="chkVisorCurve" checked />
-                <span>啟用曲面頭盔魚眼彎曲（插入栓球面投影）</span>
+                <span>曲面頭盔球面投影</span>
               </label>
               <div class="field">
                 <div class="field-row">
@@ -174,11 +211,11 @@
 
               <label class="check-row">
                 <input type="checkbox" id="chkVisorCA" checked />
-                <span>啟用光學鏡頭色散（Chromatic Aberration）</span>
+                <span>光學鏡頭色散（Chromatic Aberration）</span>
               </label>
               <div class="field">
                 <div class="field-row">
-                  <label for="visorCASlider">光學色散強度</label>
+                  <label for="visorCASlider">色散強度</label>
                   <output id="visorCAVal">55%</output>
                 </div>
                 <input type="range" id="visorCASlider" min="0" max="100" step="1" value="55" />
@@ -187,31 +224,62 @@
 
             <div class="group">
               <div class="group-head">
-                <h2>3D 空間縱深特效</h2>
+                <h2>座艙 G 值慣性晃動</h2>
+              </div>
+              <label class="check-row">
+                <input type="checkbox" id="chkGSway" checked />
+                <span>啟用三層景深晃動與煞車前傾視差</span>
+              </label>
+              <div class="field">
+                <div class="field-row">
+                  <label for="gSwaySlider">晃動強度</label>
+                  <output id="gSwayVal">100%</output>
+                </div>
+                <input type="range" id="gSwaySlider" min="0" max="250" step="5" value="100" />
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: EFFECTS, OUTRO CARD & SYNC -->
+          <div class="tab-pane" role="tabpanel" data-pane="fx" hidden>
+            <div class="group">
+              <div class="group-head">
+                <h2>動態與空間特效</h2>
               </div>
               <div class="check-stack">
-                <label class="check-row"><input type="checkbox" id="chkSpatialMap3d" checked /> <span>全息傾斜 3D 賽道沙盤與光柱信標</span></label>
+                <label class="check-row"><input type="checkbox" id="chkSpatialMap3d" checked /> <span>3D 透視全息賽道沙盤與光柱信標</span></label>
                 <label class="check-row"><input type="checkbox" id="chkSpatialDepthGhost" checked /> <span>全息雙層 Z 軸玻璃重影視差</span></label>
+                <label class="check-row"><input type="checkbox" id="chkCombatFx" checked /> <span>全油門速度線 / 重煞紅光平滑過渡</span></label>
+                <label class="check-row"><input type="checkbox" id="chkApexFx" checked /> <span>高 G 過彎離心光弧 / 雷達 Peak-G</span></label>
+                <label class="check-row"><input type="checkbox" id="chkShiftFx" checked /> <span>升檔能量衝擊波 / 降檔補油脈衝</span></label>
+                <label class="check-row"><input type="checkbox" id="chkLapHoldFx" checked /> <span>過線單圈 4 秒定格 / 新紀錄雷射</span></label>
+                <label class="check-row"><input type="checkbox" id="chkReticle" checked /> <span>兩側第一人稱插入栓光學準星</span></label>
               </div>
             </div>
 
             <div class="group">
               <div class="group-head">
-                <h2>戰鬥與賽道特效</h2>
+                <h2>導出片頭與片尾結算卡</h2>
               </div>
               <div class="check-stack">
-                <label class="check-row"><input type="checkbox" id="chkCombatFx" checked /> <span>全油門速度線 / 重煞高 G 紅光與色散</span></label>
-                <label class="check-row"><input type="checkbox" id="chkApexFx" checked /> <span>高 G 過彎離心力光弧 / 雷達 Peak-G 峰值</span></label>
-                <label class="check-row"><input type="checkbox" id="chkShiftFx" checked /> <span>升檔能量衝擊波 / 降檔補油脈衝</span></label>
-                <label class="check-row"><input type="checkbox" id="chkLapHoldFx" checked /> <span>過線單圈 4 秒定格 / 新紀錄雷射掃描</span></label>
-                <label class="check-row"><input type="checkbox" id="chkBootIntro" checked /> <span>導出片頭 1.2 秒神經連接啟動動畫</span></label>
-                <label class="check-row"><input type="checkbox" id="chkReticle" checked /> <span>第一人稱兩側插入栓光學準星</span></label>
+                <label class="check-row"><input type="checkbox" id="chkBootIntro" checked /> <span>片頭 1.2 秒神經連接啟動動畫</span></label>
+                <label class="check-row"><input type="checkbox" id="chkOutroCard" checked /> <span>片尾 3.2 秒 PB 單圈 MAGI 結算報告卡</span></label>
+              </div>
+              <div class="preview-pair">
+                <label class="check-row preview-warn">
+                  <input type="checkbox" id="chkPreviewAlert" />
+                  <span>預覽非常事態</span>
+                </label>
+                <label class="check-row preview-info">
+                  <input type="checkbox" id="chkPreviewOutro" />
+                  <span>預覽片尾結算卡</span>
+                </label>
               </div>
             </div>
 
             <div class="group">
               <div class="group-head">
-                <h2>時間軸同步與閾值</h2>
+                <h2>時間軸同步與警報閾值</h2>
               </div>
               <p class="hint" id="syncDetail">GoPro GPS9 自動同步。</p>
               <div class="field">
@@ -243,15 +311,10 @@
                   <input type="number" id="coolantAlertInput" min="85" max="125" step="1" value="105" />
                 </label>
               </div>
-
-              <label class="check-row preview-warn">
-                <input type="checkbox" id="chkPreviewAlert" />
-                <span>預覽「非常事態」橫幅（僅預覽，不寫入導出）</span>
-              </label>
             </div>
           </div>
 
-          <!-- TAB 3: EXPORT OPTIONS & LIVE RENDER QUEUE -->
+          <!-- TAB 4: EXPORT OPTIONS & LIVE RENDER QUEUE -->
           <div class="tab-pane" role="tabpanel" data-pane="queue" hidden>
             <div class="group">
               <div class="group-head">
@@ -309,6 +372,48 @@
         </footer>
       </aside>
     </main>
+
+    <!-- Native Local Session Importer Dialog (Zero 4GB HTTP upload!) -->
+    <dialog class="import-dialog" id="importDialog" aria-labelledby="importDialogTitle">
+      <div class="dialog-head">
+        <h2 id="importDialogTitle">匯入本機賽道影片與遙測檔</h2>
+        <button type="button" class="btn btn-ghost" id="closeImportBtn" aria-label="關閉">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p class="hint">直接讀取本機檔案路徑（不複製大檔），支援 GoPro MP4/MOV、Dragy Lap <code>.vbo</code> 與 RaceChrono <code>.csv</code>，自動辨識 TMP / DDT / Mosport GP 等賽道。</p>
+
+        <div class="import-quick">
+          <button type="button" class="btn btn-play" id="pickFolderBtn">從資料夾一鍵配對 MP4 + VBO/CSV…</button>
+        </div>
+
+        <div class="field">
+          <label for="importMp4Input">GoPro / 賽道影片路徑 (.MP4 / .MOV)</label>
+          <div class="path-row">
+            <input type="text" id="importMp4Input" placeholder="/Users/.../GX010034.MP4" />
+            <button type="button" class="btn btn-ghost" id="pickVideoBtn">選擇…</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="importVboInput">遙測數據路徑 (Dragy .vbo / RaceChrono .csv)</label>
+          <div class="path-row">
+            <input type="text" id="importVboInput" placeholder="/Users/.../dragylap.vbo" />
+            <button type="button" class="btn btn-ghost" id="pickTelemetryBtn">選擇…</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="importLabelInput">場次名稱（選填）</label>
+          <input type="text" id="importLabelInput" placeholder="例如：2027-05-12 Mosport DDT" />
+        </div>
+
+        <p class="import-error" id="importError" hidden></p>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" class="btn btn-ghost" id="cancelImportBtn">取消</button>
+        <button type="button" class="btn btn-export" id="confirmImportBtn">載入並自動同步</button>
+      </div>
+    </dialog>
 
     <script type="module" src="/app.js"></script>
   </body>

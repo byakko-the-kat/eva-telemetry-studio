@@ -1,8 +1,9 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseVboFile } from './lib/vbo-parser.js';
+import { parseTelemetryFile } from './lib/vbo-parser.js';
 import { probeGoProVideo } from './lib/gopro-sync.js';
 import { RenderQueue } from './lib/render-queue.js';
 
@@ -15,6 +16,7 @@ const THEMES_DIR = path.join(__dirname, 'themes');
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
 const EXPORTS_DIR = path.join(WORKSPACE_ROOT, 'exports');
 const HISTORY_FILE = path.join(__dirname, '.jobs-history.json');
+const REGISTRY_FILE = path.join(__dirname, '.sessions-registry.json');
 
 const PORT = Number(process.env.PORT || 4000);
 const projectCache = new Map();
@@ -49,10 +51,68 @@ function getThemeById(id) {
   return themes.find((t) => t.id === id) || themes[0] || null;
 }
 
+function loadSessionRegistry() {
+  if (!fs.existsSync(REGISTRY_FILE)) return [];
+  try {
+    const raw = JSON.parse(fs.readFileSync(REGISTRY_FILE, 'utf8'));
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((item) => item && item.mp4Path && item.vboPath && fs.existsSync(item.mp4Path) && fs.existsSync(item.vboPath));
+  } catch {
+    return [];
+  }
+}
+
+function saveSessionRegistry(entries) {
+  try {
+    fs.writeFileSync(REGISTRY_FILE, JSON.stringify(entries, null, 2) + '\n', 'utf8');
+  } catch (err) {
+    console.warn('Failed to save session registry:', err.message);
+  }
+}
+
+function pickMacOsPath(kind) {
+  return new Promise((resolve, reject) => {
+    if (process.platform !== 'darwin') {
+      return reject(new Error('Native file dialog is only supported on macOS. Paste file paths directly instead.'));
+    }
+    let script;
+    if (kind === 'folder') {
+      script = 'POSIX path of (choose folder with prompt "選擇包含 GoPro MP4 與 VBO/CSV 的資料夾")';
+    } else if (kind === 'video') {
+      script = 'POSIX path of (choose file with prompt "選擇 GoPro / 賽道影片 (.MP4 / .MOV)" of type {"public.mpeg-4", "com.apple.quicktime-movie", "mp4", "mov"})';
+    } else {
+      script = 'POSIX path of (choose file with prompt "選擇 Dragy (.vbo) 或 RaceChrono (.csv) 數據檔")';
+    }
+    execFile('osascript', ['-e', script], { timeout: 120000 }, (err, stdout) => {
+      if (err) {
+        if (/User canceled|-128/i.test(err.message || '')) return resolve(null);
+        return reject(new Error('無法開啟系統選檔視窗'));
+      }
+      resolve(stdout.trim());
+    });
+  });
+}
+
 function discoverProjects() {
   const projects = [];
   const seen = new Set();
   const skipDirs = new Set(['node_modules', '.git', 'eva-telemetry-studio', 'exports', 'themes', 'public', 'shared']);
+
+  // 1. User-imported local sessions from .sessions-registry.json (shown first!)
+  for (const item of loadSessionRegistry()) {
+    const key = `${item.mp4Path}|${item.vboPath}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    projects.push({
+      id: item.id,
+      label: item.label || path.basename(path.dirname(item.mp4Path)),
+      mp4Path: item.mp4Path,
+      vboPath: item.vboPath,
+      mp4Name: path.basename(item.mp4Path),
+      vboName: path.basename(item.vboPath),
+      imported: true,
+    });
+  }
 
   function walk(rootBase, dir, depth = 0) {
     if (depth > 3) return;
@@ -70,8 +130,8 @@ function discoverProjects() {
       if (ent.isDirectory()) {
         if (!skipDirs.has(ent.name)) walk(rootBase, full, depth + 1);
       } else if (ent.isFile()) {
-        if (/\.mp4$/i.test(ent.name)) mp4s.push(full);
-        else if (/\.vbo$/i.test(ent.name)) vbos.push(full);
+        if (/\.(mp4|mov)$/i.test(ent.name)) mp4s.push(full);
+        else if (/\.(vbo|csv)$/i.test(ent.name)) vbos.push(full);
       }
     }
     if (mp4s.length && vbos.length) {
@@ -86,6 +146,7 @@ function discoverProjects() {
         vboPath: vbos[0],
         mp4Name: path.basename(mp4s[0]),
         vboName: path.basename(vbos[0]),
+        imported: false,
       });
     }
   }
@@ -106,7 +167,7 @@ function getProjectData(projectId) {
   }
 
   const video = probeGoProVideo(proj.mp4Path);
-  const vbo = parseVboFile(proj.vboPath);
+  const vbo = parseTelemetryFile(proj.vboPath);
   const payload = {
     project: proj,
     video,
@@ -213,6 +274,82 @@ const server = http.createServer(async (req, res) => {
   // API: Projects & Telemetry
   if (url.pathname === '/api/projects' && req.method === 'GET') {
     return sendJson(res, 200, { projects: discoverProjects() });
+  }
+
+  if (url.pathname === '/api/projects/pick' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const kind = body.kind === 'folder' ? 'folder' : body.kind === 'video' ? 'video' : 'telemetry';
+      const selected = await pickMacOsPath(kind);
+      if (!selected) return sendJson(res, 200, { cancelled: true });
+
+      if (kind === 'folder') {
+        const entries = fs.readdirSync(selected);
+        const mp4 = entries.find((f) => /\.(mp4|mov)$/i.test(f));
+        const vbo = entries.find((f) => /\.(vbo|csv)$/i.test(f));
+        return sendJson(res, 200, {
+          cancelled: false,
+          folderPath: selected,
+          mp4Path: mp4 ? path.join(selected, mp4) : '',
+          vboPath: vbo ? path.join(selected, vbo) : '',
+          label: path.basename(selected),
+        });
+      }
+      return sendJson(res, 200, { cancelled: false, path: selected });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  if (url.pathname === '/api/projects/register' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      let mp4Path = (body.mp4Path || '').trim();
+      let vboPath = (body.vboPath || '').trim();
+      const folderPath = (body.folderPath || '').trim();
+
+      if (folderPath && (!mp4Path || !vboPath)) {
+        if (!fs.existsSync(folderPath) || !fs.statSync(folderPath).isDirectory()) {
+          return sendJson(res, 400, { error: `找不到資料夾：${folderPath}` });
+        }
+        const entries = fs.readdirSync(folderPath);
+        if (!mp4Path) {
+          const m = entries.find((f) => /\.(mp4|mov)$/i.test(f));
+          if (m) mp4Path = path.join(folderPath, m);
+        }
+        if (!vboPath) {
+          const v = entries.find((f) => /\.(vbo|csv)$/i.test(f));
+          if (v) vboPath = path.join(folderPath, v);
+        }
+      }
+
+      if (!mp4Path || !fs.existsSync(mp4Path)) {
+        return sendJson(res, 400, { error: '請提供有效的本地影片檔路徑 (.MP4 / .MOV)' });
+      }
+      if (!vboPath || !fs.existsSync(vboPath)) {
+        return sendJson(res, 400, { error: '請提供有效的本地數據檔路徑 (.vbo / .csv)' });
+      }
+
+      const label = (body.label || path.basename(path.dirname(mp4Path)) || path.basename(mp4Path)).trim();
+      const id = `imp_${Date.now().toString(36)}`;
+      const reg = loadSessionRegistry().filter((x) => !(x.mp4Path === mp4Path && x.vboPath === vboPath));
+      const entry = { id, label, mp4Path, vboPath };
+      reg.unshift(entry);
+      saveSessionRegistry(reg);
+
+      return sendJson(res, 201, { project: entry, projects: discoverProjects() });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  const projDelMatch = url.pathname.match(/^\/api\/projects\/([a-zA-Z0-9_-]+)$/);
+  if (projDelMatch && req.method === 'DELETE') {
+    const targetId = projDelMatch[1];
+    const reg = loadSessionRegistry();
+    const next = reg.filter((x) => x.id !== targetId);
+    saveSessionRegistry(next);
+    return sendJson(res, 200, { ok: next.length < reg.length, projects: discoverProjects() });
   }
 
   if (url.pathname === '/api/telemetry' && req.method === 'GET') {

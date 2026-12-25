@@ -1,6 +1,7 @@
 node_modules/
 exports/
 .jobs-history.json
+.sessions-registry.json
 .DS_Store
 *.mp4
 *.MP4

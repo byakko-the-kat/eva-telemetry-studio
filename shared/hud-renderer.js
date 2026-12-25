@@ -1075,8 +1075,7 @@ export class EvaHudRenderer {
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
     ctx.scale(ctx.canvas.width / W, ctx.canvas.height / H);
 
-    // Pre-scale around screen center when concave helmet-visor projection is active
-    // so corners expand cleanly INTO the 4 screen edges without clipping off-frame!
+    // Pre-scale around screen center when concave helmet-visor projection or custom HUD scale is active!
     const visor = computeVisorParams(
       config.visorCurveEnabled !== false,
       config.visorCurve ?? 55,
@@ -1084,9 +1083,16 @@ export class EvaHudRenderer {
       config.visorCA ?? 55
     );
     this._visorT = visor.t;
-    if (visor.hasCurve && visor.preScale < 0.999) {
+    this._mount = {
+      topY: Number(config.topOffsetY ?? 0) || 0,
+      botY: Number(config.bottomOffsetY ?? 0) || 0,
+      sideX: Number(config.sideInsetX ?? 0) || 0,
+    };
+    const userScale = Math.max(0.75, Math.min(1.2, (Number(config.hudScale ?? 100) || 100) / 100));
+    const totalScale = (visor.hasCurve ? visor.preScale : 1) * userScale;
+    if (Math.abs(totalScale - 1) > 0.001) {
       ctx.translate(W / 2, H / 2);
-      ctx.scale(visor.preScale, visor.preScale);
+      ctx.scale(totalScale, totalScale);
       ctx.translate(-W / 2, -H / 2);
     }
 
@@ -1235,13 +1241,22 @@ export class EvaHudRenderer {
       });
     }
 
+    // PB MAGI Outro Card (plays smoothly during final 3.2s of exported clips, or via UI preview toggle!)
+    const outroEnv = this.computeOutroEnvelope(frame, config);
+    if (outroEnv > 0.005) {
+      this.withParallaxLayer(ctx, motion, pDepth.mid * 0.55, () => {
+        this.renderOutroCard(ctx, frame, track, theme, config, outroEnv, baseOpacity);
+      });
+    }
+
     ctx.restore();
   }
 
   renderTopLeftMagi(ctx, frame, theme, config, st) {
     const vt = this._visorT || 0;
-    const x = Math.round(94 + vt * 54);
-    const y = Math.round(64 - vt * 8);
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
+    const x = Math.round(94 + vt * 54 + m.sideX);
+    const y = Math.round(64 - vt * 8 + m.topY);
     const w = 602;
     const h = 248;
     const pal = theme.palette;
@@ -1506,10 +1521,11 @@ export class EvaHudRenderer {
    */
   renderTopRightMapTiming(ctx, frame, track, theme, config, backdropMode, opacity) {
     const vt = this._visorT || 0;
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
     const w = 656;
     const h = 282;
-    const x = Math.round(1920 - w - (88 + vt * 66));
-    const y = Math.round(64 - vt * 8);
+    const x = Math.round(1920 - w - (88 + vt * 66 + m.sideX));
+    const y = Math.round(64 - vt * 8 + m.topY);
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -2131,10 +2147,11 @@ export class EvaHudRenderer {
 
   renderBottomRightTelemetry(ctx, frame, theme, config, st) {
     const vt = this._visorT || 0;
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
     const w = 808;
     const h = 342;
-    const x = Math.round(1920 - w - (86 + vt * 86));
-    const y = Math.round(1080 - h - (98 - vt * 14));
+    const x = Math.round(1920 - w - (86 + vt * 86 + m.sideX));
+    const y = Math.round(1080 - h - (98 - vt * 14) + m.botY);
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -2839,14 +2856,15 @@ export class EvaHudRenderer {
     // Auto-center cleanly inside the exact live gap between MAGI and Tactical Map,
     // positioned BELOW the `<< 緊急制動 // DECEL >>` banner so they NEVER overlap!
     const vt = this._visorT || 0;
-    const magiRight = Math.round(94 + vt * 54) + 602;
-    const mapLeft = Math.round(1920 - 656 - (88 + vt * 66));
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
+    const magiRight = Math.round(94 + vt * 54 + m.sideX) + 602;
+    const mapLeft = Math.round(1920 - 656 - (88 + vt * 66 + m.sideX));
     const gapCx = (magiRight + mapLeft) / 2;
 
     const bw = 384;
     const bh = 84;
     const bx = Math.round(gapCx - bw / 2);
-    const by = Math.round(78 - vt * 6);
+    const by = Math.round(78 - vt * 6 + m.topY);
     const cy = by + bh / 2;
     const typ = theme.typography;
     const t = frame.videoTimeSec;
@@ -2967,6 +2985,322 @@ export class EvaHudRenderer {
       align: 'right',
       weight: '700',
     });
+    ctx.restore();
+  }
+
+  /**
+   * Deterministic envelope for the 3.2s PB MAGI Outro Summary Card (export + live preview!).
+   */
+  computeOutroEnvelope(frame, config) {
+    let exportEnv = 0;
+    if (
+      config.outroCard !== false &&
+      typeof frame.clipRemainingSec === 'number' &&
+      typeof frame.clipDurationSec === 'number' &&
+      frame.clipDurationSec >= 4.0 &&
+      frame.clipRemainingSec <= 3.2
+    ) {
+      const elapsedIntoOutro = 3.2 - frame.clipRemainingSec;
+      const enterEnv = clamp01(elapsedIntoOutro / 0.45);
+      const exitEnv = clamp01(frame.clipRemainingSec / 0.35);
+      exportEnv = Math.min(enterEnv, exitEnv);
+    }
+
+    const previewEnv =
+      typeof config.previewOutroProgress === 'number'
+        ? clamp01(config.previewOutroProgress)
+        : config.previewOutro
+          ? 1
+          : 0;
+
+    return Math.max(exportEnv, previewEnv);
+  }
+
+  /**
+   * EVA MAGI PB Outro Summary Card ("作戰結果報告 // TELEMETRY SUMMARY").
+   * Renders cleanly in the final 3.2s of exported clips with holographic shutter unfold.
+   */
+  renderOutroCard(ctx, frame, track, theme, config, envelope, baseOpacity) {
+    const env = clamp01(envelope);
+    if (env <= 0.005) return;
+
+    const pal = theme.palette;
+    const typ = theme.typography;
+    const gs = theme.chrome.glowStrength;
+    const stats = frame.clipSummary || config.clipSummary || {
+      lapNumber: frame.lapNumber || 1,
+      lapTimeSec: frame.bestLapSec || frame.lapTimeSec || 0,
+      deltaVsPrevBest: frame.hasDelta ? frame.deltaSec : null,
+      isNewBest: true,
+      maxSpeedKph: Math.round(frame.speedKph || 0),
+      maxBrakeG: Math.abs(Math.min(0, frame.gLon || 0)),
+      maxCornerG: Math.abs(frame.gLat || 0),
+      maxCoolantC: frame.coolantC || 0,
+      maxRpm: Math.round(frame.rpm || 0),
+      trackName: track?.shortName || 'CIRCUIT',
+    };
+
+    const cw = 760;
+    const ch = 286;
+    const cx = 960;
+    const cy = 500;
+    const bx = cx - cw / 2;
+    const by = cy - ch / 2;
+    const cut = 22;
+
+    const easeOut = 1 - Math.pow(1 - env, 3);
+    const scaleY = 0.08 + 0.92 * easeOut;
+    const scaleX = 0.86 + 0.14 * easeOut;
+    const alpha = Math.min(1, env * 1.4) * baseOpacity;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Cyan holographic ignition scanline during unfold/collapse
+    if (env < 0.90) {
+      ctx.save();
+      ctx.globalAlpha = Math.sin(env * Math.PI) * 0.9;
+      ctx.strokeStyle = pal.primaryBright;
+      ctx.shadowColor = pal.primary;
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 3;
+      const beamW = cw * (1.08 - 0.08 * easeOut);
+      ctx.beginPath();
+      ctx.moveTo(cx - beamW / 2, cy);
+      ctx.lineTo(cx + beamW / 2, cy);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.translate(cx, cy);
+    ctx.scale(scaleX, scaleY);
+    ctx.translate(-cx, -cy);
+
+    // Chamfered obsidian MAGI glass card
+    const traceCard = () => {
+      ctx.beginPath();
+      ctx.moveTo(bx + cut, by);
+      ctx.lineTo(bx + cw - cut, by);
+      ctx.lineTo(bx + cw, by + cut);
+      ctx.lineTo(bx + cw, by + ch - cut);
+      ctx.lineTo(bx + cw - cut, by + ch);
+      ctx.lineTo(bx + cut, by + ch);
+      ctx.lineTo(bx, by + ch - cut);
+      ctx.lineTo(bx, by + cut);
+      ctx.closePath();
+    };
+
+    traceCard();
+    ctx.fillStyle = 'rgba(4, 10, 20, 0.86)';
+    ctx.fill();
+    ctx.strokeStyle = pal.primary;
+    ctx.lineWidth = 2.0;
+    ctx.shadowColor = pal.primary;
+    ctx.shadowBlur = 14 * gs;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Top-bar accent stripe
+    ctx.fillStyle = pal.primary;
+    ctx.fillRect(bx + cut + 4, by + 5, 110, 3);
+
+    // Header row: Unit badge + MAGI Report Title + Pilot / Track + NERV mark
+    const unitNum = (config.unitNumber || theme.unitNumber || '00').toUpperCase();
+    ctx.fillStyle = pal.badgeBg;
+    ctx.fillRect(bx + 24, by + 20, 52, 34);
+    ctx.strokeStyle = pal.primary;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(bx + 24, by + 20, 52, 34);
+    this.drawHudText(ctx, unitNum, bx + 50, by + 44, {
+      font: typ.numericFont,
+      size: 24,
+      scaleX: 1,
+      color: '#FFFFFF',
+      align: 'center',
+      weight: '700',
+      halo: false,
+    });
+
+    this.drawHudText(ctx, '作戰結果報告 // MAGI SESSION REPORT', bx + 88, by + 35, {
+      font: typ.kanjiFont,
+      size: 21,
+      scaleX: typ.kanjiScaleX,
+      color: pal.primaryBright,
+      glow: pal.primary,
+      glowBlur: 8,
+      weight: '900',
+      glowStrength: gs,
+    });
+
+    const trackLabel = config.trackLabel || stats.trackName || 'CIRCUIT';
+    const pilotText = config.pilotLabel || theme.defaultPilotLabel;
+    this.drawHudText(ctx, `${pilotText}  ·  ${trackLabel}`, bx + 88, by + 55, {
+      font: typ.numericFont,
+      size: 14,
+      scaleX: 0.98,
+      color: pal.textDim,
+      weight: '700',
+      halo: false,
+    });
+
+    if (theme.chrome.showNervMark !== false) {
+      this.drawNervMark(ctx, bx + cw - 46, by + 40, 0.78, pal.nervColor);
+    }
+
+    // Divider line
+    ctx.strokeStyle = pal.panelBorder;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(bx + 24, by + 68);
+    ctx.lineTo(bx + cw - 24, by + 68);
+    ctx.stroke();
+
+    // Hero Lap Time Banner
+    const lapTag =
+      stats.lapNumber > 0
+        ? `LAP ${String(stats.lapNumber).padStart(2, '0')} // ${stats.isNewBest ? '★ BEST LAP RECORD' : 'COMPLETED LAP'}`
+        : 'CLIP SUMMARY // 片段紀錄';
+    this.drawHudText(ctx, lapTag, bx + 28, by + 95, {
+      font: typ.numericFont,
+      size: 15,
+      scaleX: 1,
+      color: stats.isNewBest ? pal.magiOk : pal.primary,
+      weight: '700',
+      halo: false,
+    });
+
+    this.drawSevenSegString(
+      ctx,
+      formatLapTime(stats.lapTimeSec),
+      bx + 28,
+      by + 106,
+      30,
+      58,
+      5.6,
+      9,
+      stats.isNewBest ? '#D8FFE9' : pal.primaryBright,
+      pal.unlitSeg,
+      stats.isNewBest ? pal.magiOk : pal.primary,
+      gs
+    );
+
+    // Right side of Hero Banner: Delta vs previous best + Peak RPM
+    if (typeof stats.deltaVsPrevBest === 'number') {
+      const dVal = stats.deltaVsPrevBest;
+      const dCol = dVal <= 0 ? pal.magiOk : pal.danger;
+      const dStr = `${dVal <= 0 ? '-' : '+'}${Math.abs(dVal).toFixed(2)}s`;
+      this.drawHudText(ctx, 'DELTA VS PREV BEST', bx + cw - 28, by + 104, {
+        font: typ.numericFont,
+        size: 13,
+        scaleX: 1,
+        color: pal.textDim,
+        align: 'right',
+        weight: '700',
+        halo: false,
+      });
+      this.drawHudText(ctx, dStr, bx + cw - 28, by + 150, {
+        font: typ.numericFont,
+        size: 46,
+        scaleX: 0.96,
+        color: dCol,
+        glow: dCol,
+        glowBlur: 12,
+        align: 'right',
+        weight: '700',
+        glowStrength: gs,
+      });
+    } else {
+      this.drawHudText(ctx, 'PEAK RPM // 最高轉速', bx + cw - 28, by + 104, {
+        font: typ.kanjiFont,
+        size: 13,
+        scaleX: 0.88,
+        color: pal.textDim,
+        align: 'right',
+        weight: '800',
+        halo: false,
+      });
+      this.drawHudText(ctx, `${stats.maxRpm} RPM`, bx + cw - 28, by + 150, {
+        font: typ.numericFont,
+        size: 42,
+        scaleX: 0.96,
+        color: pal.primaryBright,
+        glow: pal.primary,
+        glowBlur: 10,
+        align: 'right',
+        weight: '700',
+        glowStrength: gs,
+      });
+    }
+
+    // Bottom 4-Column Telemetry Metric Cells
+    const cells = [
+      { label: '最高尾速 TOP SPEED', val: `${stats.maxSpeedKph}`, unit: 'KM/H', col: pal.primaryBright },
+      { label: '最大重煞 MAX BRAKE', val: `-${stats.maxBrakeG.toFixed(2)}`, unit: 'G', col: pal.danger },
+      { label: '最大側向 MAX APEX', val: `${stats.maxCornerG.toFixed(2)}`, unit: 'G', col: pal.accentYellow },
+      {
+        label: '峰值水溫 PEAK TEMP',
+        val: `${stats.maxCoolantC}°C`,
+        unit: '',
+        col:
+          stats.maxCoolantC >= (config.coolantAlertC ?? 105)
+            ? pal.danger
+            : stats.maxCoolantC >= (config.coolantWarnC ?? 98)
+              ? pal.magiWarn
+              : pal.magiOk,
+      },
+    ];
+
+    const cellY = by + 184;
+    const cellH = 78;
+    const cellGap = 12;
+    const cellW = (cw - 48 - cellGap * 3) / 4;
+
+    cells.forEach((c, idx) => {
+      const cx0 = bx + 24 + idx * (cellW + cellGap);
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.fillRect(cx0, cellY, cellW, cellH);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(cx0, cellY, cellW, cellH);
+
+      // Left color accent bar
+      ctx.fillStyle = c.col;
+      ctx.fillRect(cx0, cellY, 3, cellH);
+
+      this.drawHudText(ctx, c.label, cx0 + 12, cellY + 21, {
+        font: typ.kanjiFont,
+        size: 12.5,
+        scaleX: 0.86,
+        color: pal.textDim,
+        weight: '800',
+        halo: false,
+      });
+      this.drawHudText(ctx, c.val, cx0 + 12, cellY + 62, {
+        font: typ.numericFont,
+        size: 38,
+        scaleX: 0.96,
+        color: c.col,
+        glow: c.col,
+        glowBlur: 8,
+        weight: '700',
+        halo: false,
+        glowStrength: gs,
+      });
+      if (c.unit) {
+        this.drawHudText(ctx, c.unit, cx0 + cellW - 10, cellY + 60, {
+          font: typ.numericFont,
+          size: 15,
+          scaleX: 1,
+          color: pal.textDim,
+          align: 'right',
+          weight: '700',
+          halo: false,
+        });
+      }
+      ctx.restore();
+    });
+
     ctx.restore();
   }
 }

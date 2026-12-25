@@ -290,7 +290,7 @@ body {
 
 .dock-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   border-bottom: 1px solid var(--line);
   background: var(--void);
 }
@@ -416,6 +416,147 @@ body {
   font-variant-numeric: tabular-nums;
   color: var(--brand);
   font-size: 12px;
+}
+
+.session-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-import {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(104, 220, 255, 0.42);
+  background: rgba(104, 220, 255, 0.08);
+  color: var(--brand);
+  font-family: "FOT-Matisse Pro", "Songti TC", serif;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.btn-import:hover {
+  background: rgba(104, 220, 255, 0.18);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+
+.preset-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.preset-btn {
+  height: 30px;
+  border: 1px solid var(--line-strong);
+  background: var(--void);
+  color: var(--text-dim);
+  font-family: "FOT-Matisse Pro", "Songti TC", serif;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.preset-btn:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+.preset-btn.active {
+  background: rgba(104, 220, 255, 0.14);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+
+.preview-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.preview-info {
+  color: var(--brand);
+}
+
+/* Native Local Import Dialog */
+.import-dialog {
+  width: min(540px, 92vw);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  background: var(--console);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+.import-dialog::backdrop {
+  background: rgba(3, 7, 14, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--void);
+}
+
+.dialog-head h2 {
+  margin: 0;
+  font-family: "FOT-Matisse Pro", "Songti TC", serif;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--brand);
+}
+
+.dialog-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.import-quick {
+  display: flex;
+}
+
+.import-quick .btn {
+  width: 100%;
+  height: 34px;
+}
+
+.path-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+
+.import-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--danger);
+  background: rgba(255, 54, 64, 0.12);
+  color: #ffb8bc;
+  font-size: 12px;
+}
+
+.dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--void);
+}
+
+.dialog-foot .btn-export {
+  width: auto;
+  padding: 0 18px;
+  height: 34px;
 }
 
 .field-pair {

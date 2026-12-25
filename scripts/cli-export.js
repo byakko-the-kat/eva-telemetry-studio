@@ -164,6 +164,7 @@ async function main() {
         shiftFx: true,
         lapHoldFx: true,
         bootIntro: true,
+        outroCard: true,
         thermalMap: true,
         showSectors: true,
         showReticle: theme.chrome?.showReticle ?? true,

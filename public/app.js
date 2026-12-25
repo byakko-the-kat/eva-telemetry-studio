@@ -58,9 +58,34 @@ const chkApexFx = document.getElementById('chkApexFx');
 const chkShiftFx = document.getElementById('chkShiftFx');
 const chkLapHoldFx = document.getElementById('chkLapHoldFx');
 const chkBootIntro = document.getElementById('chkBootIntro');
+const chkOutroCard = document.getElementById('chkOutroCard');
 const chkReticle = document.getElementById('chkReticle');
 const chkSpatialMap3d = document.getElementById('chkSpatialMap3d');
 const chkSpatialDepthGhost = document.getElementById('chkSpatialDepthGhost');
+
+const hudScaleSlider = document.getElementById('hudScaleSlider');
+const hudScaleVal = document.getElementById('hudScaleVal');
+const topOffsetSlider = document.getElementById('topOffsetSlider');
+const topOffsetVal = document.getElementById('topOffsetVal');
+const bottomOffsetSlider = document.getElementById('bottomOffsetSlider');
+const bottomOffsetVal = document.getElementById('bottomOffsetVal');
+const sideInsetSlider = document.getElementById('sideInsetSlider');
+const sideInsetVal = document.getElementById('sideInsetVal');
+const resetMountBtn = document.getElementById('resetMountBtn');
+const mountPresetBtns = [...document.querySelectorAll('.preset-btn[data-mount]')];
+
+const openImportBtn = document.getElementById('openImportBtn');
+const importDialog = document.getElementById('importDialog');
+const closeImportBtn = document.getElementById('closeImportBtn');
+const cancelImportBtn = document.getElementById('cancelImportBtn');
+const pickFolderBtn = document.getElementById('pickFolderBtn');
+const pickVideoBtn = document.getElementById('pickVideoBtn');
+const pickTelemetryBtn = document.getElementById('pickTelemetryBtn');
+const importMp4Input = document.getElementById('importMp4Input');
+const importVboInput = document.getElementById('importVboInput');
+const importLabelInput = document.getElementById('importLabelInput');
+const importError = document.getElementById('importError');
+const confirmImportBtn = document.getElementById('confirmImportBtn');
 
 const syncSlider = document.getElementById('syncSlider');
 const syncVal = document.getElementById('syncVal');
@@ -73,6 +98,7 @@ const chkThermalMap = document.getElementById('chkThermalMap');
 const chkSectors = document.getElementById('chkSectors');
 const chkAlerts = document.getElementById('chkAlerts');
 const chkPreviewAlert = document.getElementById('chkPreviewAlert');
+const chkPreviewOutro = document.getElementById('chkPreviewOutro');
 const redlineInput = document.getElementById('redlineInput');
 const coolantWarnInput = document.getElementById('coolantWarnInput');
 const coolantAlertInput = document.getElementById('coolantAlertInput');
@@ -109,6 +135,12 @@ const savedPrefs = (() => {
   }
 })();
 
+const MOUNT_PRESETS = {
+  helmet: { hudScale: 100, topOffsetY: 0, bottomOffsetY: 0, sideInsetX: 0 },
+  headrest: { hudScale: 96, topOffsetY: 14, bottomOffsetY: -22, sideInsetX: 18 },
+  windshield: { hudScale: 92, topOffsetY: -18, bottomOffsetY: 22, sideInsetX: -12 },
+};
+
 const config = {
   themeId: savedPrefs.themeId || 'eva00-kai',
   backdrop: savedPrefs.backdrop || 'none',
@@ -116,6 +148,11 @@ const config = {
   pilotLabel: savedPrefs.pilotLabel || 'EVA-00 零號機 // PILOT',
   trackLabel: '',
   opacity: savedPrefs.opacity ?? 0.95,
+  mountPreset: savedPrefs.mountPreset || 'helmet',
+  hudScale: savedPrefs.hudScale ?? 100,
+  topOffsetY: savedPrefs.topOffsetY ?? 0,
+  bottomOffsetY: savedPrefs.bottomOffsetY ?? 0,
+  sideInsetX: savedPrefs.sideInsetX ?? 0,
   gSwayEnabled: savedPrefs.gSwayEnabled ?? true,
   gSwayIntensity: savedPrefs.gSwayIntensity ?? 100,
   visorCurveEnabled: savedPrefs.visorCurveEnabled ?? true,
@@ -127,6 +164,7 @@ const config = {
   shiftFx: savedPrefs.shiftFx ?? true,
   lapHoldFx: savedPrefs.lapHoldFx ?? true,
   bootIntro: savedPrefs.bootIntro ?? true,
+  outroCard: savedPrefs.outroCard ?? true,
   showReticle: savedPrefs.showReticle ?? true,
   spatialMap3d: savedPrefs.spatialMap3d ?? true,
   spatialDepthGhost: savedPrefs.spatialDepthGhost ?? true,
@@ -139,6 +177,9 @@ const config = {
   showAlerts: true,
   previewAlert: false,
   previewAlertProgress: 0,
+  previewOutro: false,
+  previewOutroProgress: 0,
+  clipSummary: null,
   redlineRpm: savedPrefs.redlineRpm ?? 6350,
   coolantWarnC: savedPrefs.coolantWarnC ?? 98,
   coolantAlertC: savedPrefs.coolantAlertC ?? 105,
@@ -154,6 +195,11 @@ function savePrefs() {
         unitNumber: config.unitNumber,
         pilotLabel: config.pilotLabel,
         opacity: config.opacity,
+        mountPreset: config.mountPreset,
+        hudScale: config.hudScale,
+        topOffsetY: config.topOffsetY,
+        bottomOffsetY: config.bottomOffsetY,
+        sideInsetX: config.sideInsetX,
         gSwayEnabled: config.gSwayEnabled,
         gSwayIntensity: config.gSwayIntensity,
         visorCurveEnabled: config.visorCurveEnabled,
@@ -165,6 +211,7 @@ function savePrefs() {
         shiftFx: config.shiftFx,
         lapHoldFx: config.lapHoldFx,
         bootIntro: config.bootIntro,
+        outroCard: config.outroCard,
         showReticle: config.showReticle,
         spatialMap3d: config.spatialMap3d,
         spatialDepthGhost: config.spatialDepthGhost,
@@ -202,7 +249,31 @@ function updateRangeDisplay() {
   updateFooterSummary();
 }
 
+function computeSelectedExportRange() {
+  if (!engine || !currentPayload) return { startSec: 0, endSec: 0 };
+  const vid = currentPayload.video;
+  const rangeMode = exportRangeSelect.value;
+  let startSec = 0;
+  let endSec = vid.durationSec;
+  if (rangeMode === 'best-lap' && currentPayload.bestLapIndex >= 0) {
+    const best = currentPayload.laps[currentPayload.bestLapIndex];
+    startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - 1.5);
+    endSec = Math.min(vid.durationSec, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + 4.5);
+  } else if (rangeMode === 'custom') {
+    startSec = Math.max(0, Math.min(inPointSec, outPointSec));
+    endSec = Math.min(vid.durationSec, Math.max(inPointSec, outPointSec));
+  }
+  return { startSec, endSec };
+}
+
+function refreshPreviewClipSummary() {
+  if (!engine || !currentPayload) return;
+  const { startSec, endSec } = computeSelectedExportRange();
+  config.clipSummary = engine.computeClipStats(startSec, endSec, config.syncOffsetSec);
+}
+
 function updateFooterSummary() {
+  refreshPreviewClipSummary();
   const rangeTxt =
     exportRangeSelect.value === 'best-lap'
       ? '最佳單圈'
@@ -504,7 +575,14 @@ async function enqueueCurrentRender() {
     codec: codecSelect.value,
     fpsMode: fpsModeSelect.value,
     outputName: outputNameInput.value.trim() || `EVA_HUD_${Date.now()}.mp4`,
-    config: structuredClone({ ...config, previewAlert: false }),
+    config: structuredClone({
+      ...config,
+      previewAlert: false,
+      previewAlertProgress: 0,
+      previewOutro: false,
+      previewOutroProgress: 0,
+      clipSummary: null,
+    }),
   };
 
   enqueueBtn.disabled = true;
@@ -733,9 +811,145 @@ bindToggle(chkApexFx, 'apexFx');
 bindToggle(chkShiftFx, 'shiftFx');
 bindToggle(chkLapHoldFx, 'lapHoldFx');
 bindToggle(chkBootIntro, 'bootIntro');
+bindToggle(chkOutroCard, 'outroCard');
 bindToggle(chkReticle, 'showReticle');
 bindToggle(chkSpatialMap3d, 'spatialMap3d');
 bindToggle(chkSpatialDepthGhost, 'spatialDepthGhost');
+
+// Camera Mount Presets + Fine-Tune Layout Sliders
+function syncMountUI() {
+  hudScaleSlider.value = String(config.hudScale);
+  hudScaleVal.textContent = `${config.hudScale}%`;
+  topOffsetSlider.value = String(config.topOffsetY);
+  topOffsetVal.textContent = `${config.topOffsetY > 0 ? '+' : ''}${config.topOffsetY}px`;
+  bottomOffsetSlider.value = String(config.bottomOffsetY);
+  bottomOffsetVal.textContent = `${config.bottomOffsetY > 0 ? '+' : ''}${config.bottomOffsetY}px`;
+  sideInsetSlider.value = String(config.sideInsetX);
+  sideInsetVal.textContent = `${config.sideInsetX > 0 ? '+' : ''}${config.sideInsetX}px`;
+  syncRangeCss(hudScaleSlider);
+  syncRangeCss(topOffsetSlider);
+  syncRangeCss(bottomOffsetSlider);
+  syncRangeCss(sideInsetSlider);
+  mountPresetBtns.forEach((b) => b.classList.toggle('active', b.dataset.mount === config.mountPreset));
+}
+
+function applyMountPreset(name) {
+  const p = MOUNT_PRESETS[name] || MOUNT_PRESETS.helmet;
+  config.mountPreset = name;
+  config.hudScale = p.hudScale;
+  config.topOffsetY = p.topOffsetY;
+  config.bottomOffsetY = p.bottomOffsetY;
+  config.sideInsetX = p.sideInsetX;
+  syncMountUI();
+  savePrefs();
+  scheduleRender();
+}
+
+mountPresetBtns.forEach((b) => b.addEventListener('click', () => applyMountPreset(b.dataset.mount)));
+resetMountBtn.addEventListener('click', () => applyMountPreset('helmet'));
+
+const bindMountSlider = (el, key) => {
+  el.addEventListener('input', () => {
+    config.mountPreset = 'custom';
+    config[key] = parseInt(el.value, 10) || 0;
+    syncMountUI();
+    savePrefs();
+    scheduleRender();
+  });
+};
+bindMountSlider(hudScaleSlider, 'hudScale');
+bindMountSlider(topOffsetSlider, 'topOffsetY');
+bindMountSlider(bottomOffsetSlider, 'bottomOffsetY');
+bindMountSlider(sideInsetSlider, 'sideInsetX');
+
+// Native Local Session Importer Dialog
+function showImportError(msg) {
+  if (!msg) {
+    importError.hidden = true;
+    importError.textContent = '';
+  } else {
+    importError.hidden = false;
+    importError.textContent = msg;
+  }
+}
+
+function populateProjectsSelect(projects, selectedId = null) {
+  projectSelect.innerHTML = '';
+  for (const p of projects) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = `${p.imported ? '★ ' : ''}${p.label} (${p.mp4Name})`;
+    projectSelect.appendChild(opt);
+  }
+  if (selectedId && projects.some((p) => p.id === selectedId)) {
+    projectSelect.value = selectedId;
+  }
+}
+
+openImportBtn.addEventListener('click', () => {
+  showImportError('');
+  importDialog.showModal();
+});
+closeImportBtn.addEventListener('click', () => importDialog.close());
+cancelImportBtn.addEventListener('click', () => importDialog.close());
+
+async function triggerNativePick(kind) {
+  showImportError('');
+  try {
+    const res = await fetch('/api/projects/pick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '無法開啟選檔視窗');
+    if (data.cancelled) return;
+    if (kind === 'folder') {
+      if (data.mp4Path) importMp4Input.value = data.mp4Path;
+      if (data.vboPath) importVboInput.value = data.vboPath;
+      if (data.label && !importLabelInput.value) importLabelInput.value = data.label;
+      if (!data.mp4Path || !data.vboPath) {
+        showImportError('資料夾內未同時找到影片 (.MP4/.MOV) 與數據檔 (.vbo/.csv)，請手動補選缺少的檔案。');
+      }
+    } else if (kind === 'video' && data.path) {
+      importMp4Input.value = data.path;
+    } else if (kind === 'telemetry' && data.path) {
+      importVboInput.value = data.path;
+    }
+  } catch (err) {
+    showImportError(err.message);
+  }
+}
+
+pickFolderBtn.addEventListener('click', () => triggerNativePick('folder'));
+pickVideoBtn.addEventListener('click', () => triggerNativePick('video'));
+pickTelemetryBtn.addEventListener('click', () => triggerNativePick('telemetry'));
+
+confirmImportBtn.addEventListener('click', async () => {
+  showImportError('');
+  confirmImportBtn.disabled = true;
+  try {
+    const res = await fetch('/api/projects/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mp4Path: importMp4Input.value.trim(),
+        vboPath: importVboInput.value.trim(),
+        label: importLabelInput.value.trim(),
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '匯入失敗');
+    populateProjectsSelect(data.projects, data.project.id);
+    importDialog.close();
+    await loadProject(data.project.id);
+    showFooterToast(`已載入：${data.project.label}`);
+  } catch (err) {
+    showImportError(err.message);
+  } finally {
+    confirmImportBtn.disabled = false;
+  }
+});
 bindToggle(chkMagi, 'showMagi', false);
 bindToggle(chkMap, 'showMap', false);
 bindToggle(chkTelemetry, 'showTelemetry', false);
@@ -765,6 +979,31 @@ function animatePreviewAlert(target) {
 chkPreviewAlert.addEventListener('change', () => {
   config.previewAlert = chkPreviewAlert.checked;
   animatePreviewAlert(chkPreviewAlert.checked ? 1 : 0);
+});
+
+let previewOutroRaf = null;
+function animatePreviewOutro(target) {
+  if (previewOutroRaf) cancelAnimationFrame(previewOutroRaf);
+  const startVal = config.previewOutroProgress ?? 0;
+  const durationMs = target > startVal ? 450 : 400;
+  const t0 = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / durationMs);
+    config.previewOutroProgress = startVal + (target - startVal) * p;
+    renderCurrentFrame();
+    if (p < 1) {
+      previewOutroRaf = requestAnimationFrame(step);
+    } else {
+      previewOutroRaf = null;
+    }
+  };
+  previewOutroRaf = requestAnimationFrame(step);
+}
+
+chkPreviewOutro.addEventListener('change', () => {
+  refreshPreviewClipSummary();
+  config.previewOutro = chkPreviewOutro.checked;
+  animatePreviewOutro(chkPreviewOutro.checked ? 1 : 0);
 });
 
 function setSyncOffset(sec) {
@@ -840,9 +1079,11 @@ async function init() {
   chkShiftFx.checked = config.shiftFx;
   chkLapHoldFx.checked = config.lapHoldFx;
   chkBootIntro.checked = config.bootIntro;
+  chkOutroCard.checked = config.outroCard;
   chkReticle.checked = config.showReticle;
   chkSpatialMap3d.checked = config.spatialMap3d;
   chkSpatialDepthGhost.checked = config.spatialDepthGhost;
+  syncMountUI();
   chkThermalMap.checked = config.thermalMap;
   chkSectors.checked = config.showSectors;
   redlineInput.value = String(config.redlineRpm);
@@ -871,13 +1112,7 @@ async function init() {
   populateThemes(themes || [BASE_THEME]);
   renderQueueUI(jobs || []);
 
-  projectSelect.innerHTML = '';
-  for (const p of projects) {
-    const opt = document.createElement('option');
-    opt.value = p.id;
-    opt.textContent = `${p.label} (${p.mp4Name})`;
-    projectSelect.appendChild(opt);
-  }
+  populateProjectsSelect(projects);
   projectSelect.addEventListener('change', () => loadProject(projectSelect.value));
 
   if (projects.length > 0) {

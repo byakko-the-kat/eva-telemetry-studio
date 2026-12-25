@@ -62,6 +62,84 @@ export class TelemetryEngine {
     return utcSec - this.videoStartUtcSec - syncOffsetSec;
   }
 
+  /**
+   * Precompute summary metrics for a clip window [startSec, endSec] (for the PB MAGI Outro Card).
+   */
+  computeClipStats(startSec, endSec, syncOffsetSec = 0) {
+    const startUtc = this.videoTimeToUtc(startSec, syncOffsetSec);
+    const endUtc = this.videoTimeToUtc(endSec, syncOffsetSec);
+    const lo = Math.max(0, this.findIndexAtUtc(startUtc));
+    const hi = Math.min(this.samples.length - 1, this.findIndexAtUtc(endUtc));
+
+    let maxSpeedKph = 0;
+    let maxBrakeG = 0;
+    let maxCornerG = 0;
+    let maxCoolantC = 0;
+    let maxRpm = 0;
+    for (let i = lo; i <= hi; i++) {
+      const s = this.samples[i];
+      if (!s) continue;
+      if (s.speedKph > maxSpeedKph) maxSpeedKph = s.speedKph;
+      if (-s.gLon > maxBrakeG) maxBrakeG = -s.gLon;
+      if (Math.abs(s.gLat) > maxCornerG) maxCornerG = Math.abs(s.gLat);
+      if (s.coolantC > maxCoolantC) maxCoolantC = s.coolantC;
+      if (s.rpm > maxRpm) maxRpm = s.rpm;
+    }
+
+    // Best lap that completes inside [startUtc, endUtc], falling back to session best lap
+    let lapObj = null;
+    let lapRef = null;
+    for (let i = 0; i < this.lapCompletions.length; i++) {
+      const c = this.lapCompletions[i];
+      if (c.utcSec >= startUtc && c.utcSec <= endUtc + 1.0) {
+        if (!lapRef || c.durationSec < lapRef.durationSec) {
+          lapRef = c;
+          lapObj = this.laps[i] || null;
+        }
+      }
+    }
+    if (!lapRef && this.bestLap) {
+      lapObj = this.bestLap;
+      lapRef = {
+        lapNumber: this.bestLap.lapNumber,
+        durationSec: this.bestLap.durationSec,
+        deltaVsPrevBest: this.bestLap.deltaVsPrevBest ?? null,
+        isNewBest: true,
+      };
+    }
+
+    // Measure peak telemetry across that full completed lap (so the 4 metrics always match the displayed lap time!)
+    const statLo = lapObj ? Math.max(0, lapObj.startSampleIdx) : lo;
+    const statHi = lapObj ? Math.min(this.samples.length - 1, lapObj.endSampleIdx) : hi;
+    maxSpeedKph = 0;
+    maxBrakeG = 0;
+    maxCornerG = 0;
+    maxCoolantC = 0;
+    maxRpm = 0;
+    for (let i = statLo; i <= statHi; i++) {
+      const s = this.samples[i];
+      if (!s) continue;
+      if (s.speedKph > maxSpeedKph) maxSpeedKph = s.speedKph;
+      if (-s.gLon > maxBrakeG) maxBrakeG = -s.gLon;
+      if (Math.abs(s.gLat) > maxCornerG) maxCornerG = Math.abs(s.gLat);
+      if (s.coolantC > maxCoolantC) maxCoolantC = s.coolantC;
+      if (s.rpm > maxRpm) maxRpm = s.rpm;
+    }
+
+    return {
+      lapNumber: lapRef?.lapNumber ?? 0,
+      lapTimeSec: lapRef?.durationSec ?? Math.max(0, endSec - startSec),
+      deltaVsPrevBest: lapRef?.deltaVsPrevBest ?? null,
+      isNewBest: Boolean(lapRef?.isNewBest),
+      maxSpeedKph: Math.round(maxSpeedKph),
+      maxBrakeG,
+      maxCornerG,
+      maxCoolantC: Math.round(maxCoolantC),
+      maxRpm: Math.round(maxRpm),
+      trackName: this.track?.shortName || this.track?.name || 'CIRCUIT',
+    };
+  }
+
   findIndexAtUtc(utcSec) {
     const arr = this.samples;
     if (arr.length === 0) return -1;
