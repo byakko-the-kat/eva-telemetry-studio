@@ -1530,7 +1530,7 @@ export class EvaHudRenderer {
     ctx.stroke();
     ctx.restore();
 
-    // Left: Speed/Braking Thermal Track Outline (2D Flat OR 3D Tilted Hologram Table!) + 4s Glowing Comet Trail
+    // Left: Speed/Braking Thermal Track Outline (2D Flat OR True 3D Pinhole Perspective Hologram Table!)
     const mapX = x + 16;
     const mapY = y + 52;
     const mapW = 266;
@@ -1540,96 +1540,170 @@ export class EvaHudRenderer {
     ctx.save();
     this.ensureTrackProjection(track, mapX, mapY, mapW, mapH);
 
-    // 3D perspective hologram table projection helper (recedes toward top, widens near bottom!)
-    const mcx = mapX + mapW / 2;
-    const mcy = mapY + mapH / 2 + (map3d ? 10 : 0);
-    const toMapPt = (px, py) => {
-      if (!map3d) return { x: px, y: py };
-      const u = (px - mcx) / (mapW * 0.5);
-      const v = (py - (mapY + mapH * 0.5)) / (mapH * 0.5);
-      const uTilt = u + Math.tanh(frame.gLat / 1.4) * 0.045;
-      const vTilt = v + Math.tanh(frame.gLon / 1.4) * 0.035;
-      const persp = 0.84 + (vTilt + 1) * 0.13; // 0.84x at far top -> 1.10x at near bottom
+    // True 3D pinhole camera projection sharing one unified (u, v, z) world space for
+    // grid floor (z=0), shadow (z=0), projection curtain (0->zTrack), floating track (z=zTrack), and beacon!
+    const rawCx = mapX + mapW * 0.5;
+    const rawCy = mapY + mapH * 0.5;
+    const isoScale = Math.min(mapW, mapH) * 0.42;
+    const mcx = mapX + mapW * 0.5;
+    const mcy = mapY + mapH * 0.5 + (map3d ? 18 : 0);
+
+    // 3/4 angled tactical hologram table (yaw -18°, pitch 57°) with subtle live G-force camera tilt
+    const yawRad = ((-18 + Math.tanh(frame.gLat / 1.4) * 5.5) * Math.PI) / 180;
+    const pitchRad = ((57 + Math.tanh(frame.gLon / 1.4) * 3.5) * Math.PI) / 180;
+    const cosY = Math.cos(yawRad);
+    const sinY = Math.sin(yawRad);
+    const cosP = Math.cos(pitchRad);
+    const sinP = Math.sin(pitchRad);
+    const camDist = 3.25;
+    const focal = 285;
+    const zTrack = 0.16;
+
+    const project3D = (u, v, z = 0) => {
+      if (!map3d) {
+        return { x: rawCx + u * isoScale, y: rawCy + v * isoScale, k: 1 };
+      }
+      const xr = u * cosY - v * sinY;
+      const yr = u * sinY + v * cosY;
+      const depth = Math.max(0.8, camDist - yr * sinP - z * cosP);
+      const k = focal / depth;
       return {
-        x: mcx + uTilt * (mapW * 0.48) * persp,
-        y: mcy + vTilt * (mapH * 0.37) * persp,
+        x: mcx + xr * k,
+        y: mcy + (yr * cosP - z * sinP) * k,
+        k: k / (focal / camDist),
       };
     };
 
+    const toUV = (px, py) => ({
+      u: (px - rawCx) / isoScale,
+      v: (py - rawCy) / isoScale,
+    });
+
     if (this.mapPoints.length > 2) {
-      // SPATIAL FX #2: Subtle receding 3D Hologram Table grid floor + floating drop-shadow!
+      const uvPoints = this.mapPoints.map((p) => ({ ...toUV(p.x, p.y), speedKph: p.speedKph, gLon: p.gLon }));
+
+      // SPATIAL FX #2: True 2-point perspective 3D Holo-Grid Floor (z=0) + Ground Shadow + Holo Curtain!
       if (map3d) {
         ctx.save();
-        ctx.strokeStyle = pal.primary;
-        ctx.lineWidth = 1.0;
+        const gridLim = 1.12;
         const gSteps = 4;
-        for (let i = 0; i <= gSteps; i++) {
-          const frac = i / gSteps;
-          const gyLine = mapY + 8 + frac * (mapH - 16);
-          const gl = toMapPt(mapX + 10, gyLine);
-          const gr = toMapPt(mapX + mapW - 10, gyLine);
-          ctx.globalAlpha = (0.14 + frac * 0.14) * opacity;
+
+        // Subtle translucent hologram table deck fill on z=0 plane
+        const c00 = project3D(-gridLim, -gridLim, 0);
+        const c10 = project3D(gridLim, -gridLim, 0);
+        const c11 = project3D(gridLim, gridLim, 0);
+        const c01 = project3D(-gridLim, gridLim, 0);
+        ctx.beginPath();
+        ctx.moveTo(c00.x, c00.y);
+        ctx.lineTo(c10.x, c10.y);
+        ctx.lineTo(c11.x, c11.y);
+        ctx.lineTo(c01.x, c01.y);
+        ctx.closePath();
+        ctx.fillStyle = pal.primary;
+        ctx.globalAlpha = 0.06 * opacity;
+        ctx.fill();
+        ctx.strokeStyle = pal.primary;
+        ctx.globalAlpha = 0.36 * opacity;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+
+        // Interior converging 3D perspective grid lines on exact z=0 plane
+        ctx.lineWidth = 0.9;
+        for (let i = 1; i < gSteps; i++) {
+          const val = -gridLim + (i / gSteps) * (gridLim * 2);
+          const a = project3D(-gridLim, val, 0);
+          const b = project3D(gridLim, val, 0);
+          ctx.globalAlpha = (0.14 + (i / gSteps) * 0.14) * opacity;
           ctx.beginPath();
-          ctx.moveTo(gl.x, gl.y + 11);
-          ctx.lineTo(gr.x, gr.y + 11);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
           ctx.stroke();
 
-          const gxLine = mapX + 10 + frac * (mapW - 20);
-          const gt = toMapPt(gxLine, mapY + 8);
-          const gb = toMapPt(gxLine, mapY + mapH - 8);
+          const c = project3D(val, -gridLim, 0);
+          const d = project3D(val, gridLim, 0);
           ctx.globalAlpha = 0.18 * opacity;
           ctx.beginPath();
-          ctx.moveTo(gt.x, gt.y + 11);
-          ctx.lineTo(gb.x, gb.y + 11);
+          ctx.moveTo(c.x, c.y);
+          ctx.lineTo(d.x, d.y);
           ctx.stroke();
         }
-        // Floating hologram ground shadow (+11px below track plane)
-        ctx.globalAlpha = 0.24 * opacity;
+
+        // Exact z=0 Ground Shadow Track (100% parallel to the grid!)
+        const groundPts = uvPoints.map((p) => project3D(p.u, p.v, 0));
+        const floatPts = uvPoints.map((p) => project3D(p.u, p.v, zTrack));
+
         ctx.beginPath();
-        this.mapPoints.forEach((p, idx) => {
-          const q = toMapPt(p.x, p.y);
-          if (idx === 0) ctx.moveTo(q.x, q.y + 11);
-          else ctx.lineTo(q.x, q.y + 11);
-        });
+        groundPts.forEach((q, idx) => (idx === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y)));
         ctx.closePath();
         ctx.strokeStyle = pal.primary;
-        ctx.lineWidth = 4.2;
+        ctx.globalAlpha = 0.28 * opacity;
+        ctx.lineWidth = 2.6;
         ctx.stroke();
+
+        // Translucent vertical Holographic Curtain walls (z=0 -> z=zTrack) locking the floating track to the grid!
+        ctx.fillStyle = pal.primary;
+        ctx.globalAlpha = 0.11 * opacity;
+        for (let i = 0; i < groundPts.length; i += 2) {
+          const j = (i + 2) % groundPts.length;
+          ctx.beginPath();
+          ctx.moveTo(groundPts[i].x, groundPts[i].y);
+          ctx.lineTo(groundPts[j].x, groundPts[j].y);
+          ctx.lineTo(floatPts[j].x, floatPts[j].y);
+          ctx.lineTo(floatPts[i].x, floatPts[i].y);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Crisp vertical hologram support ribs around the circuit perimeter
+        ctx.strokeStyle = pal.primaryBright;
+        ctx.globalAlpha = 0.24 * opacity;
+        ctx.lineWidth = 0.9;
+        const ribStep = Math.max(4, Math.floor(groundPts.length / 18));
+        for (let i = 0; i < groundPts.length; i += ribStep) {
+          ctx.beginPath();
+          ctx.moveTo(groundPts[i].x, groundPts[i].y);
+          ctx.lineTo(floatPts[i].x, floatPts[i].y);
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
-      // Dark road contour halo
+      const trackPts = uvPoints.map((p) => ({
+        ...project3D(p.u, p.v, map3d ? zTrack : 0),
+        speedKph: p.speedKph,
+        gLon: p.gLon,
+      }));
+
+      // Ultra-subtle optical contrast backing (sleek hologram ribbon — no chunky cartoon black border!)
       ctx.beginPath();
-      this.mapPoints.forEach((p, idx) => {
-        const q = toMapPt(p.x, p.y);
-        if (idx === 0) ctx.moveTo(q.x, q.y);
-        else ctx.lineTo(q.x, q.y);
-      });
+      trackPts.forEach((q, idx) => (idx === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y)));
       ctx.closePath();
-      ctx.strokeStyle = 'rgba(0, 4, 10, 0.88)';
-      ctx.lineWidth = 10.0;
+      ctx.strokeStyle = 'rgba(0, 8, 18, 0.45)';
+      ctx.lineWidth = 5.2;
       ctx.lineJoin = 'round';
       ctx.stroke();
 
       if (thermalMap) {
-        // Color each track segment by real braking / apex / full-speed telemetry!
-        ctx.lineWidth = 3.8;
+        // Color each track segment by real braking / apex / full-speed telemetry with crisp hologram bloom!
+        ctx.save();
         ctx.lineCap = 'round';
-        for (let i = 1; i < this.mapPoints.length; i++) {
-          const p0 = this.mapPoints[i - 1];
-          const p1 = this.mapPoints[i];
-          const q0 = toMapPt(p0.x, p0.y);
-          const q1 = toMapPt(p1.x, p1.y);
+        ctx.shadowColor = pal.primary;
+        ctx.shadowBlur = 7 * gs;
+        for (let i = 1; i < trackPts.length; i++) {
+          const q0 = trackPts[i - 1];
+          const q1 = trackPts[i];
           let segCol = pal.primary;
-          if (p1.gLon < -0.35) segCol = pal.danger; // Heavy braking zone
-          else if (p1.speedKph < 85) segCol = pal.accentYellow; // Slow apex
-          else if (p1.speedKph > 142) segCol = pal.primaryBright; // High-speed straight
+          if (q1.gLon < -0.35) segCol = pal.danger; // Heavy braking zone
+          else if (q1.speedKph < 85) segCol = pal.accentYellow; // Slow apex
+          else if (q1.speedKph > 142) segCol = pal.primaryBright; // High-speed straight
           ctx.strokeStyle = segCol;
+          ctx.lineWidth = 2.8 * ((q0.k + q1.k) * 0.5);
           ctx.beginPath();
           ctx.moveTo(q0.x, q0.y);
           ctx.lineTo(q1.x, q1.y);
           ctx.stroke();
         }
+        ctx.restore();
       } else {
         ctx.strokeStyle = pal.primary;
         ctx.lineWidth = 3.4;
@@ -1639,7 +1713,7 @@ export class EvaHudRenderer {
         ctx.shadowBlur = 0;
       }
 
-      // 4-Second Glowing Comet Trail behind live vehicle dot
+      // 4-Second Glowing Comet Trail on the floating z=zTrack plane
       const trail = frame.mapTrail || [];
       if (this.project && trail.length > 1) {
         ctx.lineCap = 'round';
@@ -1647,11 +1721,13 @@ export class EvaHudRenderer {
           const a = Math.max(0.08, 1 - trail[i].ageSec / 4.0);
           const r0 = this.project(trail[i - 1].lat, trail[i - 1].lon);
           const r1 = this.project(trail[i].lat, trail[i].lon);
-          const q0 = toMapPt(r0.x, r0.y);
-          const q1 = toMapPt(r1.x, r1.y);
+          const uv0 = toUV(r0.x, r0.y);
+          const uv1 = toUV(r1.x, r1.y);
+          const q0 = project3D(uv0.u, uv0.v, map3d ? zTrack : 0);
+          const q1 = project3D(uv1.u, uv1.v, map3d ? zTrack : 0);
           ctx.strokeStyle = '#FFFFFF';
           ctx.globalAlpha = a * 0.85 * opacity;
-          ctx.lineWidth = 2.0 + a * 3.5;
+          ctx.lineWidth = (1.8 + a * 3.2) * q1.k;
           ctx.beginPath();
           ctx.moveTo(q0.x, q0.y);
           ctx.lineTo(q1.x, q1.y);
@@ -1660,72 +1736,95 @@ export class EvaHudRenderer {
         ctx.globalAlpha = opacity;
       }
 
-      // Start/Finish gate tick
+      // Start/Finish gate tick (parallel to the 3D track plane!)
       if (this.sfPoint) {
-        const sfA = toMapPt(this.sfPoint.x - this.sfNormal.x * 13, this.sfPoint.y - this.sfNormal.y * 13);
-        const sfB = toMapPt(this.sfPoint.x + this.sfNormal.x * 13, this.sfPoint.y + this.sfNormal.y * 13);
+        const uvA = toUV(this.sfPoint.x - this.sfNormal.x * 13, this.sfPoint.y - this.sfNormal.y * 13);
+        const uvB = toUV(this.sfPoint.x + this.sfNormal.x * 13, this.sfPoint.y + this.sfNormal.y * 13);
+        const sfA = project3D(uvA.u, uvA.v, map3d ? zTrack : 0);
+        const sfB = project3D(uvB.u, uvB.v, map3d ? zTrack : 0);
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 4.0;
+        ctx.lineWidth = 3.6;
         ctx.beginPath();
         ctx.moveTo(sfA.x, sfA.y);
         ctx.lineTo(sfB.x, sfB.y);
         ctx.stroke();
       }
 
-      // Live EVA position dot + 3D Hologram Beacon Pillar!
+      // Live EVA position dot + True 3D Plane Ripple + Vertical Beacon Piercing z=0 -> zTrack -> zBeacon!
       if (this.project) {
         const rawCur = this.project(frame.lat, frame.lon);
-        const cur = toMapPt(rawCur.x, rawCur.y);
+        const curUV = toUV(rawCur.x, rawCur.y);
+        const curGround = project3D(curUV.u, curUV.v, 0);
+        const cur = project3D(curUV.u, curUV.v, map3d ? zTrack : 0);
         const pulse = (frame.videoTimeSec * 1.4) % 1;
 
-        // Expanding tilted ripple ring in the 3D hologram plane
+        // True 3D perspective expanding ripple ring lying FLAT in the z=zTrack plane!
         ctx.save();
+        const rWorld = 0.08 + pulse * 0.26;
         ctx.beginPath();
-        const rRipple = 7 + pulse * 17;
-        ctx.ellipse(cur.x, cur.y, rRipple, map3d ? rRipple * 0.62 : rRipple, 0, 0, Math.PI * 2);
+        const segs = 24;
+        for (let s = 0; s <= segs; s++) {
+          const ang = (s / segs) * Math.PI * 2;
+          const rp = project3D(
+            curUV.u + Math.cos(ang) * rWorld,
+            curUV.v + Math.sin(ang) * rWorld,
+            map3d ? zTrack : 0
+          );
+          if (s === 0) ctx.moveTo(rp.x, rp.y);
+          else ctx.lineTo(rp.x, rp.y);
+        }
+        ctx.closePath();
         ctx.strokeStyle = pal.danger;
-        ctx.globalAlpha = (1 - pulse) * 0.88 * opacity;
-        ctx.lineWidth = 2.0;
+        ctx.globalAlpha = (1 - pulse) * 0.90 * opacity;
+        ctx.lineWidth = 1.9;
         ctx.stroke();
         ctx.restore();
 
         if (map3d) {
-          // Vertical glowing hologram beacon beam rising straight UP from the tilted track!
-          const beamH = 26;
-          const beamGrad = ctx.createLinearGradient(cur.x, cur.y, cur.x, cur.y - beamH);
-          beamGrad.addColorStop(0, pal.danger);
-          beamGrad.addColorStop(0.55, '#FF8890');
-          beamGrad.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
+          const curTop = project3D(curUV.u, curUV.v, zTrack + 0.56);
+
+          // Ground anchor pip on z=0 grid + full vertical laser beam from grid floor up to beacon diamond!
           ctx.save();
+          ctx.fillStyle = pal.danger;
+          ctx.globalAlpha = 0.65 * opacity;
+          ctx.beginPath();
+          ctx.arc(curGround.x, curGround.y, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          const beamGrad = ctx.createLinearGradient(curGround.x, curGround.y, curTop.x, curTop.y);
+          beamGrad.addColorStop(0, 'rgba(255, 36, 46, 0.35)');
+          beamGrad.addColorStop(0.32, pal.danger);
+          beamGrad.addColorStop(0.75, '#FF949B');
+          beamGrad.addColorStop(1, '#FFFFFF');
+          ctx.globalAlpha = opacity;
           ctx.strokeStyle = beamGrad;
-          ctx.lineWidth = 2.6;
+          ctx.lineWidth = 2.4;
           ctx.shadowColor = pal.danger;
           ctx.shadowBlur = 10 * gs;
           ctx.beginPath();
-          ctx.moveTo(cur.x, cur.y);
-          ctx.lineTo(cur.x, cur.y - beamH);
+          ctx.moveTo(curGround.x, curGround.y);
+          ctx.lineTo(curTop.x, curTop.y);
           ctx.stroke();
 
-          // Glowing diamond beacon cap at the top of the 3D pillar
-          const topY = cur.y - beamH;
+          // Glowing diamond beacon cap at the top of the true 3D vertical pillar
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.moveTo(cur.x, topY - 5);
-          ctx.lineTo(cur.x + 4.2, topY);
-          ctx.lineTo(cur.x, topY + 5);
-          ctx.lineTo(cur.x - 4.2, topY);
+          ctx.moveTo(curTop.x, curTop.y - 5.2);
+          ctx.lineTo(curTop.x + 4.2, curTop.y);
+          ctx.lineTo(curTop.x, curTop.y + 5.2);
+          ctx.lineTo(curTop.x - 4.2, curTop.y);
           ctx.closePath();
           ctx.fill();
           ctx.restore();
         }
 
         ctx.beginPath();
-        ctx.arc(cur.x, cur.y, 5.8, 0, Math.PI * 2);
+        ctx.arc(cur.x, cur.y, 5.2 * cur.k, 0, Math.PI * 2);
         ctx.fillStyle = '#FFFFFF';
         ctx.shadowColor = pal.danger;
         ctx.shadowBlur = 14 * gs;
         ctx.fill();
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 2.2;
         ctx.strokeStyle = pal.danger;
         ctx.stroke();
       }
