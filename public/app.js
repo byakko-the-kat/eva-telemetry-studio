@@ -49,16 +49,16 @@ const gSwayVal = document.getElementById('gSwayVal');
 const chkVisorCurve = document.getElementById('chkVisorCurve');
 const visorCurveSlider = document.getElementById('visorCurveSlider');
 const visorCurveVal = document.getElementById('visorCurveVal');
+const chkVisorCA = document.getElementById('chkVisorCA');
+const visorCASlider = document.getElementById('visorCASlider');
+const visorCAVal = document.getElementById('visorCAVal');
 const chkCombatFx = document.getElementById('chkCombatFx');
 const chkApexFx = document.getElementById('chkApexFx');
 const chkShiftFx = document.getElementById('chkShiftFx');
 const chkLapHoldFx = document.getElementById('chkLapHoldFx');
 const chkBootIntro = document.getElementById('chkBootIntro');
 const chkReticle = document.getElementById('chkReticle');
-const chkSpatialHorizon = document.getElementById('chkSpatialHorizon');
 const chkSpatialMap3d = document.getElementById('chkSpatialMap3d');
-const chkSpatialAtField = document.getElementById('chkSpatialAtField');
-const chkSpatialParticles = document.getElementById('chkSpatialParticles');
 const chkSpatialDepthGhost = document.getElementById('chkSpatialDepthGhost');
 
 const syncSlider = document.getElementById('syncSlider');
@@ -119,16 +119,15 @@ const config = {
   gSwayIntensity: savedPrefs.gSwayIntensity ?? 100,
   visorCurveEnabled: savedPrefs.visorCurveEnabled ?? true,
   visorCurve: savedPrefs.visorCurve ?? 55,
+  visorCAEnabled: savedPrefs.visorCAEnabled ?? true,
+  visorCA: savedPrefs.visorCA ?? 55,
   combatFx: savedPrefs.combatFx ?? true,
   apexFx: savedPrefs.apexFx ?? true,
   shiftFx: savedPrefs.shiftFx ?? true,
   lapHoldFx: savedPrefs.lapHoldFx ?? true,
   bootIntro: savedPrefs.bootIntro ?? true,
   showReticle: savedPrefs.showReticle ?? true,
-  spatialHorizon: savedPrefs.spatialHorizon ?? true,
   spatialMap3d: savedPrefs.spatialMap3d ?? true,
-  spatialAtField: savedPrefs.spatialAtField ?? true,
-  spatialParticles: savedPrefs.spatialParticles ?? true,
   spatialDepthGhost: savedPrefs.spatialDepthGhost ?? true,
   syncOffsetSec: 0,
   showMagi: true,
@@ -158,16 +157,15 @@ function savePrefs() {
         gSwayIntensity: config.gSwayIntensity,
         visorCurveEnabled: config.visorCurveEnabled,
         visorCurve: config.visorCurve,
+        visorCAEnabled: config.visorCAEnabled,
+        visorCA: config.visorCA,
         combatFx: config.combatFx,
         apexFx: config.apexFx,
         shiftFx: config.shiftFx,
         lapHoldFx: config.lapHoldFx,
         bootIntro: config.bootIntro,
         showReticle: config.showReticle,
-        spatialHorizon: config.spatialHorizon,
         spatialMap3d: config.spatialMap3d,
-        spatialAtField: config.spatialAtField,
-        spatialParticles: config.spatialParticles,
         spatialDepthGhost: config.spatialDepthGhost,
         thermalMap: config.thermalMap,
         showSectors: config.showSectors,
@@ -240,7 +238,13 @@ function renderCurrentFrame(videoTime = videoEl.currentTime) {
   renderer.render(ctx, sample, currentPayload.track, config, getActiveTheme());
 
   if (visorGl.ready) {
-    visorGl.present(hudSourceCanvas, config.visorCurveEnabled, config.visorCurve);
+    visorGl.present(
+      hudSourceCanvas,
+      config.visorCurveEnabled,
+      config.visorCurve,
+      config.visorCAEnabled,
+      config.visorCA
+    );
   } else if (fallback2dCtx) {
     fallback2dCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
     fallback2dCtx.drawImage(hudSourceCanvas, 0, 0);
@@ -684,6 +688,20 @@ visorCurveSlider.addEventListener('input', () => {
   renderCurrentFrame();
 });
 
+chkVisorCA.addEventListener('change', () => {
+  config.visorCAEnabled = chkVisorCA.checked;
+  savePrefs();
+  renderCurrentFrame();
+});
+
+visorCASlider.addEventListener('input', () => {
+  syncRangeCss(visorCASlider);
+  config.visorCA = parseInt(visorCASlider.value, 10);
+  visorCAVal.textContent = `${config.visorCA}%`;
+  savePrefs();
+  renderCurrentFrame();
+});
+
 const bindToggle = (el, key, persist = true) => {
   el.addEventListener('change', () => {
     config[key] = el.checked;
@@ -698,10 +716,7 @@ bindToggle(chkShiftFx, 'shiftFx');
 bindToggle(chkLapHoldFx, 'lapHoldFx');
 bindToggle(chkBootIntro, 'bootIntro');
 bindToggle(chkReticle, 'showReticle');
-bindToggle(chkSpatialHorizon, 'spatialHorizon');
 bindToggle(chkSpatialMap3d, 'spatialMap3d');
-bindToggle(chkSpatialAtField, 'spatialAtField');
-bindToggle(chkSpatialParticles, 'spatialParticles');
 bindToggle(chkSpatialDepthGhost, 'spatialDepthGhost');
 bindToggle(chkMagi, 'showMagi', false);
 bindToggle(chkMap, 'showMap', false);
@@ -799,16 +814,16 @@ async function init() {
   chkVisorCurve.checked = config.visorCurveEnabled;
   visorCurveSlider.value = String(config.visorCurve);
   visorCurveVal.textContent = `${config.visorCurve}%`;
+  chkVisorCA.checked = config.visorCAEnabled;
+  visorCASlider.value = String(config.visorCA);
+  visorCAVal.textContent = `${config.visorCA}%`;
   chkCombatFx.checked = config.combatFx;
   chkApexFx.checked = config.apexFx;
   chkShiftFx.checked = config.shiftFx;
   chkLapHoldFx.checked = config.lapHoldFx;
   chkBootIntro.checked = config.bootIntro;
   chkReticle.checked = config.showReticle;
-  chkSpatialHorizon.checked = config.spatialHorizon;
   chkSpatialMap3d.checked = config.spatialMap3d;
-  chkSpatialAtField.checked = config.spatialAtField;
-  chkSpatialParticles.checked = config.spatialParticles;
   chkSpatialDepthGhost.checked = config.spatialDepthGhost;
   chkThermalMap.checked = config.thermalMap;
   chkSectors.checked = config.showSectors;
@@ -819,6 +834,7 @@ async function init() {
   syncRangeCss(opacitySlider);
   syncRangeCss(gSwaySlider);
   syncRangeCss(visorCurveSlider);
+  syncRangeCss(visorCASlider);
   syncRangeCss(syncSlider);
   syncRangeCss(scrubSlider);
   updateFooterSummary();

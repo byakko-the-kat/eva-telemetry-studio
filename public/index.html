@@ -171,6 +171,18 @@
                 </div>
                 <input type="range" id="visorCurveSlider" min="0" max="100" step="1" value="55" />
               </div>
+
+              <label class="check-row">
+                <input type="checkbox" id="chkVisorCA" checked />
+                <span>啟用光學鏡頭色散（Chromatic Aberration）</span>
+              </label>
+              <div class="field">
+                <div class="field-row">
+                  <label for="visorCASlider">光學色散強度</label>
+                  <output id="visorCAVal">55%</output>
+                </div>
+                <input type="range" id="visorCASlider" min="0" max="100" step="1" value="55" />
+              </div>
             </div>
 
             <div class="group">
@@ -178,10 +190,7 @@
                 <h2>3D 空間縱深特效</h2>
               </div>
               <div class="check-stack">
-                <label class="check-row"><input type="checkbox" id="chkSpatialHorizon" checked /> <span>遠景 3D 俯仰梯與虛擬地平線</span></label>
                 <label class="check-row"><input type="checkbox" id="chkSpatialMap3d" checked /> <span>全息傾斜 3D 賽道沙盤與光柱信標</span></label>
-                <label class="check-row"><input type="checkbox" id="chkSpatialAtField" checked /> <span>重煞 A.T. Field 八邊形透視力場波紋</span></label>
-                <label class="check-row"><input type="checkbox" id="chkSpatialParticles" checked /> <span>車速驅動 3D 縱深 LCL 懸浮光塵</span></label>
                 <label class="check-row"><input type="checkbox" id="chkSpatialDepthGhost" checked /> <span>全息雙層 Z 軸玻璃重影視差</span></label>
               </div>
             </div>

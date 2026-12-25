@@ -31,6 +31,7 @@ function parseArgs(argv) {
     backdrop: 'none',
     gSwayIntensity: 100,
     visorCurve: 55,
+    visorCA: 55,
     coolantWarnC: 98,
     coolantAlertC: 105,
     combatFx: true,
@@ -46,6 +47,7 @@ function parseArgs(argv) {
     else if (k === '--backdrop') args.backdrop = argv[++i];
     else if (k === '--sway') args.gSwayIntensity = parseFloat(argv[++i]);
     else if (k === '--curve') args.visorCurve = parseFloat(argv[++i]);
+    else if (k === '--ca') args.visorCA = parseFloat(argv[++i]);
     else if (k === '--coolant-warn') args.coolantWarnC = parseFloat(argv[++i]);
     else if (k === '--coolant-alert') args.coolantAlertC = parseFloat(argv[++i]);
     else if (k === '--pilot') args.pilotLabel = argv[++i];
@@ -155,6 +157,8 @@ async function main() {
         gSwayIntensity: opts.gSwayIntensity,
         visorCurveEnabled: opts.visorCurve > 0,
         visorCurve: opts.visorCurve,
+        visorCAEnabled: opts.visorCA > 0,
+        visorCA: opts.visorCA,
         combatFx: opts.combatFx,
         apexFx: true,
         shiftFx: true,
@@ -163,10 +167,7 @@ async function main() {
         thermalMap: true,
         showSectors: true,
         showReticle: theme.chrome?.showReticle ?? true,
-        spatialHorizon: true,
         spatialMap3d: true,
-        spatialAtField: true,
-        spatialParticles: true,
         spatialDepthGhost: true,
         syncOffsetSec: 0,
         showMagi: true,

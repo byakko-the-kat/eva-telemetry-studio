@@ -161,24 +161,34 @@ const NERV_LEAF_POLY = [
   [18.4, -4.2], [19.6, -2.2], [20.4, 1.9], [21.6, 3.6], [21.8, 18.4],
 ];
 
+function smoothstep(edge0, edge1, x) {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
 /**
- * Shared concave helmet-visor / cockpit canopy projection parameters.
+ * Shared concave helmet-visor / cockpit canopy projection + radial optical chromatic aberration parameters.
  * Used 1:1 by Browser WebGL (VisorWarpGL), HUD Renderer (preScale), and FFmpeg lenscorrection.
- * Negative k1/k2 creates a CONCAVE wraparound visor (edges wrap closer to the pilot's eyes,
- * center recedes forward — like a mech cockpit canopy / curved ultrawide HUD).
+ * Negative k1/k2 creates a CONCAVE wraparound visor; radial R/B offset adds real curved-lens prism dispersion.
  */
-export function computeVisorParams(enabled, curvePct) {
-  if (enabled === false || !curvePct || Number(curvePct) <= 0) {
-    return { active: false, t: 0, k1: 0, k2: 0, preScale: 1 };
-  }
-  const t = Math.max(0, Math.min(100, Number(curvePct))) / 100;
+export function computeVisorParams(curveEnabled, curvePct, caEnabled = false, caPct = 0) {
+  const hasCurve = curveEnabled !== false && Number(curvePct) > 0;
+  const hasCA = caEnabled !== false && Number(caPct) > 0;
+  const t = hasCurve ? Math.max(0, Math.min(100, Number(curvePct))) / 100 : 0;
+  const caT = hasCA ? Math.max(0, Math.min(100, Number(caPct))) / 100 : 0;
+
   // Strictly monotonic over r^2 in [0, 1] (1 + 3*k1 + 5*k2 >= 0.16 even at 100%)
   const k1 = Number((-t * 0.24).toFixed(4));
   const k2 = Number((-t * 0.024).toFixed(4));
-  // Calibrated to the actual HUD safe envelope (not extreme r^2=1.0 canvas corners)
-  // so curved mode feels close, bold, and immersive inside the pilot's visor!
-  const preScale = Number(Math.max(0.84, 1 + 0.56 * (k1 + k2)).toFixed(4));
-  return { active: true, t, k1, k2, preScale };
+  // Subtle optical radial prism dispersion: R bends slightly outward, B slightly inward (0px at screen center!)
+  const caDelta = caT * 0.0036;
+  const k1R = Number((k1 - caDelta).toFixed(5));
+  const k2R = Number((k2 - caDelta * 0.12).toFixed(5));
+  const k1B = Number((k1 + caDelta).toFixed(5));
+  const k2B = Number((k2 + caDelta * 0.12).toFixed(5));
+
+  const preScale = hasCurve ? Number(Math.max(0.84, 1 + 0.56 * (k1 + k2)).toFixed(4)) : 1;
+  return { active: hasCurve || hasCA, hasCurve, hasCA, t, caT, k1, k2, k1R, k2R, k1B, k2B, preScale };
 }
 
 export class EvaHudRenderer {
@@ -882,9 +892,10 @@ export class EvaHudRenderer {
       }
     });
 
-    if (intensity > 0.25) {
+    const decelAlpha = smoothstep(0.10, 0.38, intensity);
+    if (decelAlpha > 0.01) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
-        ctx.globalAlpha = Math.min(1, intensity * 1.2);
+        ctx.globalAlpha = decelAlpha;
         const decelText = `<< 緊急制動 // DECEL ${frame.gLon.toFixed(2)}G >>`;
         this.drawHudText(ctx, decelText, 960, 44, {
           font: typ.kanjiFont,
@@ -903,288 +914,86 @@ export class EvaHudRenderer {
   }
 
   /**
-   * SPATIAL FX #1: Far-Plane 3D Perspective Pitch Ladder & Roll Horizon (0.32x optical depth).
-   * Keeps the central 370px track sightline 100% unobstructed while creating immediate
-   * foreground-vs-windshield 3D spatial separation!
+   * Deterministic asymmetric attack/release envelope smoother for Full-Throttle,
+   * Hard-Braking, and High-G Apex FX over `frame.traceHistory` & `frame.gTail`.
+   * Eliminates abrupt pop-in/out while remaining 100% deterministic across 6 parallel workers!
    */
-  renderSpatialHorizon(ctx, frame, theme, opacity, brkIntensity) {
-    const pal = theme.palette;
-    const typ = theme.typography;
-    const softLat = Math.tanh(frame.gLat / 1.15);
-    const softLon = Math.tanh(frame.gLon / 1.15);
-    const rollRad = (-softLat * 5.2 * Math.PI) / 180;
-    const pitchY = -softLon * 52;
-    const col = brkIntensity > 0.45 ? pal.danger : pal.primary;
-
-    ctx.save();
-    ctx.translate(960, 500 + pitchY);
-    ctx.rotate(rollRad);
-
-    // Clear central racing-line window: left rails at [-290..-188], right rails at [+188..+290]
-    const innerX = 188;
-    const outerX = 286;
-
-    ctx.lineCap = 'square';
-    const strokePair = (drawPath, alpha, width, dashed = false) => {
-      ctx.save();
-      if (dashed) ctx.setLineDash([7, 5]);
-      // Subtle dark optical backing so horizon stays crisp even against bright sky
-      ctx.globalAlpha = alpha * 0.65;
-      ctx.strokeStyle = 'rgba(0, 8, 18, 0.85)';
-      ctx.lineWidth = width + 2.2;
-      drawPath();
-      ctx.stroke();
-
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = col;
-      ctx.lineWidth = width;
-      drawPath();
-      ctx.stroke();
-      ctx.restore();
+  computeCombatEnvelopes(frame, fxEnabled, apexFxEnabled) {
+    const smoothSeries = (points, rawFn, tauAttack, tauRelease, maxWindow) => {
+      if (!points || points.length === 0) return 0;
+      let val = 0;
+      let started = false;
+      let prevAge = null;
+      for (let i = 0; i < points.length; i++) {
+        const pt = points[i];
+        if (pt.ageSec > maxWindow) continue;
+        const raw = rawFn(pt);
+        if (!started) {
+          val = raw;
+          started = true;
+        } else {
+          const dt = Math.max(0.001, (prevAge ?? pt.ageSec) - pt.ageSec);
+          const tau = raw >= val ? tauAttack : tauRelease;
+          const alpha = 1 - Math.exp(-dt / tau);
+          val += (raw - val) * alpha;
+        }
+        prevAge = pt.ageSec;
+      }
+      return clamp01(val);
     };
 
-    // 0° Primary Horizon Wings
-    strokePair(
-      () => {
-        ctx.beginPath();
-        ctx.moveTo(-outerX, 0);
-        ctx.lineTo(-innerX, 0);
-        ctx.lineTo(-innerX, 10);
-        ctx.moveTo(outerX, 0);
-        ctx.lineTo(innerX, 0);
-        ctx.lineTo(innerX, 10);
-      },
-      0.52 * opacity,
-      1.8
-    );
+    const speedGate = smoothstep(38, 62, frame.speedKph);
+    const rpmBoost = 0.48 + 0.52 * clamp01(frame.rpm / 6200);
 
-    // +5° / +10° (solid) and -5° / -10° (dashed) pitch rungs
-    const rungs = [
-      { deg: 10, y: -108, w: 56, dashed: false },
-      { deg: 5, y: -54, w: 40, dashed: false },
-      { deg: -5, y: 54, w: 40, dashed: true },
-      { deg: -10, y: 108, w: 56, dashed: true },
-    ];
-    for (const r of rungs) {
-      const tipDir = r.deg > 0 ? 7 : -7;
-      strokePair(
-        () => {
-          ctx.beginPath();
-          ctx.moveTo(-innerX - r.w, r.y);
-          ctx.lineTo(-innerX, r.y);
-          ctx.lineTo(-innerX, r.y + tipDir);
-          ctx.moveTo(innerX + r.w, r.y);
-          ctx.lineTo(innerX, r.y);
-          ctx.lineTo(innerX, r.y + tipDir);
-        },
-        (Math.abs(r.deg) === 5 ? 0.40 : 0.30) * opacity,
-        1.4,
-        r.dashed
+    let thrSmooth = 0;
+    let brkSmooth = 0;
+    if (fxEnabled) {
+      const trace = frame.traceHistory || [];
+      const gTail = frame.gTail || [];
+
+      const thrEnv = smoothSeries(
+        trace,
+        (p) => smoothstep(78, 97, p.throttlePct),
+        0.22,
+        0.48,
+        1.15
+      );
+      const brkPedalEnv = smoothSeries(
+        trace,
+        (p) => smoothstep(22, 88, p.brakePct),
+        0.18,
+        0.46,
+        1.15
+      );
+      const brkGEnv = smoothSeries(
+        gTail,
+        (p) => smoothstep(0.38, 1.05, -p.gLon),
+        0.16,
+        0.46,
+        1.15
       );
 
-      if (Math.abs(r.deg) === 10) {
-        ctx.save();
-        ctx.globalAlpha = 0.52 * opacity;
-        ctx.font = `700 12px ${typ.monoFont}`;
-        ctx.lineWidth = 2.6;
-        ctx.strokeStyle = 'rgba(0, 6, 16, 0.85)';
-        ctx.fillStyle = col;
-        const lbl = r.deg > 0 ? '+10' : '-10';
-        ctx.textAlign = 'right';
-        ctx.strokeText(lbl, -innerX - r.w - 6, r.y + 4);
-        ctx.fillText(lbl, -innerX - r.w - 6, r.y + 4);
-        ctx.textAlign = 'left';
-        ctx.strokeText(lbl, innerX + r.w + 6, r.y + 4);
-        ctx.fillText(lbl, innerX + r.w + 6, r.y + 4);
-        ctx.restore();
-      }
+      brkSmooth = Math.max(brkPedalEnv, brkGEnv);
+      // Smoothly crossfade full-throttle out as braking ramps up (no instant hard cutoff!)
+      const brakeSuppress = 1 - smoothstep(0.06, 0.42, brkSmooth);
+      thrSmooth = thrEnv * speedGate * rpmBoost * brakeSuppress;
     }
 
-    // Top roll-bank subtle scale arc (-15° .. +15°)
-    const arcR = 232;
-    strokePair(
-      () => {
-        ctx.beginPath();
-        ctx.arc(0, 0, arcR, -Math.PI / 2 - 0.28, -Math.PI / 2 + 0.28);
-        for (const deg of [-15, -10, -5, 0, 5, 10, 15]) {
-          const a = -Math.PI / 2 + (deg * Math.PI) / 180;
-          const len = deg === 0 ? 10 : 6;
-          ctx.moveTo(Math.cos(a) * arcR, Math.sin(a) * arcR);
-          ctx.lineTo(Math.cos(a) * (arcR + len), Math.sin(a) * (arcR + len));
-        }
-      },
-      0.38 * opacity,
-      1.4
-    );
-    ctx.restore();
-  }
+    const apexSmooth = apexFxEnabled
+      ? smoothSeries(
+          frame.gTail || [],
+          (p) => smoothstep(0.68, 1.18, Math.abs(p.gLat)),
+          0.18,
+          0.42,
+          1.0
+        )
+      : 0;
 
-  /**
-   * SPATIAL FX #3: Heavy Braking A.T. FIELD Octagonal Perspective Barrier.
-   * Blooms ahead of the hood under hard braking (-0.68G+), keeping center track clear!
-   */
-  renderSpatialAtField(ctx, frame, theme, opacity) {
-    const atRaw = Math.max(
-      clamp01((-frame.gLon - 0.65) / 0.45),
-      clamp01((frame.brakePct - 58) / 38) * 0.85
-    );
-    const speedGate = clamp01((frame.speedKph - 40) / 35);
-    const intensity = atRaw * speedGate;
-    if (intensity <= 0.02) return;
-
-    const typ = theme.typography;
-    const t = frame.videoTimeSec;
-    const cx = 960;
-    const cy = 492;
-    const atGold = '#FFA622';
-    const atBright = '#FFE28A';
-
-    const drawOctagon = (rx, ry) => {
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (Math.PI / 8) + (i * Math.PI) / 4;
-        const px = cx + Math.cos(a) * rx;
-        const py = cy + Math.sin(a) * ry;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
+    return {
+      thrIntensity: clamp01(thrSmooth),
+      brkIntensity: clamp01(brkSmooth),
+      apexIntensity: clamp01(apexSmooth),
     };
-
-    ctx.save();
-    // 3 expanding concentric octagonal AT-Field perspective ripples
-    for (let ring = 0; ring < 3; ring++) {
-      const p = (t * 1.75 + ring / 3) % 1;
-      const ease = 1 - Math.pow(1 - p, 2);
-      const rx = 210 + ease * 310;
-      const ry = rx * 0.66;
-      const ringAlpha = Math.sin(p * Math.PI) * (0.74 - ring * 0.08) * intensity * opacity;
-      if (ringAlpha <= 0.01) continue;
-
-      // Outer golden field edge with crisp dark halo for daytime visibility
-      ctx.save();
-      ctx.globalAlpha = ringAlpha * 0.52;
-      ctx.strokeStyle = 'rgba(24, 10, 0, 0.85)';
-      ctx.lineWidth = 5.4 - ease * 1.4;
-      drawOctagon(rx, ry);
-      ctx.stroke();
-
-      ctx.globalAlpha = ringAlpha;
-      ctx.strokeStyle = ring === 0 ? atBright : atGold;
-      ctx.shadowColor = atGold;
-      ctx.shadowBlur = 16;
-      ctx.lineWidth = 3.4 - ease * 1.3;
-      drawOctagon(rx, ry);
-      ctx.stroke();
-
-      // Inner paired octagon shimmer line (pure EVA AT-Field signature!)
-      ctx.shadowBlur = 0;
-      ctx.globalAlpha = ringAlpha * 0.55;
-      ctx.strokeStyle = atBright;
-      ctx.lineWidth = 1.2;
-      drawOctagon(rx * 0.94, ry * 0.94);
-      ctx.stroke();
-
-      // Subtle glowing corner lattice ticks at the 8 vertices
-      ctx.globalAlpha = ringAlpha * 0.72;
-      ctx.lineWidth = 1.5;
-      for (let i = 0; i < 8; i++) {
-        const a = (Math.PI / 8) + (i * Math.PI) / 4;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(a) * rx * 0.90, cy + Math.sin(a) * ry * 0.90);
-        ctx.lineTo(cx + Math.cos(a) * rx * 1.03, cy + Math.sin(a) * ry * 1.03);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // Subtle far-plane A.T. FIELD tactical indicator cleanly positioned on dark top console below DECEL
-    if (intensity > 0.25) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(0.88, intensity * 0.95) * opacity;
-      this.drawHudText(ctx, `A.T. FIELD // 制動力場展開 ${Math.round(intensity * 100)}%`, cx, 72, {
-        font: typ.numericFont,
-        size: 15,
-        scaleX: 1.02,
-        color: atBright,
-        glow: atGold,
-        glowBlur: 10,
-        align: 'center',
-        weight: '700',
-      });
-      ctx.restore();
-    }
-    ctx.restore();
-  }
-
-  /**
-   * SPATIAL FX #4: Deterministic Speed-Driven 3D Depth LCL Particles.
-   * Uses monotonic cumulative distance (`frame.cumDistM`) so particles fly forward smoothly
-   * at true physical speed without ever reversing during braking, and stay 100% deterministic
-   * across parallel Skia worker threads!
-   */
-  renderSpatialParticles(ctx, frame, theme, opacity, brkIntensity) {
-    const pal = theme.palette;
-    const dist = frame.cumDistM || 0;
-    const t = frame.videoTimeSec;
-    const speedNorm = clamp01(frame.speedKph / 170);
-    const travelPhase = dist * 0.011 + t * 0.045;
-    const cx = 960;
-    const cy = 500;
-    const count = 46;
-
-    ctx.save();
-    ctx.lineCap = 'round';
-    const baseCol = brkIntensity > 0.5 ? pal.accentWarm : pal.primary;
-    const brightCol = brkIntensity > 0.5 ? '#FFE5B8' : pal.primaryBright;
-
-    for (let i = 0; i < count; i++) {
-      const seedA = detNoise(i * 19.3 + 4.1);
-      const seedB = detNoise(i * 37.7 + 11.9);
-      const seedC = (detNoise(i * 71.1 + 2.7) + 1) * 0.5;
-      const angle = (i / count) * Math.PI * 2 + seedA * 0.14;
-      // Keep particles in the peripheral cockpit ring (never right in the center racing line)
-      const rRing = 155 + Math.abs(seedB) * 145;
-      const speedMult = 0.72 + seedC * 0.56;
-
-      // z flows smoothly from 1.0 (far) -> 0.10 (near camera)
-      const zFrac = (seedC - travelPhase * speedMult) % 1;
-      const z = 0.10 + ((zFrac + 1) % 1) * 0.90;
-      const invZ = 1 / z;
-      const nearness = clamp01((1 - z) / 0.9);
-
-      // Lateral & longitudinal G bend the 3D flight tunnel
-      const bendX = -frame.gLat * nearness * nearness * 135;
-      const bendY = -frame.gLon * nearness * nearness * 55;
-
-      const x1 = cx + Math.cos(angle) * rRing * invZ * 0.58 + bendX;
-      const y1 = cy + Math.sin(angle) * rRing * invZ * 0.36 + bendY;
-      if (x1 < -60 || x1 > 1980 || y1 < -60 || y1 > 1140) continue;
-      // Skip if too close to dead center
-      if (Math.hypot((x1 - cx) * 0.75, y1 - cy) < 220) continue;
-
-      // Trail tail point slightly further back in Z
-      const streakDz = 0.02 + speedNorm * 0.085;
-      const zPrev = Math.min(1.0, z + streakDz);
-      const invZp = 1 / zPrev;
-      const nearPrev = clamp01((1 - zPrev) / 0.9);
-      const x0 = cx + Math.cos(angle) * rRing * invZp * 0.58 - frame.gLat * nearPrev * nearPrev * 135;
-      const y0 = cy + Math.sin(angle) * rRing * invZp * 0.36 - frame.gLon * nearPrev * nearPrev * 55;
-
-      // Smooth fade-in from far distance and fade-out right before camera pass
-      const fade = Math.sin(nearness * Math.PI);
-      const alpha = fade * (0.20 + 0.34 * speedNorm) * opacity;
-      if (alpha <= 0.015) continue;
-
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = i % 3 === 0 ? brightCol : baseCol;
-      ctx.lineWidth = 1.0 + nearness * 1.9;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
   renderCockpitReticle(ctx, frame, theme, opacity, brkIntensity) {
@@ -1246,9 +1055,14 @@ export class EvaHudRenderer {
 
     // Pre-scale around screen center when concave helmet-visor projection is active
     // so corners expand cleanly INTO the 4 screen edges without clipping off-frame!
-    const visor = computeVisorParams(config.visorCurveEnabled !== false, config.visorCurve ?? 55);
+    const visor = computeVisorParams(
+      config.visorCurveEnabled !== false,
+      config.visorCurve ?? 55,
+      config.visorCAEnabled !== false,
+      config.visorCA ?? 55
+    );
     this._visorT = visor.t;
-    if (visor.active && visor.preScale < 0.999) {
+    if (visor.hasCurve && visor.preScale < 0.999) {
       ctx.translate(W / 2, H / 2);
       ctx.scale(visor.preScale, visor.preScale);
       ctx.translate(-W / 2, -H / 2);
@@ -1285,10 +1099,7 @@ export class EvaHudRenderer {
     const fxEnabled = config.combatFx ?? theme.chrome.combatFx ?? true;
     const apexFxEnabled = config.apexFx ?? fxEnabled;
     const shiftFxEnabled = config.shiftFx ?? fxEnabled;
-    const spatialHorizon = config.spatialHorizon !== false;
     const spatialMap3d = config.spatialMap3d !== false;
-    const spatialAtField = config.spatialAtField !== false;
-    const spatialParticles = config.spatialParticles !== false;
     const spatialDepthGhost = config.spatialDepthGhost !== false;
 
     // Holographic Z-Depth Glass Ghost offset (separates dynamically under G-force!)
@@ -1297,15 +1108,13 @@ export class EvaHudRenderer {
     this._depthGhost = { enabled: spatialDepthGhost, x: ghostX, y: ghostY };
     this._spatialMap3d = spatialMap3d;
 
-    const thrIntensity =
-      fxEnabled && frame.speedKph > 45
-        ? clamp01((frame.throttlePct - 82) / 16) * (0.45 + 0.55 * clamp01(frame.rpm / 6200))
-        : 0;
-    const brkIntensity = fxEnabled
-      ? Math.max(clamp01((-frame.gLon - 0.42) / 0.68), clamp01((frame.brakePct - 28) / 68))
-      : 0;
-    const apexIntensity = apexFxEnabled ? clamp01((Math.abs(frame.gLat) - 0.72) / 0.48) : 0;
-    const chromaShift = fxEnabled && brkIntensity > 0.4 ? (brkIntensity - 0.4) * 5.2 : 0;
+    // Smooth asymmetric temporal attack/release envelopes for side combat & apex FX
+    const { thrIntensity, brkIntensity, apexIntensity } = this.computeCombatEnvelopes(
+      frame,
+      fxEnabled,
+      apexFxEnabled
+    );
+    const chromaShift = fxEnabled && brkIntensity > 0.35 ? (brkIntensity - 0.35) * 5.2 : 0;
 
     let [statusEn, statusZh] = theme.copy.statusNormal;
     let statusColor = theme.palette.primary;
@@ -1323,34 +1132,19 @@ export class EvaHudRenderer {
       statusColor = theme.palette.primaryBright;
     }
 
-    // Parallax-coupled Combat & Apex FX (ZERO static UI!)
-    if (thrIntensity > 0.02 && brkIntensity < 0.25) {
+    // Parallax-coupled Combat & Apex FX with smooth fade-in/out & crossfading (ZERO static UI!)
+    if (thrIntensity > 0.01) {
       this.renderFullThrottleFx(ctx, frame, theme, thrIntensity, motion, pDepth);
     }
-    if (apexIntensity > 0.02) {
+    if (apexIntensity > 0.01) {
       this.renderCorneringApexFx(ctx, frame, theme, apexIntensity, motion, pDepth);
     }
-    if (brkIntensity > 0.02) {
+    if (brkIntensity > 0.01) {
       this.renderHardBrakingFx(ctx, frame, theme, brkIntensity, flashOn, motion, pDepth);
     }
     if (bootT < 1.25) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
         this.renderBootSequenceBanner(ctx, bootT, theme);
-      });
-    }
-
-    // PLANE -1 (Deep Optical Space): 3D Speed-Driven LCL Particles + 3D Perspective Pitch Horizon + Braking A.T. Field
-    if (spatialParticles && alphaReticle > 0.01) {
-      this.renderSpatialParticles(ctx, frame, theme, alphaReticle, brkIntensity);
-    }
-    if (spatialHorizon && alphaReticle > 0.01) {
-      this.withParallaxLayer(ctx, motion, pDepth.reticle * 0.72, () => {
-        this.renderSpatialHorizon(ctx, frame, theme, alphaReticle, brkIntensity);
-      });
-    }
-    if (spatialAtField && alphaReticle > 0.01) {
-      this.withParallaxLayer(ctx, motion, pDepth.reticle, () => {
-        this.renderSpatialAtField(ctx, frame, theme, alphaReticle);
       });
     }
 
