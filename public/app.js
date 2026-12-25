@@ -378,7 +378,7 @@ function renderCurrentFrame(videoTime = videoEl.currentTime) {
     syncRangeCss(scrubSlider);
   }
 
-  const curLapNum = sample?.lapHold ? sample.lapHold.lapNumber : sample?.lapNumber ?? 0;
+  const curLapNum = sample?.lapNumber || sample?.lapHold?.lapNumber || 0;
   if (curLapNum !== lastActiveLapPill) {
     const prevBtn = lapPillMap.get(lastActiveLapPill);
     if (prevBtn) prevBtn.classList.remove('active');
@@ -471,13 +471,14 @@ function renderLapPills() {
         currentPayload.video.durationSec,
         engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec)
       );
-      videoEl.currentTime = startVid;
+      const jumpVid = Math.min(currentPayload.video.durationSec, startVid + 0.02);
+      videoEl.currentTime = jumpVid;
       inPointSec = Math.max(0, startVid - 1.5);
       outPointSec = Math.min(currentPayload.video.durationSec, endVid + 4.5);
       exportRangeSelect.value = 'custom';
       outputNameInput.value = `EVA_${config.themeId}_Lap${lap.lapNumber}.mp4`;
       updateRangeDisplay();
-      scheduleRender(startVid);
+      scheduleRender(jumpVid);
     });
     lapPills.appendChild(btn);
     lapPillMap.set(lap.lapNumber, btn);

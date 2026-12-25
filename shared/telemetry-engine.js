@@ -205,9 +205,10 @@ export class TelemetryEngine {
       }
     }
 
-    // Active lap
+    // Active lap (iterate in reverse so exact S/F boundary lap[i].endUtc === lap[i+1].startUtc resolves to the new lap!)
     let activeLap = null;
-    for (const lap of this.laps) {
+    for (let i = this.laps.length - 1; i >= 0; i--) {
+      const lap = this.laps[i];
       if (utcSec >= lap.startUtc && utcSec <= lap.endUtc) {
         activeLap = lap;
         break;
