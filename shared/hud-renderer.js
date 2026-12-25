@@ -1477,15 +1477,19 @@ export class EvaHudRenderer {
     this._hl = hl;
     statusZh = localizeThemeCopy(statusZh, config);
 
-    // Parallax-coupled Combat & Apex FX with smooth fade-in/out & crossfading (ZERO static UI!)
-    if (thrIntensity > 0.01) {
-      this.renderFullThrottleFx(ctx, frame, theme, thrIntensity, motion, pDepth);
+    // Parallax-coupled Combat & Apex FX with smooth boot-in + fade-in/out & crossfading (ZERO static UI!)
+    const bootFxFade16 = clamp01((bootT - 0.35) / 0.55);
+    const thrEff16 = thrIntensity * bootFxFade16;
+    const apexEff16 = apexIntensity * bootFxFade16;
+    const brkEff16 = brkIntensity * bootFxFade16;
+    if (thrEff16 > 0.01) {
+      this.renderFullThrottleFx(ctx, frame, theme, thrEff16, motion, pDepth);
     }
-    if (apexIntensity > 0.01) {
-      this.renderCorneringApexFx(ctx, frame, theme, apexIntensity, motion, pDepth);
+    if (apexEff16 > 0.01) {
+      this.renderCorneringApexFx(ctx, frame, theme, apexEff16, motion, pDepth);
     }
-    if (brkIntensity > 0.01) {
-      this.renderHardBrakingFx(ctx, frame, theme, brkIntensity, flashOn, motion, pDepth, hl);
+    if (brkEff16 > 0.01) {
+      this.renderHardBrakingFx(ctx, frame, theme, brkEff16, flashOn, motion, pDepth, hl);
     }
     if (bootT < 1.25) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
@@ -4426,12 +4430,16 @@ export class EvaHudRenderer {
     this._hl = hl;
     statusZh = localizeThemeCopy(statusZh, config);
 
-    // Portrait peripheral Combat & Apex FX
-    if (thrIntensity > 0.01 || apexIntensity > 0.01 || brkIntensity > 0.01) {
+    // Portrait peripheral Combat & Apex FX (coupled with boot fade-in so Frame 0 never pops in early!)
+    const bootFxFade = clamp01((bootT - 0.35) / 0.55);
+    const thrEff = thrIntensity * bootFxFade;
+    const brkEff = brkIntensity * bootFxFade;
+    const apexEff = apexIntensity * bootFxFade;
+    if (thrEff > 0.01 || apexEff > 0.01 || brkEff > 0.01) {
       this.renderVerticalCombatFx(ctx, frame, theme, {
-        thrIntensity,
-        brkIntensity,
-        apexIntensity,
+        thrIntensity: thrEff,
+        brkIntensity: brkEff,
+        apexIntensity: apexEff,
         flashOn,
         motion,
         pDepth,
@@ -4449,11 +4457,11 @@ export class EvaHudRenderer {
         ctx.save();
         ctx.globalAlpha = fade * 0.94;
         ctx.fillStyle = 'rgba(4, 10, 20, 0.84)';
-        ctx.fillRect(190, 84, 700, 42);
+        ctx.fillRect(190, 114, 700, 42);
         ctx.strokeStyle = theme.palette.primary;
         ctx.lineWidth = 1.6;
-        ctx.strokeRect(190, 84, 700, 42);
-        this.drawHudText(ctx, `EVA-${theme.unitNumber} // NEURAL SYNC ${pct}%`, 540, 111, {
+        ctx.strokeRect(190, 114, 700, 42);
+        this.drawHudText(ctx, `EVA-${theme.unitNumber} // NEURAL SYNC ${pct}%`, 540, 141, {
           font: theme.typography.numericFont,
           size: 18,
           scaleX: 1,
@@ -4494,7 +4502,7 @@ export class EvaHudRenderer {
         });
 
         if (emergencyEnv > 0.005 && config.showAlerts !== false) {
-          const emerY = vLayout === 'monolith-editorial' && isPillar ? 512 : (vLayout === 'motorsport-cluster' ? 474 : 494);
+          const emerY = vLayout === 'monolith-editorial' && isPillar ? 554 : (vLayout === 'motorsport-cluster' ? 516 : 536);
           this.renderVerticalEmergencyBanner(
             ctx,
             frame,
@@ -4580,23 +4588,27 @@ export class EvaHudRenderer {
     const gs = theme.chrome.glowStrength;
     const vt = this._visorT || 0;
 
-    // 1. Full-throttle side glow + outward-pulsing speed chevrons
+    // 1. Full-throttle soft elliptical radial edge aura (fades seamlessly in ALL directions — zero rectangular edges!) + chevrons
     if (st.thrIntensity > 0.01) {
       const inten = st.thrIntensity;
       const t = frame.videoTimeSec;
-      ctx.save();
-      ctx.globalAlpha = inten * 0.55;
-      const gL = ctx.createLinearGradient(0, 960, 120, 960);
-      gL.addColorStop(0, pal.primary);
-      gL.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = gL;
-      ctx.fillRect(0, 520, 120, 760);
-      const gR = ctx.createLinearGradient(1080, 960, 960, 960);
-      gR.addColorStop(0, pal.primary);
-      gR.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = gR;
-      ctx.fillRect(960, 520, 120, 760);
-      ctx.restore();
+      const drawEdgeAura = (cx) => {
+        ctx.save();
+        ctx.translate(cx, 910);
+        ctx.scale(1, 3.4);
+        const rad = ctx.createRadialGradient(0, 0, 0, 0, 0, 155);
+        rad.addColorStop(0, pal.primary);
+        rad.addColorStop(0.45, pal.primary);
+        rad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.globalAlpha = inten * 0.24;
+        ctx.fillStyle = rad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 155, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+      drawEdgeAura(0);
+      drawEdgeAura(1080);
 
       this.withParallaxLayer(ctx, st.motion, st.pDepth.reticle, () => {
         const phase = (t * 4.4) % 1;
@@ -4677,10 +4689,11 @@ export class EvaHudRenderer {
       ctx.restore();
 
       // Parallax-coupled top & bottom black-and-red scrolling hazard bars + braking chevrons
+      // Inset cleanly so both bars stay 100% visible even under -1.2G heavy braking sway & visor curvature!
       this.withParallaxLayer(ctx, st.motion, st.pDepth.reticle, () => {
         const stripH = 8;
-        const topStripY = Math.round(34 - vt * 8);
-        const botStripY = Math.round(1846 + vt * 6);
+        const topStripY = Math.round(92 - vt * 8);
+        const botStripY = Math.round(1668 + vt * 6);
         const scrollTop = (t * 92) % 28;
         const scrollBot = (-(t * 92) % 28 + 28) % 28;
 
@@ -4728,7 +4741,7 @@ export class EvaHudRenderer {
           ctx.save();
           ctx.globalAlpha = decelAlpha;
           const decelText = st.hl.decelBanner(frame.gLon.toFixed(2));
-          this.drawHudText(ctx, decelText, 540, 88, {
+          this.drawHudText(ctx, decelText, 540, 138, {
             font: typ.kanjiFont,
             size: 21,
             scaleX: 0.90,
@@ -4758,7 +4771,7 @@ export class EvaHudRenderer {
     const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
     const x = sidePad;
     const w = 1080 - sidePad * 2;
-    const y = Math.round(132 - vt * 6 + m.topY);
+    const y = Math.round(174 - vt * 6 + m.topY);
 
     ctx.save();
     ctx.globalAlpha = st.opacity;
@@ -5374,7 +5387,7 @@ export class EvaHudRenderer {
       segDigitH,
       Math.max(4.4, segDigitW * 0.19),
       Math.max(6.5, segDigitW * 0.28),
-      isLightTiming && !hold ? '#0A1638' : timerLit,
+      isLightTiming ? (hold?.isNewBest ? pal.primary : '#0A1638') : timerLit,
       isLightTiming ? 'rgba(18, 72, 232, 0.10)' : pal.unlitSeg,
       timerGlow,
       isLightTiming ? 0 : gs
@@ -5625,7 +5638,7 @@ export class EvaHudRenderer {
     const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
     const x = sidePad;
     const w = 1080 - sidePad * 2;
-    const y = Math.round(1278 + vt * 6 + m.botY);
+    const y = Math.round(1234 + vt * 6 + m.botY);
     const h = 382;
 
     if (st.backdropMode !== 'none') {
