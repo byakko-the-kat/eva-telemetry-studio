@@ -1996,10 +1996,11 @@ export class EvaHudRenderer {
     });
 
     const dy = ty + 154;
-    const dSec = frame.lapNumber > 0 ? frame.deltaSec : 0;
+    const hasDelta = Boolean(frame.hasDelta);
+    const dSec = hasDelta ? frame.deltaSec : 0;
     const dSign = dSec <= 0 ? '-' : '+';
-    const dCol = frame.lapNumber === 0 ? pal.textDim : dSec <= 0 ? pal.magiOk : pal.danger;
-    const dText = frame.lapNumber > 0 ? `${dSign}${Math.abs(dSec).toFixed(2)}s` : '±0.00s';
+    const dCol = !hasDelta ? pal.textDim : dSec <= 0 ? pal.magiOk : pal.danger;
+    const dText = hasDelta ? `${dSign}${Math.abs(dSec).toFixed(2)}s` : frame.lapNumber === 1 ? 'BASE LAP' : '±0.00s';
 
     this.drawHudText(ctx, '即時差值 DELTA', tx, dy, {
       font: typ.kanjiFont,
@@ -2011,10 +2012,10 @@ export class EvaHudRenderer {
     });
     this.drawHudText(ctx, dText, x + w - 18, dy + 3, {
       font: typ.numericFont,
-      size: 31,
+      size: hasDelta ? 31 : 24,
       scaleX: 1,
       color: dCol,
-      glow: dCol,
+      glow: hasDelta ? dCol : null,
       glowBlur: 9,
       align: 'right',
       weight: '700',
@@ -2034,7 +2035,7 @@ export class EvaHudRenderer {
     ctx.strokeRect(barX, barY, barW, barH);
     const midX = barX + barW / 2;
     const normDelta = Math.max(-1, Math.min(1, dSec / 2.0));
-    if (frame.lapNumber > 0 && Math.abs(normDelta) > 0.01) {
+    if (hasDelta && Math.abs(normDelta) > 0.01) {
       const fillW = Math.abs(normDelta) * (barW / 2);
       ctx.fillStyle = dCol;
       ctx.shadowColor = dCol;

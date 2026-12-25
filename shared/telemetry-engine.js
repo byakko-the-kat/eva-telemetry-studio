@@ -48,6 +48,7 @@ export class TelemetryEngine {
         utcSec: lap.endUtc,
         lapNumber: lap.lapNumber,
         durationSec: lap.durationSec,
+        deltaVsPrevBest: lap.deltaVsPrevBest ?? null,
         isNewBest,
       });
     }
@@ -275,6 +276,29 @@ export class TelemetryEngine {
     gTail.push({ ageSec: 0, gLat, gLon });
     coolantWindow.push({ ageSec: 0, coolantC: curCoolantC });
 
+    // Chronological best lap completed SO FAR (never spoils future laps!)
+    let bestSoFarSec = null;
+    for (const c of this.lapCompletions) {
+      if (c.utcSec <= utcSec) {
+        if (bestSoFarSec === null || c.durationSec < bestSoFarSec) {
+          bestSoFarSec = c.durationSec;
+        }
+      }
+    }
+
+    // Synchronize live delta with lapHold (during 4s S/F hold, freeze finished lap's delta!)
+    let hasDelta = false;
+    let deltaSec = 0;
+    if (lapHold) {
+      if (typeof lapHold.deltaVsPrevBest === 'number') {
+        hasDelta = true;
+        deltaSec = lapHold.deltaVsPrevBest;
+      }
+    } else if (activeLap && typeof s0.deltaSec === 'number' && typeof s1.deltaSec === 'number') {
+      hasDelta = true;
+      deltaSec = lerp(s0.deltaSec, s1.deltaSec, f);
+    }
+
     return {
       videoTimeSec,
       clipElapsedSec,
@@ -303,8 +327,9 @@ export class TelemetryEngine {
       syncPct,
       lapNumber: activeLap ? activeLap.lapNumber : 0,
       lapTimeSec: activeLap ? Math.max(0, utcSec - activeLap.startUtc) : 0,
-      bestLapSec: this.bestLap ? this.bestLap.durationSec : null,
-      deltaSec: activeLap ? lerp(s0.deltaSec, s1.deltaSec, f) : 0,
+      bestLapSec: bestSoFarSec,
+      hasDelta,
+      deltaSec,
       lapHold,
       sectorPopup,
       sectorStates,
