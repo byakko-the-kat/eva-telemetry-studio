@@ -2636,7 +2636,7 @@ applySiblingBtn.addEventListener('click', () => {
 });
 
 let nativePickerBusy = false;
-async function triggerNativePick(kind, clearTelemetryOnVideo = false) {
+async function triggerNativePick(kind, clearTelemetryOnVideo = false, sourceBtn = null) {
   if (nativePickerBusy) return;
   nativePickerBusy = true;
   pickFolderBtn.disabled = true;
@@ -2644,6 +2644,17 @@ async function triggerNativePick(kind, clearTelemetryOnVideo = false) {
   pickVideoBtn.disabled = true;
   pickTelemetryBtn.disabled = true;
   showImportError('');
+
+  const dict = t();
+  const isCard = sourceBtn?.classList?.contains('import-quick-card');
+  const titleEl = isCard ? sourceBtn.querySelector('.iq-title') : null;
+  const origText = isCard ? titleEl?.textContent : sourceBtn?.textContent;
+  if (sourceBtn) {
+    sourceBtn.classList.add('is-loading');
+    if (isCard && titleEl) titleEl.textContent = dict.pickingDialog;
+    else if (sourceBtn) sourceBtn.textContent = '…';
+  }
+
   try {
     const res = await fetch('/api/projects/pick', {
       method: 'POST',
@@ -2651,14 +2662,14 @@ async function triggerNativePick(kind, clearTelemetryOnVideo = false) {
       body: JSON.stringify({ kind }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || t().errPickDialog);
+    if (!res.ok) throw new Error(data.error || dict.errPickDialog);
     if (data.cancelled) return;
     if (kind === 'folder') {
       if (data.mp4Path) importMp4Input.value = data.mp4Path;
       importVboInput.value = data.vboPath || '';
       if (data.label && !importLabelInput.value) importLabelInput.value = data.label;
       if (!data.mp4Path) {
-        showImportError(t().errFolderIncomplete);
+        showImportError(dict.errFolderIncomplete);
       }
     } else if (kind === 'video' && data.path) {
       importMp4Input.value = data.path;
@@ -2666,6 +2677,7 @@ async function triggerNativePick(kind, clearTelemetryOnVideo = false) {
     } else if (kind === 'telemetry' && data.path) {
       importVboInput.value = data.path;
     }
+    if (isCard && titleEl) titleEl.textContent = dict.inspectingFiles;
     await inspectImportInputsNow();
   } catch (err) {
     showImportError(err.message);
@@ -2675,13 +2687,18 @@ async function triggerNativePick(kind, clearTelemetryOnVideo = false) {
     pickQuickVideoBtn.disabled = false;
     pickVideoBtn.disabled = false;
     pickTelemetryBtn.disabled = false;
+    if (sourceBtn) {
+      sourceBtn.classList.remove('is-loading');
+      if (isCard && titleEl && origText !== undefined) titleEl.textContent = origText;
+      else if (origText !== undefined) sourceBtn.textContent = origText;
+    }
   }
 }
 
-pickFolderBtn.addEventListener('click', () => triggerNativePick('folder'));
-pickQuickVideoBtn.addEventListener('click', () => triggerNativePick('video', true));
-pickVideoBtn.addEventListener('click', () => triggerNativePick('video', false));
-pickTelemetryBtn.addEventListener('click', () => triggerNativePick('telemetry'));
+pickFolderBtn.addEventListener('click', () => triggerNativePick('folder', false, pickFolderBtn));
+pickQuickVideoBtn.addEventListener('click', () => triggerNativePick('video', true, pickQuickVideoBtn));
+pickVideoBtn.addEventListener('click', () => triggerNativePick('video', false, pickVideoBtn));
+pickTelemetryBtn.addEventListener('click', () => triggerNativePick('telemetry', false, pickTelemetryBtn));
 
 confirmImportBtn.addEventListener('click', async () => {
   showImportError('');
