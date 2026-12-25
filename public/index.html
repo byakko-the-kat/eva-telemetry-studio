@@ -34,6 +34,7 @@
       <section class="stage-column">
         <div class="stage-frame" id="stageFrame">
           <video id="videoEl" playsinline preload="auto"></video>
+          <canvas id="demoBgCanvas" width="1280" height="720" hidden></canvas>
           <canvas id="hudCanvas" width="1280" height="720"></canvas>
         </div>
 
@@ -128,6 +129,22 @@
               <div class="field">
                 <label for="trackInput">賽道顯示名稱（自動辨識）</label>
                 <input type="text" id="trackInput" value="CIRCUIT" />
+              </div>
+              <div class="field-pair">
+                <label class="field">
+                  <span>速度單位</span>
+                  <select id="speedUnitSelect">
+                    <option value="kph">KM/H</option>
+                    <option value="mph">MPH</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>溫度單位</span>
+                  <select id="tempUnitSelect">
+                    <option value="c">°C (攝氏)</option>
+                    <option value="f">°F (華氏)</option>
+                  </select>
+                </label>
               </div>
             </div>
 
@@ -279,15 +296,21 @@
 
             <div class="group">
               <div class="group-head">
-                <h2>時間軸同步與警報閾值</h2>
+                <h2>時間軸同步、起終點與閾值</h2>
               </div>
               <p class="hint" id="syncDetail">GoPro GPS9 自動同步。</p>
-              <div class="field">
-                <div class="field-row">
-                  <label for="syncSlider">微調偏移（秒）</label>
-                  <output id="syncVal">+0.000s</output>
+              <div class="field-pair-sync">
+                <label class="field">
+                  <span>粗調偏移（秒，非 GoPro 用）</span>
+                  <input type="number" id="coarseSyncInput" step="0.5" value="0" />
+                </label>
+                <div class="field">
+                  <div class="field-row">
+                    <label for="syncSlider">精細微調</label>
+                    <output id="syncVal">+0.000s</output>
+                  </div>
+                  <input type="range" id="syncSlider" min="-2.0" max="2.0" step="0.01" value="0" />
                 </div>
-                <input type="range" id="syncSlider" min="-2.0" max="2.0" step="0.01" value="0" />
               </div>
               <div class="nudge-row">
                 <button type="button" class="btn btn-ghost" data-nudge="-0.05">-50ms</button>
@@ -297,18 +320,23 @@
                 <button type="button" class="btn btn-ghost" data-nudge="0.05">+50ms</button>
               </div>
 
+              <div class="sf-row">
+                <button type="button" class="btn btn-ghost" id="setSfBtn" title="將目前畫面車輛所在 GPS 座標設為賽道起終點，立刻重算所有圈速">設目前位置為起終點 (S/F)</button>
+                <button type="button" class="btn btn-ghost" id="resetSfBtn" title="恢復預設賽道起終點">重置 S/F</button>
+              </div>
+
               <div class="field-trio">
                 <label class="field">
                   <span>紅線 RPM</span>
-                  <input type="number" id="redlineInput" min="4500" max="7500" step="50" value="6350" />
+                  <input type="number" id="redlineInput" min="3000" max="12000" step="50" value="6350" />
                 </label>
                 <label class="field">
                   <span>水溫黃警 °C</span>
-                  <input type="number" id="coolantWarnInput" min="75" max="115" step="1" value="98" />
+                  <input type="number" id="coolantWarnInput" min="60" max="130" step="1" value="98" />
                 </label>
                 <label class="field">
                   <span>水溫紅警 °C</span>
-                  <input type="number" id="coolantAlertInput" min="85" max="125" step="1" value="105" />
+                  <input type="number" id="coolantAlertInput" min="65" max="140" step="1" value="105" />
                 </label>
               </div>
             </div>

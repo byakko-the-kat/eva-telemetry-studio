@@ -1,8 +1,28 @@
 {
   "name": "eva-telemetry-studio",
   "version": "1.0.0",
-  "description": "EVA-00 (零號機) Telemetry HUD Studio & Hardware-Accelerated Video Renderer for GoPro + Dragy Lap VBO",
+  "description": "Evangelion Entry-Plug Telemetry HUD Studio & Multi-Threaded Video Renderer for Track Day Footage (GoPro / Dragy Lap VBO / RaceChrono CSV)",
+  "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/byakko-the-kat/eva-telemetry-studio.git"
+  },
+  "keywords": [
+    "telemetry",
+    "track-day",
+    "evangelion",
+    "hud",
+    "gopro",
+    "dragy",
+    "racechrono",
+    "vbo",
+    "motorsport",
+    "video-overlay"
+  ],
   "scripts": {
     "start": "node server.js",
     "export": "node scripts/cli-export.js"

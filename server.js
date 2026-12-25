@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseTelemetryFile } from './lib/vbo-parser.js';
+import { parseTelemetryFile, recomputeLapsForPayload } from './lib/vbo-parser.js';
 import { probeGoProVideo } from './lib/gopro-sync.js';
 import { RenderQueue } from './lib/render-queue.js';
+import { DEMO_PROJECT_ID, buildDemoSessionPayload } from './lib/demo-session.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,9 +18,29 @@ const SESSIONS_DIR = path.join(__dirname, 'sessions');
 const EXPORTS_DIR = path.join(WORKSPACE_ROOT, 'exports');
 const HISTORY_FILE = path.join(__dirname, '.jobs-history.json');
 const REGISTRY_FILE = path.join(__dirname, '.sessions-registry.json');
+const SF_OVERRIDES_FILE = path.join(__dirname, '.sf-overrides.json');
 
 const PORT = Number(process.env.PORT || 4000);
 const projectCache = new Map();
+let demoPayloadCache = null;
+
+function loadSfOverrides() {
+  if (!fs.existsSync(SF_OVERRIDES_FILE)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(SF_OVERRIDES_FILE, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSfOverrides(map) {
+  try {
+    fs.writeFileSync(SF_OVERRIDES_FILE, JSON.stringify(map, null, 2) + '\n', 'utf8');
+  } catch (err) {
+    console.warn('Failed to save S/F overrides:', err.message);
+  }
+}
 let projectsListCache = null;
 let projectsListCacheTs = 0;
 const PROJECTS_TTL_MS = 5000;
@@ -165,6 +186,19 @@ function discoverProjects(forceRefresh = false) {
 
   if (fs.existsSync(SESSIONS_DIR)) walk(SESSIONS_DIR, SESSIONS_DIR, 0);
   walk(WORKSPACE_ROOT, WORKSPACE_ROOT, 0);
+
+  // Always include built-in Zero-Friction Synthetic Demo so open-source users can preview immediately!
+  projects.push({
+    id: DEMO_PROJECT_ID,
+    label: 'DEMO // TOKYO-3 TEST CIRCUIT',
+    mp4Path: null,
+    vboPath: null,
+    mp4Name: 'Built-in Synthetic Demo',
+    vboName: '20Hz Simulated',
+    imported: false,
+    isDemo: true,
+  });
+
   projectsListCache = projects;
   projectsListCacheTs = Date.now();
   return projects;
@@ -175,13 +209,20 @@ function getProjectData(projectId) {
   const proj = projectId ? projects.find((p) => p.id === projectId) : projects[0];
   if (!proj) return null;
 
+  if (proj.isDemo || proj.id === DEMO_PROJECT_ID) {
+    if (!demoPayloadCache) demoPayloadCache = buildDemoSessionPayload();
+    return { project: demoPayloadCache.project, data: demoPayloadCache };
+  }
+
   const cacheKey = `${proj.mp4Path}|${proj.vboPath}`;
   if (projectCache.has(cacheKey)) {
     return { project: proj, data: projectCache.get(cacheKey) };
   }
 
   const video = probeGoProVideo(proj.mp4Path);
-  const vbo = parseTelemetryFile(proj.vboPath);
+  const overrides = loadSfOverrides();
+  const customSf = overrides[cacheKey] || null;
+  const vbo = parseTelemetryFile(proj.vboPath, { customSf });
   const payload = {
     project: proj,
     video,
@@ -352,7 +393,42 @@ const server = http.createServer(async (req, res) => {
 
     // API: Projects & Telemetry
     if (url.pathname === '/api/projects' && req.method === 'GET') {
-      return sendJson(res, 200, { projects: discoverProjects(url.searchParams.get('refresh') === '1') });
+      return sendJson(res, 200, {
+        projects: discoverProjects(url.searchParams.get('refresh') === '1'),
+        platform: process.platform,
+        encoderLabel: process.platform === 'darwin' ? 'VideoToolbox' : 'CPU x264/x265',
+      });
+    }
+
+    if (url.pathname === '/api/projects/set-sf' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const loaded = getProjectData(body.projectId || '');
+        if (!loaded) return sendJson(res, 404, { error: 'Project not found' });
+        if (loaded.project.isDemo) {
+          return sendJson(res, 400, { error: 'Built-in Demo uses a fixed test circuit.' });
+        }
+        const cacheKey = `${loaded.project.mp4Path}|${loaded.project.vboPath}`;
+        const overrides = loadSfOverrides();
+        let customSf = null;
+        if (body.reset) {
+          delete overrides[cacheKey];
+        } else {
+          const lat = Number(body.lat);
+          const lon = Number(body.lon);
+          const headingDeg = Number(body.headingDeg);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+            return sendJson(res, 400, { error: 'Invalid lat/lon for Start/Finish gate.' });
+          }
+          customSf = { lat, lon, headingDeg: Number.isFinite(headingDeg) ? headingDeg : 0 };
+          overrides[cacheKey] = customSf;
+        }
+        saveSfOverrides(overrides);
+        recomputeLapsForPayload(loaded.data, customSf);
+        return sendJson(res, 200, loaded.data);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
+      }
     }
 
     if (url.pathname === '/api/projects/pick' && req.method === 'POST') {

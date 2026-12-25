@@ -5,6 +5,8 @@ import { VisorWarpGL } from '/visor-warp.js';
 const STORAGE_KEY = 'eva_telemetry_studio_prefs_v2';
 
 const videoEl = document.getElementById('videoEl');
+const demoBgCanvas = document.getElementById('demoBgCanvas');
+const demoBgCtx = demoBgCanvas ? demoBgCanvas.getContext('2d') : null;
 const hudCanvas = document.getElementById('hudCanvas');
 // Preview runs at crisp 1280x720 (2.25x faster WebGL texture upload & 2D raster at 60fps);
 // Backend Skia Render Queue always renders full native 1920x1080!
@@ -41,6 +43,8 @@ const backdropSelect = document.getElementById('backdropSelect');
 const unitNumberInput = document.getElementById('unitNumberInput');
 const pilotInput = document.getElementById('pilotInput');
 const trackInput = document.getElementById('trackInput');
+const speedUnitSelect = document.getElementById('speedUnitSelect');
+const tempUnitSelect = document.getElementById('tempUnitSelect');
 const opacitySlider = document.getElementById('opacitySlider');
 const opacityVal = document.getElementById('opacityVal');
 
@@ -87,9 +91,12 @@ const importLabelInput = document.getElementById('importLabelInput');
 const importError = document.getElementById('importError');
 const confirmImportBtn = document.getElementById('confirmImportBtn');
 
+const coarseSyncInput = document.getElementById('coarseSyncInput');
 const syncSlider = document.getElementById('syncSlider');
 const syncVal = document.getElementById('syncVal');
 const resetSyncBtn = document.getElementById('resetSyncBtn');
+const setSfBtn = document.getElementById('setSfBtn');
+const resetSfBtn = document.getElementById('resetSfBtn');
 
 const chkMagi = document.getElementById('chkMagi');
 const chkMap = document.getElementById('chkMap');
@@ -121,6 +128,141 @@ let engine = null;
 let activeProjectId = '';
 let inPointSec = 0;
 let outPointSec = 0;
+let isDemoSession = false;
+let demoTimeSec = 0;
+let demoPlaying = false;
+let demoLastTs = 0;
+let demoRafId = null;
+let coarseSyncSec = 0;
+let fineSyncSec = 0;
+let redlineCustomized = Boolean(savedPrefs.redlineCustomized);
+
+function getCurrentMediaTime() {
+  return isDemoSession ? demoTimeSec : videoEl.currentTime;
+}
+
+function setCurrentMediaTime(sec) {
+  const dur = currentPayload?.video?.durationSec || (isDemoSession ? 28 : videoEl.duration || 0);
+  const clamped = Math.max(0, Math.min(dur || sec, sec));
+  if (isDemoSession) {
+    demoTimeSec = clamped;
+    scheduleRender(clamped);
+  } else {
+    videoEl.currentTime = clamped;
+  }
+}
+
+function isMediaPaused() {
+  return isDemoSession ? !demoPlaying : videoEl.paused;
+}
+
+function stopDemoPlayback() {
+  demoPlaying = false;
+  if (demoRafId !== null) {
+    cancelAnimationFrame(demoRafId);
+    demoRafId = null;
+  }
+  playBtn.textContent = '▶ 播放';
+}
+
+function startDemoPlayback() {
+  if (!isDemoSession || demoPlaying) return;
+  demoPlaying = true;
+  playBtn.textContent = '❚❚ 暫停';
+  demoLastTs = performance.now();
+  const dur = currentPayload?.video?.durationSec || 28;
+  const tick = (now) => {
+    if (!demoPlaying || !isDemoSession) {
+      demoRafId = null;
+      return;
+    }
+    const dt = Math.min(0.1, (now - demoLastTs) / 1000);
+    demoLastTs = now;
+    demoTimeSec += dt;
+    if (demoTimeSec >= dur) demoTimeSec = 0;
+    renderCurrentFrame(demoTimeSec);
+    demoRafId = requestAnimationFrame(tick);
+  };
+  demoRafId = requestAnimationFrame(tick);
+}
+
+function renderDemoBackdrop(sample) {
+  if (!demoBgCtx || !demoBgCanvas) return;
+  const w = demoBgCanvas.width;
+  const h = demoBgCanvas.height;
+  const gctx = demoBgCtx;
+  const spd = sample?.speedKph || 100;
+  const gLat = sample?.gLat || 0;
+  const gLon = sample?.gLon || 0;
+  const t = sample?.videoTimeSec || 0;
+
+  // Deep atmospheric twilight sky + dark circuit asphalt
+  const horizonY = Math.round(h * 0.48 - gLon * 14);
+  const skyGrad = gctx.createLinearGradient(0, 0, 0, horizonY);
+  skyGrad.addColorStop(0, '#040812');
+  skyGrad.addColorStop(0.65, '#0b182c');
+  skyGrad.addColorStop(1, '#1a2f4d');
+  gctx.fillStyle = skyGrad;
+  gctx.fillRect(0, 0, w, horizonY + 2);
+
+  const groundGrad = gctx.createLinearGradient(0, horizonY, 0, h);
+  groundGrad.addColorStop(0, '#0f1622');
+  groundGrad.addColorStop(1, '#05080f');
+  gctx.fillStyle = groundGrad;
+  gctx.fillRect(0, horizonY, w, h - horizonY);
+
+  // Perspective vanishing-point asphalt ribbon curving smoothly with lateral G
+  const vanishX = w * 0.5 + gLat * 140;
+  const roadTopW = 28;
+  const roadBotW = w * 0.86;
+  gctx.beginPath();
+  gctx.moveTo(vanishX - roadTopW / 2, horizonY);
+  gctx.lineTo(vanishX + roadTopW / 2, horizonY);
+  gctx.lineTo(w * 0.5 + roadBotW / 2, h);
+  gctx.lineTo(w * 0.5 - roadBotW / 2, h);
+  gctx.closePath();
+  gctx.fillStyle = '#121822';
+  gctx.fill();
+
+  // Animated perspective grid & rumble-strip kerbs driven by speed
+  const scroll = (t * (spd / 22)) % 1;
+  gctx.strokeStyle = 'rgba(104, 220, 255, 0.16)';
+  gctx.lineWidth = 1.5;
+  gctx.beginPath();
+  for (let i = 0; i < 12; i++) {
+    const z = (i + scroll) / 12;
+    const p = z * z;
+    const y = horizonY + p * (h - horizonY);
+    const halfW = (roadTopW + p * (roadBotW - roadTopW)) * 0.5;
+    const cx = vanishX + p * (w * 0.5 - vanishX);
+    gctx.moveTo(cx - halfW, y);
+    gctx.lineTo(cx + halfW, y);
+  }
+  gctx.stroke();
+
+  // Subtle track-edge kerbs
+  gctx.strokeStyle = 'rgba(104, 220, 255, 0.34)';
+  gctx.lineWidth = 2.5;
+  gctx.beginPath();
+  gctx.moveTo(vanishX - roadTopW / 2, horizonY);
+  gctx.lineTo(w * 0.5 - roadBotW / 2, h);
+  gctx.moveTo(vanishX + roadTopW / 2, horizonY);
+  gctx.lineTo(w * 0.5 + roadBotW / 2, h);
+  gctx.stroke();
+
+  // Horizon scanline + subtle Demo watermark
+  gctx.strokeStyle = 'rgba(104, 220, 255, 0.25)';
+  gctx.lineWidth = 1;
+  gctx.beginPath();
+  gctx.moveTo(0, horizonY);
+  gctx.lineTo(w, horizonY);
+  gctx.stroke();
+
+  gctx.fillStyle = 'rgba(210, 240, 255, 0.32)';
+  gctx.font = '600 13px "DIN Alternate", "SF Mono", monospace';
+  gctx.textAlign = 'center';
+  gctx.fillText('SYNTHETIC TRACK DEMO // CLICK "+ 匯入" TO LOAD YOUR GOPRO + DRAGY / RACECHRONO FOOTAGE', w / 2, h - 18);
+}
 
 // Migrate v1 saved prefs seamlessly if present (guard against JSON "null" or primitives)
 const savedPrefs = (() => {
@@ -155,6 +297,8 @@ const config = {
   unitNumber: savedPrefs.unitNumber || '00',
   pilotLabel: savedPrefs.pilotLabel || 'EVA-00 零號機 // PILOT',
   trackLabel: '',
+  speedUnit: savedPrefs.speedUnit === 'mph' ? 'mph' : 'kph',
+  tempUnit: savedPrefs.tempUnit === 'f' ? 'f' : 'c',
   opacity: savedPrefs.opacity ?? 0.95,
   mountPreset: savedPrefs.mountPreset || 'helmet',
   hudScale: savedPrefs.hudScale ?? 100,
@@ -208,6 +352,8 @@ function flushSavePrefs() {
         unitNumber: config.unitNumber,
         pilotLabel: config.pilotLabel,
         pilotCustomized,
+        speedUnit: config.speedUnit,
+        tempUnit: config.tempUnit,
         opacity: config.opacity,
         mountPreset: config.mountPreset,
         hudScale: config.hudScale,
@@ -232,6 +378,7 @@ function flushSavePrefs() {
         thermalMap: config.thermalMap,
         showSectors: config.showSectors,
         redlineRpm: config.redlineRpm,
+        redlineCustomized,
         coolantWarnC: config.coolantWarnC,
         coolantAlertC: config.coolantAlertC,
       })
@@ -304,7 +451,7 @@ function updateFooterSummary() {
   const nativeFpsStr = nativeFps ? `${nativeFps.toFixed(2).replace(/\.00$/, '')}fps` : '原生幀率';
   const fpsTxt = fpsModeSelect.value === '30' ? '30fps' : nativeFpsStr;
   footerSummary.textContent = `${rangeTxt} · ${codecTxt} ${fpsTxt}`;
-  if (config.previewOutro && videoEl.paused) {
+  if (config.previewOutro && isMediaPaused()) {
     scheduleRender();
   }
 }
@@ -341,15 +488,18 @@ function scheduleRender(videoTime = null) {
   if (pendingRenderRaf !== null) return;
   pendingRenderRaf = requestAnimationFrame(() => {
     pendingRenderRaf = null;
-    const t = pendingRenderTime ?? videoEl.currentTime;
+    const t = pendingRenderTime ?? getCurrentMediaTime();
     pendingRenderTime = null;
     renderCurrentFrame(t);
   });
 }
 
-function renderCurrentFrame(videoTime = videoEl.currentTime) {
+function renderCurrentFrame(videoTime = getCurrentMediaTime()) {
   if (!engine || !currentPayload) return;
   const sample = engine.sampleAtVideoTime(videoTime, config.syncOffsetSec);
+  if (isDemoSession) {
+    renderDemoBackdrop(sample);
+  }
   renderer.render(ctx, sample, currentPayload.track, config, getActiveTheme());
 
   if (visorGl.ready) {
@@ -366,13 +516,14 @@ function renderCurrentFrame(videoTime = videoEl.currentTime) {
   }
 
   const nowMs = performance.now();
-  if (videoEl.paused || isScrubbing || nowMs - lastTimecodePaintMs >= 50) {
+  const pausedNow = isMediaPaused();
+  if (pausedNow || isScrubbing || nowMs - lastTimecodePaintMs >= 50) {
     lastTimecodePaintMs = nowMs;
     const dur = currentPayload.video.durationSec || videoEl.duration || 0;
     timecodeOut.textContent = `${fmtMMSS(videoTime)} / ${fmtMMSS(dur)}`;
   }
 
-  if (!isScrubbing && (videoEl.paused || Math.abs(videoTime - lastScrubSyncSec) >= 0.06)) {
+  if (!isScrubbing && (pausedNow || Math.abs(videoTime - lastScrubSyncSec) >= 0.06)) {
     lastScrubSyncSec = videoTime;
     scrubSlider.value = String(videoTime);
     syncRangeCss(scrubSlider);
@@ -472,7 +623,7 @@ function renderLapPills() {
         engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec)
       );
       const jumpVid = Math.min(currentPayload.video.durationSec, startVid + 0.02);
-      videoEl.currentTime = jumpVid;
+      setCurrentMediaTime(jumpVid);
       inPointSec = Math.max(0, startVid - 1.5);
       outPointSec = Math.min(currentPayload.video.durationSec, endVid + 4.5);
       exportRangeSelect.value = 'custom';
@@ -716,6 +867,7 @@ async function loadProject(projectId) {
   if (loadAbort) loadAbort.abort();
   loadAbort = new AbortController();
 
+  stopDemoPlayback();
   videoEl.pause();
   playBtn.textContent = '▶ 播放';
   syncBadge.classList.remove('error');
@@ -742,15 +894,25 @@ async function loadProject(projectId) {
 
   currentPayload = data;
   activeProjectId = data.project.id;
+  isDemoSession = Boolean(data.project.isDemo || data.video?.isDemo);
   engine = new TelemetryEngine(data);
 
   // Reset per-session state cleanly so previous project's sync offset / scrub / pills never leak
+  coarseSyncSec = 0;
+  fineSyncSec = 0;
   config.syncOffsetSec = 0;
+  coarseSyncInput.value = '0';
   syncSlider.value = '0';
   syncVal.textContent = '+0.000s';
   syncRangeCss(syncSlider);
   lastScrubSyncSec = -1;
   lastActiveLapPill = -1;
+
+  // Auto-adapt redline RPM to the loaded car's actual RPM ceiling if user hasn't manually overridden it
+  if (!redlineCustomized && data.meta?.suggestedRedlineRpm) {
+    config.redlineRpm = data.meta.suggestedRedlineRpm;
+    redlineInput.value = String(config.redlineRpm);
+  }
 
   config.trackLabel = data.track.shortName || data.track.name;
   trackInput.value = config.trackLabel;
@@ -759,11 +921,22 @@ async function loadProject(projectId) {
     typeof data.video.videoStartUtcSec === 'number'
       ? (data.video.videoStartUtcSec - data.meta.startUtcSec).toFixed(2)
       : null;
-  syncBadge.textContent =
-    data.video.syncMethod === 'gopro-gps9' && autoDelta !== null
-      ? `GPS9 自動同步 (${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}s)`
-      : `手動同步`;
-  syncDetail.textContent = `起始 UTC ${data.video.videoStartUtcSec?.toFixed(2) ?? 'N/A'}s · 20Hz (${data.meta.sampleCount} 點) · ${data.laps.length} 圈`;
+  if (isDemoSession) {
+    syncBadge.textContent = '內建賽道模擬 Demo';
+  } else if (data.video.syncMethod === 'gopro-gps9' && autoDelta !== null) {
+    syncBadge.textContent = `GPS9 自動同步 (${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}s)`;
+  } else if (data.video.syncMethod === 'gopro-gpsu' && autoDelta !== null) {
+    syncBadge.textContent = `GPSU 自動同步 (${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}s)`;
+  } else if (data.video.syncMethod === 'creation-time' && autoDelta !== null) {
+    syncBadge.textContent = `時間戳粗對齊 (${Number(autoDelta) >= 0 ? '+' : ''}${autoDelta}s)`;
+  } else {
+    syncBadge.textContent = '手動同步模式';
+  }
+  const gearInfo = data.meta?.inferredGears?.length ? ` · 自動識別 ${data.meta.inferredGears.length} 檔` : '';
+  syncDetail.textContent = `起始 UTC ${data.video.videoStartUtcSec?.toFixed(2) ?? 'N/A'}s · 20Hz (${data.meta.sampleCount} 點) · ${data.laps.length} 圈${gearInfo}`;
+
+  setSfBtn.disabled = isDemoSession;
+  resetSfBtn.disabled = isDemoSession || !data.track?.customSf;
 
   // Update native FPS label & best-lap availability dynamically
   const nativeOpt = fpsModeSelect.querySelector('option[value="native"]');
@@ -792,6 +965,19 @@ async function loadProject(projectId) {
   updateRangeDisplay();
   renderLapPills();
 
+  if (isDemoSession) {
+    videoEl.hidden = true;
+    videoEl.removeAttribute('src');
+    videoEl.load();
+    if (demoBgCanvas) demoBgCanvas.hidden = false;
+    demoTimeSec = 1.5;
+    renderCurrentFrame(demoTimeSec);
+    startDemoPlayback();
+    return;
+  }
+
+  videoEl.hidden = false;
+  if (demoBgCanvas) demoBgCanvas.hidden = true;
   videoEl.src = `/api/video?project=${encodeURIComponent(activeProjectId)}`;
   const videoOk = await new Promise((resolve) => {
     const onReady = () => {
@@ -821,8 +1007,12 @@ async function loadProject(projectId) {
   scheduleRender(initialJump);
 }
 
-// Event bindings
-playBtn.addEventListener('click', () => {
+function togglePlayPause() {
+  if (isDemoSession) {
+    if (demoPlaying) stopDemoPlayback();
+    else startDemoPlayback();
+    return;
+  }
   if (videoEl.paused) {
     videoEl.play().catch(() => {
       playBtn.textContent = '▶ 播放';
@@ -830,7 +1020,10 @@ playBtn.addEventListener('click', () => {
   } else {
     videoEl.pause();
   }
-});
+}
+
+// Event bindings
+playBtn.addEventListener('click', togglePlayPause);
 videoEl.addEventListener('play', () => (playBtn.textContent = '❚❚ 暫停'));
 videoEl.addEventListener('pause', () => {
   playBtn.textContent = '▶ 播放';
@@ -839,14 +1032,17 @@ videoEl.addEventListener('pause', () => {
 videoEl.addEventListener('seeked', () => scheduleRender(videoEl.currentTime));
 
 stepBackBtn.addEventListener('click', () => {
-  videoEl.pause();
+  if (isDemoSession) stopDemoPlayback();
+  else videoEl.pause();
   const dt = 1 / (currentPayload?.video?.fps || 60);
-  videoEl.currentTime = Math.max(0, videoEl.currentTime - dt);
+  setCurrentMediaTime(Math.max(0, getCurrentMediaTime() - dt));
 });
 stepFwdBtn.addEventListener('click', () => {
-  videoEl.pause();
+  if (isDemoSession) stopDemoPlayback();
+  else videoEl.pause();
   const dt = 1 / (currentPayload?.video?.fps || 60);
-  videoEl.currentTime = Math.min(videoEl.duration || 9999, videoEl.currentTime + dt);
+  const dur = currentPayload?.video?.durationSec || videoEl.duration || 9999;
+  setCurrentMediaTime(Math.min(dur, getCurrentMediaTime() + dt));
 });
 
 scrubSlider.addEventListener('pointerdown', () => {
@@ -862,17 +1058,17 @@ scrubSlider.addEventListener('blur', endScrub);
 scrubSlider.addEventListener('input', () => {
   syncRangeCss(scrubSlider);
   const t = parseFloat(scrubSlider.value);
-  videoEl.currentTime = t;
+  setCurrentMediaTime(t);
   scheduleRender(t);
 });
 
 markInBtn.addEventListener('click', () => {
-  inPointSec = videoEl.currentTime;
+  inPointSec = getCurrentMediaTime();
   exportRangeSelect.value = 'custom';
   updateRangeDisplay();
 });
 markOutBtn.addEventListener('click', () => {
-  outPointSec = videoEl.currentTime;
+  outPointSec = getCurrentMediaTime();
   exportRangeSelect.value = 'custom';
   updateRangeDisplay();
 });
@@ -941,6 +1137,18 @@ pilotInput.addEventListener('input', () => {
 
 trackInput.addEventListener('input', () => {
   config.trackLabel = trackInput.value;
+  scheduleRender();
+});
+
+speedUnitSelect.addEventListener('change', () => {
+  config.speedUnit = speedUnitSelect.value === 'mph' ? 'mph' : 'kph';
+  savePrefs();
+  scheduleRender();
+});
+
+tempUnitSelect.addEventListener('change', () => {
+  config.tempUnit = tempUnitSelect.value === 'f' ? 'f' : 'c';
+  savePrefs();
   scheduleRender();
 });
 
@@ -1219,27 +1427,96 @@ chkPreviewOutro.addEventListener('change', () => {
   animatePreviewOutro(chkPreviewOutro.checked ? 1 : 0);
 });
 
-function setSyncOffset(sec) {
-  const clamped = Math.max(-2.0, Math.min(2.0, Math.round(sec * 1000) / 1000));
-  config.syncOffsetSec = clamped;
-  syncSlider.value = String(clamped);
+function applySyncOffset() {
+  const total = Math.round((coarseSyncSec + fineSyncSec) * 1000) / 1000;
+  config.syncOffsetSec = total;
+  syncSlider.value = String(fineSyncSec);
   syncRangeCss(syncSlider);
-  syncVal.textContent = `${clamped >= 0 ? '+' : ''}${clamped.toFixed(3)}s`;
+  syncVal.textContent = `${total >= 0 ? '+' : ''}${total.toFixed(3)}s`;
   refreshPreviewClipSummary();
   scheduleRender();
 }
 
-syncSlider.addEventListener('input', () => setSyncOffset(parseFloat(syncSlider.value)));
-resetSyncBtn.addEventListener('click', () => setSyncOffset(0));
-document.querySelectorAll('[data-nudge]').forEach((btn) => {
-  btn.addEventListener('click', () => setSyncOffset(config.syncOffsetSec + parseFloat(btn.dataset.nudge)));
+function setSyncOffset(fineSec) {
+  fineSyncSec = Math.max(-2.0, Math.min(2.0, Math.round(fineSec * 1000) / 1000));
+  applySyncOffset();
+}
+
+coarseSyncInput.addEventListener('input', () => {
+  const v = parseFloat(coarseSyncInput.value);
+  if (Number.isFinite(v) && Math.abs(v) <= 86400) {
+    coarseSyncSec = v;
+    applySyncOffset();
+  }
+});
+coarseSyncInput.addEventListener('change', () => {
+  const v = parseFloat(coarseSyncInput.value);
+  coarseSyncSec = Number.isFinite(v) ? Math.max(-86400, Math.min(86400, v)) : 0;
+  coarseSyncInput.value = String(coarseSyncSec);
+  applySyncOffset();
 });
 
-const bindNumberInput = (el, key, minVal, maxVal, fallback) => {
+syncSlider.addEventListener('input', () => setSyncOffset(parseFloat(syncSlider.value)));
+resetSyncBtn.addEventListener('click', () => {
+  coarseSyncSec = 0;
+  fineSyncSec = 0;
+  coarseSyncInput.value = '0';
+  applySyncOffset();
+});
+document.querySelectorAll('[data-nudge]').forEach((btn) => {
+  btn.addEventListener('click', () => setSyncOffset(fineSyncSec + parseFloat(btn.dataset.nudge)));
+});
+
+async function updateStartFinishGate(reset = false) {
+  if (!engine || !currentPayload || isDemoSession) return;
+  const sample = engine.sampleAtVideoTime(getCurrentMediaTime(), config.syncOffsetSec);
+  if (!reset && (!sample || !Number.isFinite(sample.lat))) return;
+  setSfBtn.disabled = true;
+  resetSfBtn.disabled = true;
+  try {
+    const res = await fetch('/api/projects/set-sf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        reset
+          ? { projectId: activeProjectId, reset: true }
+          : { projectId: activeProjectId, lat: sample.lat, lon: sample.lon, headingDeg: sample.heading }
+      ),
+    });
+    const updated = await res.json();
+    if (!res.ok) throw new Error(updated.error || 'S/F update failed');
+    currentPayload = updated;
+    engine = new TelemetryEngine(updated);
+    const bestLapOpt = exportRangeSelect.querySelector('option[value="best-lap"]');
+    if (bestLapOpt) {
+      bestLapOpt.disabled = updated.bestLapIndex < 0;
+      if (updated.bestLapIndex < 0 && exportRangeSelect.value === 'best-lap') {
+        exportRangeSelect.value = 'full';
+      }
+    }
+    renderLapPills();
+    updateFooterSummary();
+    scheduleRender();
+    const gearInfo = updated.meta?.inferredGears?.length ? ` · 自動識別 ${updated.meta.inferredGears.length} 檔` : '';
+    syncDetail.textContent = `起始 UTC ${updated.video.videoStartUtcSec?.toFixed(2) ?? 'N/A'}s · 20Hz (${updated.meta.sampleCount} 點) · ${updated.laps.length} 圈${gearInfo}`;
+    showFooterToast(reset ? '已恢復預設起終點' : `已設為起終點（重算得 ${updated.laps.length} 圈）`);
+  } catch (err) {
+    showFooterToast(`設定起終點失敗：${err.message}`);
+  } finally {
+    setSfBtn.disabled = isDemoSession;
+    resetSfBtn.disabled = isDemoSession || !currentPayload?.track?.customSf;
+  }
+}
+
+setSfBtn.addEventListener('click', () => updateStartFinishGate(false));
+resetSfBtn.addEventListener('click', () => updateStartFinishGate(true));
+
+const bindNumberInput = (el, key, minVal, maxVal, fallback, onUserEdit = null) => {
   el.addEventListener('input', () => {
     const v = parseInt(el.value, 10);
     if (Number.isFinite(v) && v >= minVal && v <= maxVal) {
       config[key] = v;
+      if (onUserEdit) onUserEdit();
       savePrefs();
       scheduleRender();
     }
@@ -1249,11 +1526,14 @@ const bindNumberInput = (el, key, minVal, maxVal, fallback) => {
     const clamped = Number.isFinite(raw) ? Math.max(minVal, Math.min(maxVal, raw)) : fallback;
     config[key] = clamped;
     el.value = String(clamped);
+    if (onUserEdit) onUserEdit();
     savePrefs();
     scheduleRender();
   });
 };
-bindNumberInput(redlineInput, 'redlineRpm', 3000, 12000, 6350);
+bindNumberInput(redlineInput, 'redlineRpm', 3000, 12000, 6350, () => {
+  redlineCustomized = true;
+});
 bindNumberInput(coolantWarnInput, 'coolantWarnC', 60, 130, 98);
 bindNumberInput(coolantAlertInput, 'coolantAlertC', 65, 140, 105);
 
@@ -1293,13 +1573,7 @@ window.addEventListener(
       if (tag === 'BUTTON' || inputType === 'checkbox' || inputType === 'radio') {
         active.blur();
       }
-      if (videoEl.paused) {
-        videoEl.play().catch(() => {
-          playBtn.textContent = '▶ 播放';
-        });
-      } else {
-        videoEl.pause();
-      }
+      togglePlayPause();
     } else if (e.code === 'ArrowLeft' && inputType !== 'range') {
       e.preventDefault();
       stepBackBtn.click();
@@ -1316,6 +1590,8 @@ async function init() {
   unitNumberInput.value = config.unitNumber;
   topbarUnitChip.textContent = config.unitNumber;
   pilotInput.value = config.pilotLabel;
+  speedUnitSelect.value = config.speedUnit;
+  tempUnitSelect.value = config.tempUnit;
   opacitySlider.value = String(Math.round(config.opacity * 100));
   opacityVal.textContent = `${opacitySlider.value}%`;
   chkGSway.checked = config.gSwayEnabled;
@@ -1360,8 +1636,19 @@ async function init() {
       fetch('/api/jobs'),
     ]);
     const { themes } = await themesRes.json();
-    const { projects } = await projRes.json();
+    const { projects, platform } = await projRes.json();
     const { jobs } = await jobsRes.json();
+
+    // Adapt UI cleanly on Linux / Windows (hide macOS-only AppleScript file pickers & update codec labels)
+    if (platform && platform !== 'darwin') {
+      pickFolderBtn.hidden = true;
+      pickVideoBtn.hidden = true;
+      pickTelemetryBtn.hidden = true;
+      const h264Opt = codecSelect.querySelector('option[value="h264"]');
+      const hevcOpt = codecSelect.querySelector('option[value="hevc"]');
+      if (h264Opt) h264Opt.textContent = 'H.264 (libx264)';
+      if (hevcOpt) hevcOpt.textContent = 'H.265 (libx265)';
+    }
 
     populateThemes(themes || [BASE_THEME]);
     renderQueueUI(jobs || []);

@@ -585,6 +585,19 @@ body {
   gap: 10px;
 }
 
+.field-pair-sync {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 10px;
+  align-items: end;
+}
+
+.sf-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+
 select,
 input[type="text"],
 input[type="number"] {

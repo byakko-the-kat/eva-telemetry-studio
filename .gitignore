@@ -2,7 +2,10 @@ node_modules/
 exports/
 .jobs-history.json
 .sessions-registry.json
+.sf-overrides.json
 .DS_Store
+*.dlap
+*.DLAP
 *.mp4
 *.MP4
 *.mov

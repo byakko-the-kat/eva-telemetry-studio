@@ -172,6 +172,21 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+function fmtSpeedVal(kph, speedUnit) {
+  const v = Number(kph) || 0;
+  return String(Math.round(speedUnit === 'mph' ? v * 0.621371 : v));
+}
+
+function fmtSpeedUnit(speedUnit) {
+  return speedUnit === 'mph' ? 'MPH' : 'KM/H';
+}
+
+function fmtTempVal(tempC, tempUnit) {
+  const c = Number(tempC) || 0;
+  if (tempUnit === 'f') return `${Math.round((c * 9) / 5 + 32)}°F`;
+  return `${Math.round(c)}°C`;
+}
+
 /**
  * Shared concave helmet-visor / cockpit canopy projection + radial optical chromatic aberration parameters.
  * Used 1:1 by Browser WebGL (VisorWarpGL), HUD Renderer (preScale), and FFmpeg lenscorrection.
@@ -1196,12 +1211,15 @@ export class EvaHudRenderer {
     const coolantWarnC = config.coolantWarnC ?? 98;
     const coolantAlertC = Math.max(coolantWarnC + 1, config.coolantAlertC ?? 105);
 
-    const isOverRev = frame.rpm >= redlineRpm;
-    const isFullThrottle = frame.throttlePct >= 88;
+    const ch = frame.channels || {};
+    const hasCoolant = ch.hasCoolant !== false;
+    const hasRpm = ch.hasRpm !== false;
+    const isOverRev = hasRpm && frame.rpm >= redlineRpm;
+    const isFullThrottle = (ch.hasThrottle !== false) && frame.throttlePct >= 88;
     const isHardBraking = frame.brakePct >= 35 || frame.gLon <= -0.52;
     const emergencyEnv = this.computeEmergencyEnvelope(frame, coolantAlertC, config);
     const isPreviewEmergency =
-      frame.coolantC < coolantAlertC &&
+      (!hasCoolant || frame.coolantC < coolantAlertC) &&
       (Boolean(config.previewAlert) || (config.previewAlertProgress ?? 0) > 0.005);
     const flashOn = Math.floor(frame.videoTimeSec * 4.8) % 2 === 0;
 
@@ -1296,7 +1314,8 @@ export class EvaHudRenderer {
             coolantAlertC,
             flashOn,
             isPreviewEmergency,
-            emergencyEnv
+            emergencyEnv,
+            config.tempUnit || 'c'
           );
         }
       });
@@ -1344,7 +1363,9 @@ export class EvaHudRenderer {
 
     const gqx = this._depthGhost?.enabled ? Math.round(this._depthGhost.x * 2) : 0;
     const gqy = this._depthGhost?.enabled ? Math.round(this._depthGhost.y * 2) : 0;
-    const key = `${theme.id}|${theme.palette.primary}|${theme.chrome.showNervMark}|${st.backdropMode}|${config.unitNumber || ''}|${config.pilotLabel || ''}|${frame.coolantC}|${frame.intakeC}|${frame.engineLoad}|${st.statusEn}|${st.statusColor}|${st.coolantWarnC}|${st.coolantAlertC}|${gqx}|${gqy}`;
+    const ch = frame.channels || {};
+    const tempUnit = config.tempUnit || 'c';
+    const key = `${theme.id}|${theme.palette.primary}|${theme.chrome.showNervMark}|${st.backdropMode}|${config.unitNumber || ''}|${config.pilotLabel || ''}|${tempUnit}|${ch.hasCoolant !== false}|${ch.hasIntake !== false}|${ch.hasEngineLoad !== false}|${frame.coolantC}|${frame.intakeC}|${frame.engineLoad}|${st.statusEn}|${st.statusColor}|${st.coolantWarnC}|${st.coolantAlertC}|${gqx}|${gqy}`;
 
     if (layer.cacheKey !== key) {
       layer.cacheKey = key;
@@ -1446,47 +1467,61 @@ export class EvaHudRenderer {
       glowStrength: gs,
     });
 
+    const ch = frame.channels || {};
+    const hasCoolant = ch.hasCoolant !== false;
+    const hasIntake = ch.hasIntake !== false;
+    const hasLoad = ch.hasEngineLoad !== false;
+    const tempUnit = config.tempUnit || 'c';
+
     const warnC = st.coolantWarnC;
     const alertC = Math.max(warnC + 1, st.coolantAlertC);
-    const coolState =
-      frame.coolantC >= alertC ? 'danger' : frame.coolantC >= warnC ? 'warn' : 'ok';
+    const coolState = !hasCoolant
+      ? 'ok'
+      : frame.coolantC >= alertC
+        ? 'danger'
+        : frame.coolantC >= warnC
+          ? 'warn'
+          : 'ok';
     // Smooth green -> yellow/amber -> crimson color ramp around configurable thresholds
-    const warnBlend = clamp01((frame.coolantC - (warnC - 2.5)) / 3.0);
-    const alertBlend = clamp01((frame.coolantC - Math.max(warnC + 0.5, alertC - 2.5)) / 2.5);
-    const coolColor =
-      alertBlend > 0
+    const warnBlend = hasCoolant ? clamp01((frame.coolantC - (warnC - 2.5)) / 3.0) : 0;
+    const alertBlend = hasCoolant ? clamp01((frame.coolantC - Math.max(warnC + 0.5, alertC - 2.5)) / 2.5) : 0;
+    const coolColor = !hasCoolant
+      ? pal.textDim
+      : alertBlend > 0
         ? lerpHex(pal.magiWarn, pal.danger, alertBlend)
         : warnBlend > 0
           ? lerpHex(pal.magiOk, pal.magiWarn, warnBlend)
           : pal.magiOk;
 
-    const intakeState = frame.intakeC >= 55 ? 'danger' : frame.intakeC >= 46 ? 'warn' : 'ok';
-    const loadState = frame.engineLoad >= 98 ? 'warn' : 'ok';
+    const intakeState = !hasIntake ? 'ok' : frame.intakeC >= 55 ? 'danger' : frame.intakeC >= 46 ? 'warn' : 'ok';
+    const loadState = !hasLoad ? 'ok' : frame.engineLoad >= 98 ? 'warn' : 'ok';
 
     const nodes = [
       {
         id: 'MELCHIOR·1',
         label: '冷卻水溫',
-        val: `${frame.coolantC}°C`,
+        val: hasCoolant ? fmtTempVal(frame.coolantC, tempUnit) : '--',
         state: coolState,
         customCol: coolColor,
         warnBlend,
         alertBlend,
-        verdict: coolState === 'danger' ? '過熱' : coolState === 'warn' ? '警戒' : '承認',
+        verdict: !hasCoolant ? '無OBD' : coolState === 'danger' ? '過熱' : coolState === 'warn' ? '警戒' : '承認',
       },
       {
         id: 'BALTHASAR·2',
         label: '進氣溫度',
-        val: `${frame.intakeC}°C`,
+        val: hasIntake ? fmtTempVal(frame.intakeC, tempUnit) : '--',
         state: intakeState,
-        verdict: intakeState === 'danger' ? '過高' : intakeState === 'warn' ? '偏高' : '承認',
+        customCol: hasIntake ? null : pal.textDim,
+        verdict: !hasIntake ? '無OBD' : intakeState === 'danger' ? '過高' : intakeState === 'warn' ? '偏高' : '承認',
       },
       {
         id: 'CASPER·3',
         label: '引擎負載',
-        val: `${frame.engineLoad}%`,
+        val: hasLoad ? `${frame.engineLoad}%` : '--',
         state: loadState,
-        verdict: loadState === 'warn' ? '高載' : '承認',
+        customCol: hasLoad ? null : pal.textDim,
+        verdict: !hasLoad ? '無OBD' : loadState === 'warn' ? '高載' : '承認',
       },
     ];
 
@@ -2321,6 +2356,11 @@ export class EvaHudRenderer {
     ctx.save();
     ctx.globalAlpha = st.opacity;
 
+    const ch = frame.channels || {};
+    const hasRpm = ch.hasRpm !== false;
+    const hasGear = ch.hasGear !== false;
+    const speedUnit = config.speedUnit || 'kph';
+
     // 1. TOP 28-SEGMENT LED RPM BAR (batched by color band -> <= 3 shadowBlurs instead of 28!)
     const segCount = 28;
     const rpmBarX = x + 16;
@@ -2330,7 +2370,7 @@ export class EvaHudRenderer {
     const segGap = 4;
     const segW = (rpmBarW - segGap * (segCount - 1)) / segCount;
     const maxRpm = Math.max(6000, Math.round((st.redlineRpm || 6350) * 1.07));
-    const litCount = Math.round(Math.max(0, Math.min(1, frame.rpm / maxRpm)) * segCount);
+    const litCount = hasRpm ? Math.round(Math.max(0, Math.min(1, frame.rpm / maxRpm)) * segCount) : 0;
     const boostGlow = 1 + st.thrIntensity * 0.65;
     const blurAmt = 10 * gs * boostGlow;
 
@@ -2496,7 +2536,7 @@ export class EvaHudRenderer {
       });
     }
 
-    const gearStr = frame.gear > 0 ? String(frame.gear) : 'N';
+    const gearStr = frame.gear > 0 ? String(frame.gear) : hasGear ? 'N' : '-';
     const popFactor =
       frame.sinceShiftSec < 0.22 ? 1 + 0.16 * (1 - frame.sinceShiftSec / 0.22) : 1.0;
     const gearColor = st.isOverRev
@@ -2594,12 +2634,13 @@ export class EvaHudRenderer {
       weight: '800',
       glowStrength: gs,
     });
+    const speedStr = fmtSpeedVal(frame.speedKph, speedUnit);
     if (this._depthGhost?.enabled) {
       ctx.save();
       ctx.globalAlpha = 0.25 * st.opacity;
       this.drawHudText(
         ctx,
-        String(Math.round(frame.speedKph)),
+        speedStr,
         mx + this._depthGhost.x * 1.0,
         my + 98 + this._depthGhost.y * 1.0,
         {
@@ -2615,7 +2656,7 @@ export class EvaHudRenderer {
       ctx.restore();
     }
 
-    this.drawHudText(ctx, String(Math.round(frame.speedKph)), mx, my + 98, {
+    this.drawHudText(ctx, speedStr, mx, my + 98, {
       font: typ.numericFont,
       size: 98,
       scaleX: 0.95,
@@ -2626,7 +2667,7 @@ export class EvaHudRenderer {
       glowStrength: gs,
       chromaShift: st.chromaShift,
     });
-    this.drawHudText(ctx, 'KM/H', mx + 132, my + 96, {
+    this.drawHudText(ctx, fmtSpeedUnit(speedUnit), mx + 132, my + 96, {
       font: typ.numericFont,
       size: 24,
       scaleX: 0.98,
@@ -2644,7 +2685,7 @@ export class EvaHudRenderer {
       weight: '800',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, String(Math.round(frame.rpm)), mx + mw, my + 68, {
+    this.drawHudText(ctx, hasRpm ? String(Math.round(frame.rpm)) : '--', mx + mw, my + 68, {
       font: typ.numericFont,
       size: 46,
       scaleX: 0.95,
@@ -3022,11 +3063,11 @@ export class EvaHudRenderer {
    */
   computeEmergencyEnvelope(frame, alertC, config) {
     let realEnv = 0;
+    const hasCoolant = frame.channels?.hasCoolant !== false;
     const win = frame.coolantWindow;
-    if (win && win.length > 0) {
+    if (hasCoolant && win && win.length > 0) {
       const isHotNow = frame.coolantC >= alertC;
       if (isHotNow) {
-        // How long has it continuously been >= alertC?
         let lastCoolAge = null;
         for (let i = win.length - 1; i >= 0; i--) {
           if (win[i].coolantC < alertC) {
@@ -3037,7 +3078,6 @@ export class EvaHudRenderer {
         const activeDur = lastCoolAge === null ? 1.0 : lastCoolAge;
         realEnv = clamp01(activeDur / 0.45);
       } else {
-        // Recently dropped below alertC -> smooth holographic collapse over 0.55s
         let lastHotAge = null;
         for (let i = win.length - 1; i >= 0; i--) {
           if (win[i].coolantC >= alertC) {
@@ -3049,7 +3089,7 @@ export class EvaHudRenderer {
           realEnv = clamp01(1 - lastHotAge / 0.55);
         }
       }
-    } else if (frame.coolantC >= alertC) {
+    } else if (hasCoolant && frame.coolantC >= alertC) {
       realEnv = 1;
     }
 
@@ -3063,7 +3103,7 @@ export class EvaHudRenderer {
     return Math.max(realEnv, previewEnv);
   }
 
-  renderEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview, envelope = 1) {
+  renderEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview, envelope = 1, tempUnit = 'c') {
     const env = clamp01(envelope);
     if (env <= 0.005) return;
 
@@ -3200,7 +3240,7 @@ export class EvaHudRenderer {
         weight: '800',
       });
     }
-    this.drawHudText(ctx, `${displayTemp}°C`, bx + bw - Math.round(12 * fitRatio), by + 57, {
+    this.drawHudText(ctx, fmtTempVal(displayTemp, tempUnit), bx + bw - Math.round(12 * fitRatio), by + 57, {
       font: typ.numericFont,
       size: Math.round(35 * fitRatio),
       scaleX: 0.92,
@@ -3303,7 +3343,10 @@ export class EvaHudRenderer {
     const unitNum = (config.unitNumber || theme.unitNumber || '00').slice(0, 2).toUpperCase();
     const trackLabel = config.trackLabel || stats.trackName || 'CIRCUIT';
     const pilotText = config.pilotLabel || theme.defaultPilotLabel;
-    const outroKey = `${theme.id}|${theme.palette.primary}|${unitNum}|${trackLabel}|${pilotText}|${stats.lapNumber}|${stats.lapTimeSec}|${stats.deltaVsPrevBest}|${stats.isNewBest}|${stats.maxSpeedKph}|${stats.maxBrakeG}|${stats.maxCornerG}|${stats.maxCoolantC}|${stats.maxRpm}|${config.coolantWarnC}|${config.coolantAlertC}`;
+    const speedUnit = config.speedUnit || 'kph';
+    const tempUnit = config.tempUnit || 'c';
+    const hasCoolant = frame.channels?.hasCoolant !== false;
+    const outroKey = `${theme.id}|${theme.palette.primary}|${unitNum}|${trackLabel}|${pilotText}|${speedUnit}|${tempUnit}|${hasCoolant}|${stats.lapNumber}|${stats.lapTimeSec}|${stats.deltaVsPrevBest}|${stats.isNewBest}|${stats.maxSpeedKph}|${stats.maxBrakeG}|${stats.maxCornerG}|${stats.maxCoolantC}|${stats.maxRpm}|${config.coolantWarnC}|${config.coolantAlertC}`;
 
     if (layer.cacheKey !== outroKey) {
       layer.cacheKey = outroKey;
@@ -3311,7 +3354,7 @@ export class EvaHudRenderer {
       octx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
       octx.save();
       octx.translate(pad - bx, pad - by);
-      this.drawOutroCardContents(octx, bx, by, cw, ch, cut, stats, theme, config, unitNum, trackLabel, pilotText);
+      this.drawOutroCardContents(octx, bx, by, cw, ch, cut, stats, theme, config, unitNum, trackLabel, pilotText, hasCoolant);
       octx.restore();
     }
 
@@ -3322,7 +3365,7 @@ export class EvaHudRenderer {
     ctx.restore();
   }
 
-  drawOutroCardContents(ctx, bx, by, cw, ch, cut, stats, theme, config, unitNum, trackLabel, pilotText) {
+  drawOutroCardContents(ctx, bx, by, cw, ch, cut, stats, theme, config, unitNum, trackLabel, pilotText, hasCoolant = true) {
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -3481,16 +3524,19 @@ export class EvaHudRenderer {
     }
 
     // Bottom 4-Column Telemetry Metric Cells
+    const speedUnit = config.speedUnit || 'kph';
+    const tempUnit = config.tempUnit || 'c';
     const cells = [
-      { label: '最高尾速 TOP SPEED', val: `${stats.maxSpeedKph}`, unit: 'KM/H', col: pal.primaryBright },
+      { label: '最高尾速 TOP SPEED', val: fmtSpeedVal(stats.maxSpeedKph, speedUnit), unit: fmtSpeedUnit(speedUnit), col: pal.primaryBright },
       { label: '最大重煞 MAX BRAKE', val: `-${stats.maxBrakeG.toFixed(2)}`, unit: 'G', col: pal.danger },
       { label: '最大側向 MAX APEX', val: `${stats.maxCornerG.toFixed(2)}`, unit: 'G', col: pal.accentYellow },
       {
         label: '峰值水溫 PEAK TEMP',
-        val: `${stats.maxCoolantC}°C`,
+        val: hasCoolant ? fmtTempVal(stats.maxCoolantC, tempUnit) : '--',
         unit: '',
-        col:
-          stats.maxCoolantC >= (config.coolantAlertC ?? 105)
+        col: !hasCoolant
+          ? pal.textDim
+          : stats.maxCoolantC >= (config.coolantAlertC ?? 105)
             ? pal.danger
             : stats.maxCoolantC >= (config.coolantWarnC ?? 98)
               ? pal.magiWarn

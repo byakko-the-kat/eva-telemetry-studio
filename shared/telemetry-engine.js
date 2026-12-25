@@ -15,6 +15,16 @@ function lerpAngleDeg(a, b, t) {
 export class TelemetryEngine {
   constructor(payload) {
     this.meta = payload.meta;
+    this.channels = {
+      hasRpm: true,
+      hasThrottle: true,
+      hasBrake: true,
+      hasCoolant: true,
+      hasIntake: true,
+      hasEngineLoad: true,
+      hasGear: true,
+      ...(payload.meta?.channels || {}),
+    };
     this.track = payload.track;
     this.laps = payload.laps || [];
     this.bestLapIndex = payload.bestLapIndex ?? -1;
@@ -336,6 +346,7 @@ export class TelemetryEngine {
       videoTimeSec,
       clipElapsedSec,
       utcSec,
+      channels: this.channels,
       inBounds: utcSec >= arr[0].utcSec - 0.5 && utcSec <= arr[arr.length - 1].utcSec + 0.5,
       sats: s1.sats ?? 0,
       lat: curLat,
