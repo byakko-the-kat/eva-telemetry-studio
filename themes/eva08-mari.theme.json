@@ -55,7 +55,8 @@
       "#FF2E88",
       "#FFFFFF",
       "#FFE34D"
-    ]
+    ],
+    "verticalLayout": "sniper-dual"
   },
   "motion": {
     "gSwayEnabled": true,

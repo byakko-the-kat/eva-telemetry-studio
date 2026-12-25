@@ -67,6 +67,7 @@ Every field except `id` and `name` is optional and merges cleanly over the defau
     "reticleStyle": "arcs",
     "scanlineAlpha": 0.0,
     "plateTheme": "dark",
+    "verticalLayout": "entry-plug",
     "hazardColors": ["#110202", "#FF1E26", "#FFFFFF", "#FFDD44"]
   },
   "motion": {

@@ -37,7 +37,8 @@
     "showNervMark": true,
     "showReticle": true,
     "glowStrength": 1.05,
-    "combatFx": true
+    "combatFx": true,
+    "verticalLayout": "entry-plug"
   },
   "motion": {
     "gSwayEnabled": true,
@@ -45,10 +46,10 @@
     "swayY": 38,
     "rollDeg": 3.4,
     "zoomScale": 0.058,
-    "vibrationPx": 3.0,
+    "vibrationPx": 3,
     "parallax": {
       "reticle": 0.45,
-      "mid": 1.0,
+      "mid": 1,
       "near": 1.65
     }
   },

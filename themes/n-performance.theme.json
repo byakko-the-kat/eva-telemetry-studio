@@ -55,7 +55,8 @@
       "#FF1E32",
       "#FFFFFF",
       "#00A8E8"
-    ]
+    ],
+    "verticalLayout": "motorsport-cluster"
   },
   "motion": {
     "gSwayEnabled": true,

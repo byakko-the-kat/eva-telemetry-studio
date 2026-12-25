@@ -55,7 +55,8 @@
       "#C8161D",
       "#F2ECE4",
       "#C8A456"
-    ]
+    ],
+    "verticalLayout": "monolith-editorial"
   },
   "motion": {
     "gSwayEnabled": true,

@@ -42,23 +42,24 @@
     "glowStrength": 0.35,
     "combatFx": true,
     "floatingScrim": true,
-    "depthGhostAlpha": 0.0,
+    "depthGhostAlpha": 0,
     "rpmBarStyle": "segments",
     "rpmBaseColor": "#38BDF8",
     "gearStyle": "halo-box",
     "magiShape": "card-clean",
-    "reticleStyle": "none"
+    "reticleStyle": "none",
+    "verticalLayout": "motorsport-cluster"
   },
   "motion": {
     "gSwayEnabled": true,
     "swayX": 30,
     "swayY": 22,
-    "rollDeg": 2.0,
+    "rollDeg": 2,
     "zoomScale": 0.032,
     "vibrationPx": 1.6,
     "parallax": {
       "reticle": 0.45,
-      "mid": 1.0,
+      "mid": 1,
       "near": 1.5
     }
   },

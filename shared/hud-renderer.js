@@ -521,8 +521,8 @@ export class EvaHudRenderer {
       Math.abs(motion.scale - 1) > 0.0001 ||
       Math.abs(motion.vibX) > 0.01
     ) {
-      const cx = 960;
-      const cy = 540;
+      const cx = (this._stageW || 1920) * 0.5;
+      const cy = (this._stageH || 1080) * 0.5;
       const layerScale = 1 + (motion.scale - 1) * depthMultiplier;
       ctx.translate(
         cx + motion.dx * depthMultiplier + motion.vibX * depthMultiplier,
@@ -1366,8 +1366,13 @@ export class EvaHudRenderer {
   }
 
   render(ctx, frame, track, config, themeObj = null) {
+    if (config?.aspectRatio === '9:16') {
+      return this.renderVertical(ctx, frame, track, config, themeObj);
+    }
     const W = 1920;
     const H = 1080;
+    this._stageW = W;
+    this._stageH = H;
     const theme = resolveTheme(themeObj);
     const baseOpacity = config.opacity ?? 0.95;
     const backdropMode = config.backdrop ?? theme.chrome.backdrop ?? 'none';
@@ -4010,8 +4015,8 @@ export class EvaHudRenderer {
 
     const cw = 760;
     const ch = 286;
-    const cx = 960;
-    const cy = 500;
+    const cx = (this._stageW || 1920) * 0.5;
+    const cy = this._stageH === 1920 ? 890 : 500;
     const bx = cx - cw / 2;
     const by = cy - ch / 2;
     const cut = 22;
@@ -4302,5 +4307,1727 @@ export class EvaHudRenderer {
       }
       ctx.restore();
     });
+  }
+
+  // ============================================================================
+  // 9:16 VERTICAL REELS / SHORTS / XHS HUD RENDERER (1080x1920 LOGICAL CANVAS)
+  // Tailored per theme via `theme.chrome.verticalLayout`:
+  //   'entry-plug' | 'sniper-dual' | 'monolith-editorial' | 'motorsport-cluster'
+  // ============================================================================
+
+  renderVertical(ctx, frame, track, config, themeObj = null) {
+    const W = 1080;
+    const H = 1920;
+    this._stageW = W;
+    this._stageH = H;
+    const theme = resolveTheme(themeObj);
+    const baseOpacity = config.opacity ?? 0.95;
+    const backdropMode = config.backdrop ?? theme.chrome.backdrop ?? 'none';
+
+    ctx.save();
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.scale(ctx.canvas.width / W, ctx.canvas.height / H);
+
+    const visor = computeVisorParams(
+      config.visorCurveEnabled !== false,
+      config.visorCurve ?? 55,
+      config.visorCAEnabled !== false,
+      config.visorCA ?? 55
+    );
+    this._visorT = visor.t;
+    this._mount = {
+      topY: Number(config.topOffsetY ?? 0) || 0,
+      botY: Number(config.bottomOffsetY ?? 0) || 0,
+      sideX: Number(config.sideInsetX ?? 0) || 0,
+    };
+    const userScale = Math.max(0.75, Math.min(1.2, (Number(config.hudScale ?? 100) || 100) / 100));
+    const totalScale = (visor.hasCurve ? visor.preScale : 1) * userScale;
+    if (Math.abs(totalScale - 1) > 0.001) {
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(totalScale, totalScale);
+      ctx.translate(-W / 2, -H / 2);
+    }
+
+    if (!frame) {
+      ctx.restore();
+      return;
+    }
+
+    const bootEnabled = config.bootIntro !== false;
+    const bootT = bootEnabled && frame.clipElapsedSec !== null ? frame.clipElapsedSec : 99;
+    const outroEnv = this.computeOutroEnvelope(frame, config);
+    const hudDim = 1 - outroEnv * 0.55;
+    const alphaReticle = baseOpacity * hudDim * clamp01(bootT / 0.35);
+    const alphaMid = baseOpacity * hudDim * clamp01((bootT - 0.18) / 0.42);
+    const alphaNear = baseOpacity * hudDim * clamp01((bootT - 0.42) / 0.45);
+
+    const rawMotion = this.computeCockpitMotion(frame, theme, config);
+    const motion = {
+      ...rawMotion,
+      dx: rawMotion.dx * 0.65,
+      dy: rawMotion.dy * 0.80,
+      rollRad: rawMotion.rollRad * 0.72,
+    };
+    const pDepth = theme.motion.parallax;
+
+    const redlineRpm = config.redlineRpm ?? 6350;
+    const coolantWarnC = config.coolantWarnC ?? 98;
+    const coolantAlertC = Math.max(coolantWarnC + 1, config.coolantAlertC ?? 105);
+
+    const ch = frame.channels || {};
+    const hasCoolant = ch.hasCoolant !== false;
+    const hasRpm = ch.hasRpm !== false;
+    const isOverRev = hasRpm && frame.rpm >= redlineRpm;
+    const isFullThrottle = ch.hasThrottle !== false && frame.throttlePct >= 88;
+    const isHardBraking = frame.brakePct >= 35 || frame.gLon <= -0.52;
+    const emergencyEnv = this.computeEmergencyEnvelope(frame, coolantAlertC, config);
+    const isPreviewEmergency =
+      (!hasCoolant || frame.coolantC < coolantAlertC) &&
+      (Boolean(config.previewAlert) || (config.previewAlertProgress ?? 0) > 0.005);
+    const flashOn = Math.floor(frame.videoTimeSec * 4.8) % 2 === 0;
+
+    const fxEnabled = config.combatFx ?? theme.chrome.combatFx ?? true;
+    const apexFxEnabled = config.apexFx ?? fxEnabled;
+    const shiftFxEnabled = config.shiftFx ?? fxEnabled;
+    const spatialMap3d = config.spatialMap3d !== false;
+    const spatialDepthGhost = config.spatialDepthGhost !== false;
+
+    const ghostX = spatialDepthGhost ? Math.max(-7, Math.min(7, -motion.dx * 0.14 - 2.0)) : 0;
+    const ghostY = spatialDepthGhost ? Math.max(-7, Math.min(7, -motion.dy * 0.14 + 2.0)) : 0;
+    this._depthGhost = { enabled: spatialDepthGhost, x: ghostX, y: ghostY };
+    this._spatialMap3d = spatialMap3d;
+    this._motion = motion;
+
+    const { thrIntensity, brkIntensity, apexIntensity } = this.computeCombatEnvelopes(
+      frame,
+      fxEnabled,
+      apexFxEnabled
+    );
+    const jerkBoost = fxEnabled && motion.jerkMag > 2.2 ? Math.min(1.5, (motion.jerkMag - 2.2) * 0.5) : 0;
+    const chromaShift = fxEnabled && brkIntensity > 0.35 ? (brkIntensity - 0.35) * 4.6 + jerkBoost : jerkBoost * 0.55;
+
+    let [statusEn, statusZh] = theme.copy.statusNormal;
+    let statusColor = theme.palette.primary;
+    if (frame.speedKph < 3) {
+      [statusEn, statusZh] = theme.copy.statusStandby;
+      statusColor = theme.palette.accentWarm;
+    } else if (isOverRev) {
+      [statusEn, statusZh] = theme.copy.statusOverRev;
+      statusColor = theme.palette.danger;
+    } else if (isHardBraking) {
+      [statusEn, statusZh] = theme.copy.statusHardBraking;
+      statusColor = theme.palette.danger;
+    } else if (isFullThrottle) {
+      [statusEn, statusZh] = theme.copy.statusFullThrottle;
+      statusColor = theme.palette.primaryBright;
+    }
+
+    const hl = getHudLocale(config);
+    this._hl = hl;
+    statusZh = localizeThemeCopy(statusZh, config);
+
+    // Portrait peripheral Combat & Apex FX
+    if (thrIntensity > 0.01 || apexIntensity > 0.01 || brkIntensity > 0.01) {
+      this.renderVerticalCombatFx(ctx, frame, theme, {
+        thrIntensity,
+        brkIntensity,
+        apexIntensity,
+        flashOn,
+        motion,
+        pDepth,
+        hl,
+      });
+    }
+
+    // Boot sequence banner adapted for 1080px width
+    if (bootT < 1.25) {
+      this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
+        const p = clamp01(bootT / 1.25);
+        const fade = p < 0.72 ? 1 : 1 - (p - 0.72) / 0.28;
+        const pct = Math.min(100, Math.round(p * 115));
+        ctx.save();
+        ctx.globalAlpha = fade * 0.94;
+        ctx.fillStyle = 'rgba(4, 10, 20, 0.84)';
+        ctx.fillRect(190, 84, 700, 42);
+        ctx.strokeStyle = theme.palette.primary;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(190, 84, 700, 42);
+        this.drawHudText(ctx, `EVA-${theme.unitNumber} // NEURAL SYNC ${pct}%`, 540, 111, {
+          font: theme.typography.numericFont,
+          size: 18,
+          scaleX: 1,
+          color: theme.palette.primaryBright,
+          glow: theme.palette.primary,
+          glowBlur: 10,
+          align: 'center',
+          weight: '700',
+        });
+        ctx.restore();
+      });
+    }
+
+    // Plane 0: Portrait peripheral reticle
+    const showReticle = config.showReticle ?? theme.chrome.showReticle;
+    if (showReticle && alphaReticle > 0.01) {
+      this.withParallaxLayer(ctx, motion, pDepth.reticle, () => {
+        this.renderVerticalReticle(ctx, frame, theme, alphaReticle, brkIntensity);
+      });
+    }
+
+    const vLayout = theme.chrome.verticalLayout || 'entry-plug';
+    const isPillar = theme.chrome.magiShape === 'pillar';
+
+    // Plane 1: Top Tactical Deck (Theme-Tailored 9:16 Architecture!)
+    if (alphaMid > 0.01) {
+      this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
+        this.renderVerticalTopDeck(ctx, frame, track, theme, config, {
+          opacity: alphaMid,
+          backdropMode,
+          statusEn,
+          statusZh,
+          statusColor,
+          coolantWarnC,
+          coolantAlertC,
+          vLayout,
+          hl,
+        });
+
+        if (emergencyEnv > 0.005 && config.showAlerts !== false) {
+          const emerY = vLayout === 'monolith-editorial' && isPillar ? 512 : (vLayout === 'motorsport-cluster' ? 474 : 494);
+          this.renderVerticalEmergencyBanner(
+            ctx,
+            frame,
+            theme,
+            coolantAlertC,
+            flashOn,
+            isPreviewEmergency,
+            emergencyEnv,
+            config.tempUnit || 'c',
+            emerY
+          );
+        }
+      });
+    }
+
+    // Plane 2: Bottom Cockpit Telemetry Deck (Above 1720px Reels/Shorts caption safe zone!)
+    if (alphaNear > 0.01 && config.showTelemetry !== false) {
+      this.withParallaxLayer(ctx, motion, pDepth.near, () => {
+        this.renderVerticalBottomDeck(ctx, frame, theme, config, {
+          opacity: alphaNear,
+          backdropMode,
+          isOverRev,
+          flashOn,
+          redlineRpm,
+          thrIntensity,
+          brkIntensity,
+          chromaShift,
+          shiftFxEnabled,
+          apexFxEnabled,
+          vLayout,
+          hl,
+        });
+      });
+    }
+
+    // PB MAGI Outro Card centered cleanly at (540, 890)
+    if (outroEnv > 0.005) {
+      this.withParallaxLayer(ctx, motion, pDepth.mid * 0.55, () => {
+        this.renderOutroCard(ctx, frame, track, theme, config, outroEnv, baseOpacity);
+      });
+    }
+
+    ctx.restore();
+  }
+
+  renderVerticalReticle(ctx, frame, theme, opacity, brkIntensity = 0) {
+    const pal = theme.palette;
+    const style = theme.chrome.reticleStyle || 'arcs';
+    if (style === 'none') return;
+    const col = brkIntensity > 0.4 ? pal.danger : pal.reticle;
+    const vt = this._visorT || 0;
+    const inset = Math.round(24 + vt * 16);
+    ctx.save();
+    ctx.globalAlpha = opacity * 0.65;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.6;
+    const cy = 910;
+    if (style === 'crosshair') {
+      // Crisp minimal vertical altitude/attitude ticks along center window edges
+      ctx.beginPath();
+      ctx.moveTo(inset, cy - 160); ctx.lineTo(inset, cy + 160);
+      ctx.moveTo(1080 - inset, cy - 160); ctx.lineTo(1080 - inset, cy + 160);
+      for (let dy = -120; dy <= 120; dy += 40) {
+        const len = dy === 0 ? 18 : 9;
+        ctx.moveTo(inset, cy + dy); ctx.lineTo(inset + len, cy + dy);
+        ctx.moveTo(1080 - inset, cy + dy); ctx.lineTo(1080 - inset - len, cy + dy);
+      }
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(inset + 260, cy, 260, Math.PI * 0.84, Math.PI * 1.16);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(1080 - inset - 260, cy, 260, -Math.PI * 0.16, Math.PI * 0.16);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  renderVerticalCombatFx(ctx, frame, theme, st) {
+    const pal = theme.palette;
+    const typ = theme.typography;
+    const gs = theme.chrome.glowStrength;
+    const vt = this._visorT || 0;
+
+    // 1. Full-throttle side glow + speed streaks
+    if (st.thrIntensity > 0.01) {
+      const inten = st.thrIntensity;
+      ctx.save();
+      ctx.globalAlpha = inten * 0.55;
+      const gL = ctx.createLinearGradient(0, 960, 120, 960);
+      gL.addColorStop(0, pal.primary);
+      gL.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gL;
+      ctx.fillRect(0, 520, 120, 760);
+      const gR = ctx.createLinearGradient(1080, 960, 960, 960);
+      gR.addColorStop(0, pal.primary);
+      gR.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gR;
+      ctx.fillRect(960, 520, 120, 760);
+      ctx.restore();
+    }
+
+    // 2. Cornering high-G centrifugal arc + APEX readout
+    if (st.apexIntensity > 0.01) {
+      const inten = st.apexIntensity;
+      const absLat = Math.abs(frame.gLat);
+      const isLeftTurn = frame.gLat < 0;
+      const col = absLat > 1.05 ? pal.danger : pal.accentWarm;
+      this.withParallaxLayer(ctx, st.motion, st.pDepth.reticle, () => {
+        const insetX = Math.round(20 + vt * 16);
+        const cxArc = isLeftTurn ? 1080 - insetX - 240 : insetX + 240;
+        const cyArc = 880;
+        const a0 = isLeftTurn ? -0.34 : Math.PI - 0.34;
+        const a1 = isLeftTurn ? 0.34 : Math.PI + 0.34;
+        ctx.save();
+        ctx.globalAlpha = inten * 0.90;
+        ctx.strokeStyle = col;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 14 * gs;
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        ctx.arc(cxArc, cyArc, 240, a0, a1);
+        ctx.stroke();
+
+        const tx = isLeftTurn ? 1080 - insetX - 14 : insetX + 14;
+        this.drawHudText(ctx, `APEX ${absLat.toFixed(2)}G`, tx, cyArc - 10, {
+          font: typ.numericFont,
+          size: 20,
+          scaleX: 0.96,
+          color: col,
+          glow: col,
+          glowBlur: 8,
+          align: isLeftTurn ? 'right' : 'left',
+          weight: '700',
+          glowStrength: gs,
+        });
+        ctx.restore();
+      });
+    }
+
+    // 3. Hard-braking crimson edge tunnel + top/bottom warning strip
+    if (st.brkIntensity > 0.01) {
+      const inten = st.brkIntensity;
+      ctx.save();
+      ctx.globalAlpha = inten * 0.58;
+      const topG = ctx.createLinearGradient(540, 0, 540, 260);
+      topG.addColorStop(0, 'rgba(220, 14, 24, 0.72)');
+      topG.addColorStop(1, 'rgba(220, 14, 24, 0)');
+      ctx.fillStyle = topG;
+      ctx.fillRect(0, 0, 1080, 260);
+      const botG = ctx.createLinearGradient(540, 1920, 540, 1660);
+      botG.addColorStop(0, 'rgba(220, 14, 24, 0.72)');
+      botG.addColorStop(1, 'rgba(220, 14, 24, 0)');
+      ctx.fillStyle = botG;
+      ctx.fillRect(0, 1660, 1080, 260);
+      ctx.restore();
+
+      this.withParallaxLayer(ctx, st.motion, st.pDepth.mid, () => {
+        ctx.save();
+        ctx.globalAlpha = inten * (st.flashOn ? 0.95 : 0.72);
+        this.drawHudText(
+          ctx,
+          `<< ${st.hl.hardBrake} // DECEL ${frame.gLon.toFixed(2)}G >>`,
+          540,
+          112,
+          {
+            font: typ.kanjiFont,
+            size: 22,
+            scaleX: 0.90,
+            color: pal.danger,
+            glow: pal.danger,
+            glowBlur: 12,
+            align: 'center',
+            weight: '900',
+            glowStrength: gs,
+          }
+        );
+        ctx.restore();
+      });
+    }
+  }
+
+  renderVerticalTopDeck(ctx, frame, track, theme, config, st) {
+    const pal = theme.palette;
+    const typ = theme.typography;
+    const gs = theme.chrome.glowStrength;
+    const vt = this._visorT || 0;
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
+    const isLightPlate = theme.chrome.plateTheme === 'light';
+    const magiShape = theme.chrome.magiShape || 'octagon';
+    const isPillar = magiShape === 'pillar';
+
+    const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
+    const x = sidePad;
+    const w = 1080 - sidePad * 2;
+    const y = Math.round(132 - vt * 6 + m.topY);
+
+    ctx.save();
+    ctx.globalAlpha = st.opacity;
+
+    // 1. HEADER ROW (Unit Chip + Pilot Nameplate + Status + NERV/GNSS)
+    const unitNum = (config.unitNumber || theme.unitNumber || '00').slice(0, 2).toUpperCase();
+    const badgeFg = isLightPlate ? '#0A1638' : '#FFFFFF';
+    const badgeH = 50;
+    const badgeW = 62;
+    ctx.save();
+    ctx.fillStyle = pal.badgeBg;
+    ctx.fillRect(x, y, badgeW, badgeH);
+    ctx.strokeStyle = pal.badgeBg === pal.primary ? 'rgba(255, 255, 255, 0.72)' : pal.primary;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, badgeW, badgeH);
+    if (/^\d{2}$/.test(unitNum)) {
+      this.drawSevenSegString(
+        ctx,
+        unitNum,
+        x + 8,
+        y + 8,
+        18,
+        34,
+        3.6,
+        6.5,
+        badgeFg,
+        isLightPlate ? 'rgba(10,22,56,0.14)' : 'rgba(255,255,255,0.16)',
+        pal.primary,
+        isLightPlate ? 0 : gs
+      );
+    } else {
+      this.drawHudText(ctx, unitNum, x + badgeW / 2, y + 36, {
+        font: typ.numericFont,
+        size: 33,
+        scaleX: 1,
+        color: badgeFg,
+        align: 'center',
+        halo: false,
+      });
+    }
+    ctx.restore();
+
+    const pilotText = config.pilotLabel || localizeThemeCopy(theme.defaultPilotLabel, config);
+    this.drawHudText(ctx, pilotText, x + badgeW + 14, y + 26, {
+      font: typ.kanjiFont,
+      size: 26,
+      scaleX: typ.kanjiScaleX,
+      color: pal.primaryBright,
+      glow: pal.primary,
+      glowBlur: 10,
+      weight: '900',
+      glowStrength: gs,
+    });
+
+    const statusDisplayColor = isLightPlate && st.statusColor === pal.primary ? pal.secondary : st.statusColor;
+    this.drawHudText(ctx, `${st.statusEn} // ${st.statusZh}`, x + badgeW + 14, y + 49, {
+      font: typ.numericFont,
+      size: 18,
+      scaleX: 0.96,
+      color: statusDisplayColor,
+      glow: statusDisplayColor,
+      glowBlur: 7,
+      weight: '700',
+      glowStrength: gs,
+    });
+
+    const trackLabel = config.trackLabel || track?.shortName || 'CIRCUIT';
+    if (theme.chrome.showNervMark !== false) {
+      this.drawNervMark(ctx, x + w - 28, y + 26, 0.82, pal.nervColor);
+      this.drawHudText(ctx, trackLabel, x + w - 68, y + 23, {
+        font: typ.numericFont,
+        size: 17,
+        scaleX: 0.96,
+        color: isLightPlate ? pal.primaryBright : pal.primary,
+        align: 'right',
+        weight: '700',
+        glowStrength: gs,
+      });
+      this.drawHudText(ctx, `GNSS ${frame.sats} SAT`, x + w - 68, y + 45, {
+        font: typ.monoFont,
+        size: 13,
+        scaleX: 1,
+        color: pal.textDim,
+        align: 'right',
+        weight: '700',
+        glowStrength: gs,
+      });
+    } else {
+      this.drawHudText(ctx, `${theme.copy.mapPrefix} // ${trackLabel}`, x + w, y + 24, {
+        font: typ.numericFont,
+        size: 17,
+        scaleX: 0.96,
+        color: isLightPlate ? pal.primaryBright : pal.primary,
+        align: 'right',
+        weight: '700',
+        glowStrength: gs,
+      });
+      this.drawHudText(ctx, `GNSS ${frame.sats} SAT`, x + w, y + 46, {
+        font: typ.monoFont,
+        size: 13,
+        scaleX: 1,
+        color: pal.textDim,
+        align: 'right',
+        weight: '700',
+        glowStrength: gs,
+      });
+    }
+
+    // Divider line
+    ctx.save();
+    ctx.strokeStyle = pal.panelBorder;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 62);
+    ctx.lineTo(x + w, y + 62);
+    ctx.stroke();
+    ctx.restore();
+
+    const showMagi = config.showMagi !== false;
+    const showMap = config.showMap !== false;
+    const splitGap = 16;
+
+    // Layout-specific vertical stacking!
+    if (st.vLayout === 'monolith-editorial' && isPillar) {
+      // SEELE: 3 tall obsidian monolith pillars FIRST across top, then Map + Timing below!
+      let curY = y + 74;
+      if (showMagi) {
+        this.renderVerticalVitalsStrip(ctx, frame, theme, config, x, curY, w, 96, st, true);
+        curY += 108;
+      }
+      if (showMap) {
+        const mapW = Math.round(w * 0.40);
+        const timW = w - mapW - splitGap;
+        this.renderVerticalMapBox(ctx, frame, track, theme, config, x, curY, mapW, 174, st.opacity);
+        this.renderVerticalTimingBox(ctx, frame, theme, config, x + mapW + splitGap, curY, timW, 174, st.backdropMode, st.opacity);
+      }
+    } else if (st.vLayout === 'sniper-dual' || st.vLayout === 'motorsport-cluster') {
+      // Timing LEFT + 3D Map RIGHT -> Compact Vitals Strip underneath!
+      let curY = y + 74;
+      const timH = st.vLayout === 'motorsport-cluster' ? 196 : 204;
+      if (showMap) {
+        const timW = Math.round(w * 0.58);
+        const mapW = w - timW - splitGap;
+        this.renderVerticalTimingBox(ctx, frame, theme, config, x, curY, timW, timH, st.backdropMode, st.opacity);
+        this.renderVerticalMapBox(ctx, frame, track, theme, config, x + timW + splitGap, curY, mapW, timH, st.opacity);
+        curY += timH + 12;
+      }
+      if (showMagi) {
+        this.renderVerticalVitalsStrip(ctx, frame, theme, config, x, curY, w, 48, st, false);
+      }
+    } else {
+      // entry-plug & wille-wunder: 3D Map LEFT + Hero Timing RIGHT -> Compact Vitals Strip underneath!
+      let curY = y + 74;
+      const timH = 206;
+      if (showMap) {
+        const mapW = Math.round(w * 0.41);
+        const timW = w - mapW - splitGap;
+        this.renderVerticalMapBox(ctx, frame, track, theme, config, x, curY, mapW, timH, st.opacity);
+        this.renderVerticalTimingBox(ctx, frame, theme, config, x + mapW + splitGap, curY, timW, timH, st.backdropMode, st.opacity);
+        curY += timH + 12;
+      }
+      if (showMagi) {
+        this.renderVerticalVitalsStrip(ctx, frame, theme, config, x, curY, w, 48, st, false);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  renderVerticalVitalsStrip(ctx, frame, theme, config, x, y, w, h, st, tallPillar = false) {
+    const pal = theme.palette;
+    const typ = theme.typography;
+    const gs = theme.chrome.glowStrength;
+    const hl = st.hl;
+    const ch = frame.channels || {};
+    const hasCoolant = ch.hasCoolant !== false;
+    const hasIntake = ch.hasIntake !== false;
+    const hasLoad = ch.hasEngineLoad !== false;
+    const tempUnit = config.tempUnit || 'c';
+
+    const warnC = st.coolantWarnC;
+    const alertC = Math.max(warnC + 1, st.coolantAlertC);
+    const coolState = !hasCoolant ? 'ok' : frame.coolantC >= alertC ? 'danger' : frame.coolantC >= warnC ? 'warn' : 'ok';
+    const warnBlend = hasCoolant ? clamp01((frame.coolantC - (warnC - 2.5)) / 3.0) : 0;
+    const alertBlend = hasCoolant ? clamp01((frame.coolantC - Math.max(warnC + 0.5, alertC - 2.5)) / 2.5) : 0;
+    const coolColor = !hasCoolant
+      ? pal.textDim
+      : alertBlend > 0
+        ? lerpHex(pal.magiWarn, pal.danger, alertBlend)
+        : warnBlend > 0
+          ? lerpHex(pal.magiOk, pal.magiWarn, warnBlend)
+          : pal.magiOk;
+    const intakeState = !hasIntake ? 'ok' : frame.intakeC >= 55 ? 'danger' : frame.intakeC >= 46 ? 'warn' : 'ok';
+    const loadState = !hasLoad ? 'ok' : frame.engineLoad >= 98 ? 'warn' : 'ok';
+
+    const customNodes = Array.isArray(theme.copy.magiNodes) && theme.copy.magiNodes.length >= 3
+      ? theme.copy.magiNodes
+      : ['MELCHIOR·1', 'BALTHASAR·2', 'CASPER·3'];
+    const nodes = [
+      { id: customNodes[0], label: hl.coolant, val: hasCoolant ? fmtTempVal(frame.coolantC, tempUnit) : '--', state: coolState, col: coolColor, warnBlend },
+      { id: customNodes[1], label: hl.intake, val: hasIntake ? fmtTempVal(frame.intakeC, tempUnit) : '--', state: intakeState, col: intakeState === 'danger' ? pal.danger : intakeState === 'warn' ? pal.magiWarn : pal.magiOk },
+      { id: customNodes[2], label: hl.load, val: hasLoad ? `${frame.engineLoad}%` : '--', state: loadState, col: loadState === 'warn' ? pal.magiWarn : pal.magiOk },
+    ];
+
+    const gap = 12;
+    const cardW = (w - gap * 2) / 3;
+    const magiShape = theme.chrome.magiShape || 'octagon';
+    const isLightPlate = theme.chrome.plateTheme === 'light';
+    const scanA = theme.chrome.scanlineAlpha || 0;
+
+    nodes.forEach((n, idx) => {
+      const nx = x + idx * (cardW + gap);
+      const cut = 10;
+      ctx.save();
+      ctx.beginPath();
+      if (magiShape === 'pillar' || magiShape === 'card-clean') {
+        ctx.rect(nx, y, cardW, h);
+      } else {
+        ctx.moveTo(nx + cut, y);
+        ctx.lineTo(nx + cardW - cut, y);
+        ctx.lineTo(nx + cardW, y + cut);
+        ctx.lineTo(nx + cardW, y + h - cut);
+        ctx.lineTo(nx + cardW - cut, y + h);
+        ctx.lineTo(nx + cut, y + h);
+        ctx.lineTo(nx, y + h - cut);
+        ctx.lineTo(nx, y + cut);
+        ctx.closePath();
+      }
+
+      if (isLightPlate) {
+        ctx.fillStyle = n.state === 'danger' ? 'rgba(255, 31, 58, 0.92)' : (n.state === 'warn' || (n.warnBlend && n.warnBlend > 0.35)) ? 'rgba(214, 255, 0, 0.92)' : pal.panelBg;
+      } else if (magiShape === 'pillar') {
+        ctx.fillStyle = n.state === 'danger' ? 'rgba(58, 6, 12, 0.92)' : pal.panelBg;
+      } else {
+        ctx.fillStyle = n.state === 'danger'
+          ? 'rgba(72, 8, 14, 0.80)'
+          : n.state === 'warn'
+            ? 'rgba(255, 168, 28, 0.24)'
+            : 'rgba(4, 10, 18, 0.62)';
+      }
+      ctx.fill();
+
+      if (scanA > 0) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = `rgba(0, 0, 0, ${scanA})`;
+        for (let sy = y; sy < y + h; sy += 4) ctx.fillRect(nx, sy, cardW, 1.5);
+        ctx.restore();
+      }
+
+      if (magiShape === 'pillar') {
+        ctx.fillStyle = n.state === 'danger' ? pal.danger : pal.secondary;
+        ctx.fillRect(nx, y, cardW, 3);
+        ctx.fillRect(nx, y + h - 3, cardW, 3);
+        ctx.fillStyle = n.col;
+        ctx.fillRect(nx, y + 6, cardW, 1);
+      } else if (magiShape === 'card-clean') {
+        ctx.strokeStyle = isLightPlate ? pal.panelBorder : 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.fillStyle = isLightPlate && n.state === 'danger' ? '#FFFFFF' : n.col;
+        ctx.fillRect(nx, y, 4.5, h);
+      } else {
+        ctx.strokeStyle = n.col;
+        ctx.lineWidth = n.state === 'ok' ? 1.5 : 2.0;
+        ctx.stroke();
+      }
+
+      const idCol = isLightPlate ? (n.state === 'danger' ? '#FFFFFF' : '#0A1638') : (n.state === 'danger' ? '#FFE6E8' : n.col);
+      const valCol = isLightPlate ? (n.state === 'danger' ? '#FFFFFF' : '#0A1638') : '#FFFFFF';
+
+      if (tallPillar) {
+        this.drawHudText(ctx, n.id, nx + cardW / 2, y + 22, {
+          font: typ.labelFont || typ.numericFont,
+          size: 14,
+          scaleX: 0.96,
+          color: idCol,
+          align: 'center',
+          halo: !isLightPlate,
+          weight: '700',
+        });
+        this.drawHudText(ctx, n.val, nx + cardW / 2, y + 62, {
+          font: typ.numericFont,
+          size: 40,
+          scaleX: 0.96,
+          color: valCol,
+          glow: isLightPlate ? null : n.col,
+          glowBlur: 8,
+          align: 'center',
+          halo: !isLightPlate,
+          weight: '700',
+          glowStrength: gs,
+        });
+        this.drawHudText(ctx, n.label, nx + cardW / 2, y + 86, {
+          font: typ.labelFont || typ.kanjiFont,
+          size: 13,
+          scaleX: 0.9,
+          color: idCol,
+          align: 'center',
+          halo: !isLightPlate,
+          weight: '700',
+        });
+      } else {
+        // Sleek horizontal compact pill: Left node ID + label, Right bold telemetry value
+        this.drawHudText(ctx, n.id, nx + 14, y + 20, {
+          font: typ.labelFont || typ.numericFont,
+          size: 13,
+          scaleX: 0.95,
+          color: idCol,
+          halo: !isLightPlate,
+          weight: '700',
+        });
+        this.drawHudText(ctx, n.label, nx + 14, y + 38, {
+          font: typ.labelFont || typ.kanjiFont,
+          size: 12,
+          scaleX: 0.88,
+          color: isLightPlate ? (n.state === 'danger' ? 'rgba(255,255,255,0.88)' : (pal.textOnLight || '#1E3A8A')) : pal.textDim,
+          halo: !isLightPlate,
+          weight: '700',
+        });
+        this.drawHudText(ctx, n.val, nx + cardW - 14, y + 35, {
+          font: typ.numericFont,
+          size: 32,
+          scaleX: 0.96,
+          color: valCol,
+          glow: isLightPlate ? null : n.col,
+          glowBlur: 8,
+          align: 'right',
+          halo: !isLightPlate,
+          weight: '700',
+          glowStrength: gs,
+        });
+      }
+      ctx.restore();
+    });
+  }
+
+  renderVerticalMapBox(ctx, frame, track, theme, config, mapX, mapY, mapW, mapH, opacity) {
+    const pal = theme.palette;
+    const gs = theme.chrome.glowStrength;
+    const thermalMap = config.thermalMap !== false;
+    const map3d = this._spatialMap3d !== false;
+
+    ctx.save();
+    this.ensureTrackProjection(track, mapX, mapY, mapW, mapH);
+
+    const rawCx = mapX + mapW * 0.5;
+    const rawCy = mapY + mapH * 0.5;
+    const isoScale = Math.min(mapW, mapH) * 0.42;
+    const mcx = mapX + mapW * 0.5;
+    const mcy = mapY + mapH * 0.5 + (map3d ? 14 : 0);
+
+    const gLatTilt = this._motion?.gLatEff ?? frame.gLat ?? 0;
+    const gLonTilt = this._motion?.gLonEff ?? frame.gLon ?? 0;
+    const yawRad = ((-18 + Math.tanh(gLatTilt / 1.3) * 6.5) * Math.PI) / 180;
+    const pitchRad = ((57 - Math.tanh(gLonTilt / 1.3) * 4.2) * Math.PI) / 180;
+    const rollTiltRad = (Math.tanh(gLatTilt / 1.3) * 3.8 * Math.PI) / 180;
+    const cosY = Math.cos(yawRad), sinY = Math.sin(yawRad);
+    const cosP = Math.cos(pitchRad), sinP = Math.sin(pitchRad);
+    const cosR = Math.cos(rollTiltRad), sinR = Math.sin(rollTiltRad);
+    const camDist = 3.25;
+    const focal = Math.min(mapW, mapH) * 1.28;
+    const zTrack = 0.16;
+
+    const project3D = (u, v, z = 0) => {
+      if (!map3d) return { x: rawCx + u * isoScale, y: rawCy + v * isoScale, k: 1 };
+      const xr = u * cosY - v * sinY;
+      const yr = u * sinY + v * cosY;
+      const xrg = xr * cosR - z * sinR;
+      const zg = xr * sinR + z * cosR;
+      const depth = Math.max(0.8, camDist - yr * sinP - zg * cosP);
+      const k = focal / depth;
+      return { x: mcx + xrg * k, y: mcy + (yr * cosP - zg * sinP) * k, k: k / (focal / camDist) };
+    };
+    const toUV = (px, py) => ({ u: (px - rawCx) / isoScale, v: (py - rawCy) / isoScale });
+
+    if (this.mapPoints.length > 2) {
+      ctx.beginPath();
+      ctx.rect(mapX - 10, mapY - 8, mapW + 20, mapH + 16);
+      ctx.clip();
+
+      const uvPoints = this.mapPoints;
+      const trackPts = uvPoints.map((p) => ({
+        ...project3D(p.u, p.v, map3d ? zTrack : 0),
+        speedKph: p.speedKph,
+        gLon: p.gLon,
+      }));
+
+      if (map3d) {
+        ctx.save();
+        const gridLim = 1.12;
+        const c00 = project3D(-gridLim, -gridLim, 0);
+        const c10 = project3D(gridLim, -gridLim, 0);
+        const c11 = project3D(gridLim, gridLim, 0);
+        const c01 = project3D(-gridLim, gridLim, 0);
+        ctx.beginPath();
+        ctx.moveTo(c00.x, c00.y); ctx.lineTo(c10.x, c10.y); ctx.lineTo(c11.x, c11.y); ctx.lineTo(c01.x, c01.y);
+        ctx.closePath();
+        ctx.fillStyle = pal.primary;
+        ctx.globalAlpha = 0.07 * opacity;
+        ctx.fill();
+        ctx.strokeStyle = pal.primary;
+        ctx.globalAlpha = 0.36 * opacity;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.lineWidth = 0.85;
+        ctx.globalAlpha = 0.20 * opacity;
+        ctx.beginPath();
+        for (let i = 1; i < 4; i++) {
+          const val = -gridLim + (i / 4) * (gridLim * 2);
+          const a = project3D(-gridLim, val, 0), b = project3D(gridLim, val, 0);
+          const c = project3D(val, -gridLim, 0), d = project3D(val, gridLim, 0);
+          ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+          ctx.moveTo(c.x, c.y); ctx.lineTo(d.x, d.y);
+        }
+        ctx.stroke();
+
+        const groundPts = uvPoints.map((p) => project3D(p.u, p.v, 0));
+        ctx.beginPath();
+        groundPts.forEach((q, idx) => (idx === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y)));
+        ctx.closePath();
+        ctx.strokeStyle = pal.primary;
+        ctx.globalAlpha = 0.26 * opacity;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        ctx.fillStyle = pal.primary;
+        ctx.globalAlpha = 0.11 * opacity;
+        ctx.beginPath();
+        for (let i = 0; i < groundPts.length; i++) {
+          const j = (i + 1) % groundPts.length;
+          ctx.moveTo(groundPts[i].x, groundPts[i].y);
+          ctx.lineTo(groundPts[j].x, groundPts[j].y);
+          ctx.lineTo(trackPts[j].x, trackPts[j].y);
+          ctx.lineTo(trackPts[i].x, trackPts[i].y);
+          ctx.closePath();
+        }
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      trackPts.forEach((q, idx) => (idx === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y)));
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(0, 8, 18, 0.50)';
+      ctx.lineWidth = 5.4;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = pal.primary;
+      ctx.globalAlpha = 0.55 * opacity;
+      ctx.lineWidth = 3.2;
+      ctx.shadowColor = pal.primary;
+      ctx.shadowBlur = 7 * gs;
+      ctx.stroke();
+      ctx.restore();
+
+      if (thermalMap) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 2.8;
+        const colorForPt = (pt) => {
+          if (pt.gLon < -0.35) return pal.danger;
+          if (pt.speedKph < 85) return pal.accentYellow;
+          if (pt.speedKph > 142) return pal.primaryBright;
+          return pal.primary;
+        };
+        let runCol = null;
+        for (let i = 1; i <= trackPts.length; i++) {
+          const q0 = trackPts[i - 1];
+          const q1 = trackPts[i % trackPts.length];
+          const col = colorForPt(q1);
+          if (col !== runCol) {
+            if (runCol !== null) ctx.stroke();
+            runCol = col;
+            ctx.strokeStyle = col;
+            ctx.beginPath();
+            ctx.moveTo(q0.x, q0.y);
+          }
+          ctx.lineTo(q1.x, q1.y);
+        }
+        if (runCol !== null) ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.strokeStyle = pal.primaryBright;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        trackPts.forEach((q, idx) => (idx === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y)));
+        ctx.closePath();
+        ctx.stroke();
+      }
+
+      // Live car beacon
+      if (this.project && Number.isFinite(frame.lat) && Number.isFinite(frame.lon)) {
+        const rawCar = this.project(frame.lat, frame.lon);
+        const uv = toUV(rawCar.x, rawCar.y);
+        const carPt = project3D(uv.u, uv.v, map3d ? zTrack : 0);
+        if (map3d) {
+          const carBase = project3D(uv.u, uv.v, 0);
+          const beamTop = project3D(uv.u, uv.v, zTrack + 0.30);
+          ctx.save();
+          ctx.strokeStyle = pal.danger;
+          ctx.globalAlpha = 0.72 * opacity;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(carBase.x, carBase.y);
+          ctx.lineTo(beamTop.x, beamTop.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(carPt.x, carPt.y, 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = pal.danger;
+        ctx.shadowColor = pal.danger;
+        ctx.shadowBlur = 12 * gs;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(carPt.x, carPt.y, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  renderVerticalTimingBox(ctx, frame, theme, config, tx, ty, tw, th, backdropMode, opacity) {
+    const pal = theme.palette;
+    const typ = theme.typography;
+    const gs = theme.chrome.glowStrength;
+    const hl = getHudLocale(config);
+    const showLapHold = config.lapHoldFx !== false;
+    const showSectors = config.showSectors !== false;
+    const hold = showLapHold && frame.lapHold && frame.lapHold.ageSec < 4.0 ? frame.lapHold : null;
+
+    let lapLabel = frame.lapNumber > 0 ? hl.currentLap(frame.lapNumber) : hl.outLap;
+    let labelColor = pal.textDim;
+    let timerLit = pal.primaryBright;
+    let timerGlow = pal.primary;
+    let lapStr = frame.lapNumber > 0 ? formatLapTime(frame.lapTimeSec) : '00:00.000';
+
+    if (hold) {
+      lapStr = formatLapTime(hold.durationSec);
+      if (hold.isNewBest) {
+        lapLabel = hl.newRecord(hold.lapNumber);
+        labelColor = pal.magiOk;
+        timerLit = '#D8FFE9';
+        timerGlow = pal.magiOk;
+      } else {
+        lapLabel = hl.lapFinished(hold.lapNumber);
+        labelColor = pal.accentYellow;
+        timerLit = '#FFF8D6';
+        timerGlow = pal.accentYellow;
+      }
+    }
+
+    const isLightTiming = theme.chrome.plateTheme === 'light';
+    const isMonolithPill = theme.chrome.magiShape === 'pillar';
+    const timingDimCol = isLightTiming ? (pal.textOnLight || '#1E3A8A') : pal.textDim;
+
+    ctx.save();
+    if (isLightTiming) {
+      ctx.fillStyle = pal.panelBg;
+      ctx.fillRect(tx, ty, tw, th);
+      ctx.strokeStyle = pal.panelBorder;
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(tx, ty, tw, th);
+      ctx.fillStyle = pal.primary;
+      ctx.fillRect(tx, ty, tw, 3.5);
+    } else if (isMonolithPill) {
+      ctx.fillStyle = pal.panelBg;
+      ctx.fillRect(tx, ty, tw, th);
+      ctx.fillStyle = pal.secondary;
+      ctx.fillRect(tx, ty, tw, 2.5);
+      ctx.fillRect(tx, ty + th - 2.5, tw, 2.5);
+    } else if (backdropMode === 'none' && theme.chrome.floatingScrim !== false) {
+      const scGrad = ctx.createLinearGradient(tx, ty, tx, ty + th);
+      scGrad.addColorStop(0, 'rgba(3, 7, 15, 0.62)');
+      scGrad.addColorStop(0.85, 'rgba(3, 7, 15, 0.48)');
+      scGrad.addColorStop(1, 'rgba(3, 7, 15, 0.18)');
+      ctx.fillStyle = scGrad;
+      ctx.fillRect(tx, ty, tw, th);
+    }
+    ctx.restore();
+
+    const ix = tx + 14;
+    const iw = tw - 28;
+
+    this.drawHudText(ctx, lapLabel, ix, ty + 20, {
+      font: typ.labelFont || typ.kanjiFont,
+      size: 16,
+      scaleX: typ.labelFont ? 0.96 : 0.88,
+      color: isLightTiming && !hold ? pal.primary : labelColor,
+      glow: hold ? timerGlow : null,
+      glowBlur: 8,
+      weight: '900',
+      halo: !isLightTiming,
+      glowStrength: gs,
+    });
+
+    // Scale 7-segment timer width cleanly to fit iw
+    const segDigitW = Math.min(28, Math.floor((iw - 62) / 9.2));
+    const segDigitH = Math.round(segDigitW * 1.92);
+    this.drawSevenSegString(
+      ctx,
+      lapStr,
+      ix,
+      ty + 30,
+      segDigitW,
+      segDigitH,
+      Math.max(4.4, segDigitW * 0.19),
+      Math.max(6.5, segDigitW * 0.28),
+      isLightTiming && !hold ? '#0A1638' : timerLit,
+      isLightTiming ? 'rgba(18, 72, 232, 0.10)' : pal.unlitSeg,
+      timerGlow,
+      isLightTiming ? 0 : gs
+    );
+
+    // BEST + DELTA compact two-column telemetry row
+    const rowY = ty + 38 + segDigitH + 22;
+    const isPbHold = Boolean(hold && hold.isNewBest);
+    const bestStr = isPbHold
+      ? (hold.prevBestSec ? formatLapTime(hold.prevBestSec) : 'SESSION PB')
+      : (frame.bestLapSec ? formatLapTime(frame.bestLapSec) : '--:--.---');
+    const hasDelta = hold ? Boolean(frame.hasDelta) : Boolean(frame.hasLiveDelta ?? frame.hasDelta);
+    const dSec = hasDelta ? (hold ? frame.deltaSec : (frame.liveDeltaSec ?? frame.deltaSec)) : 0;
+    const dCol = !hasDelta ? timingDimCol : dSec <= 0 ? pal.magiOk : pal.danger;
+    const displayLapNum = hold ? hold.lapNumber : frame.lapNumber;
+    const dText = hasDelta ? formatDeltaSeconds(dSec) : displayLapNum === 1 ? 'BASE LAP' : '±0.00s';
+
+    this.drawHudText(ctx, isPbHold ? 'PREV BEST' : 'BEST', ix, rowY - 18, {
+      font: typ.numericFont,
+      size: 13,
+      scaleX: 0.96,
+      color: timingDimCol,
+      weight: '700',
+      halo: !isLightTiming,
+    });
+    this.drawHudText(ctx, bestStr, ix, rowY + 8, {
+      font: typ.numericFont,
+      size: 28,
+      scaleX: 0.98,
+      color: isLightTiming ? '#0A1638' : pal.primary,
+      glow: isLightTiming ? null : pal.primary,
+      glowBlur: 7,
+      weight: '700',
+      halo: !isLightTiming,
+      glowStrength: gs,
+    });
+
+    this.drawHudText(ctx, 'DELTA', ix + iw, rowY - 18, {
+      font: typ.numericFont,
+      size: 13,
+      scaleX: 0.96,
+      color: timingDimCol,
+      align: 'right',
+      weight: '700',
+      halo: !isLightTiming,
+    });
+    this.drawHudText(ctx, dText, ix + iw, rowY + 8, {
+      font: typ.numericFont,
+      size: 28,
+      scaleX: 0.98,
+      color: dCol,
+      glow: hasDelta && !isLightTiming ? dCol : null,
+      glowBlur: 8,
+      align: 'right',
+      weight: '700',
+      halo: !isLightTiming,
+      glowStrength: gs,
+    });
+
+    // Delta bar
+    const barY = rowY + 18;
+    const barH = 9;
+    ctx.save();
+    ctx.fillStyle = isLightTiming ? 'rgba(18, 72, 232, 0.14)' : 'rgba(0, 0, 0, 0.58)';
+    ctx.fillRect(ix, barY, iw, barH);
+    ctx.strokeStyle = isLightTiming ? 'rgba(18, 72, 232, 0.34)' : 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(ix, barY, iw, barH);
+    const midX = ix + iw / 2;
+    const normDelta = Math.max(-1, Math.min(1, dSec / 2.0));
+    if (hasDelta && Math.abs(normDelta) > 0.01) {
+      const fillW = Math.abs(normDelta) * (iw / 2);
+      ctx.fillStyle = dCol;
+      if (normDelta < 0) ctx.fillRect(midX - fillW, barY, fillW, barH);
+      else ctx.fillRect(midX, barY, fillW, barH);
+    }
+    ctx.fillStyle = isLightTiming ? '#0A1638' : '#FFFFFF';
+    ctx.fillRect(midX - 1.5, barY - 2, 3, barH + 4);
+    ctx.restore();
+
+    // Lap History Pills (fit cleanly inside th)
+    if (showSectors && th >= 170) {
+      const sy = barY + 16;
+      const doneLaps = frame.completedLaps || [];
+      if (doneLaps.length > 0 && sy + 22 <= ty + th - 4) {
+        const visible = doneLaps.slice(-3);
+        const pillGap = 6;
+        const pillW = Math.floor((iw - pillGap * 2) / 3);
+        const pillH = 22;
+        const fmtShort = (sec) => {
+          const totalCs = Math.max(0, Math.round(sec * 100));
+          const m = Math.floor(totalCs / 6000);
+          const remCs = totalCs - m * 6000;
+          return `${m}:${String(Math.floor(remCs / 100)).padStart(2, '0')}.${String(remCs % 100).padStart(2, '0')}`;
+        };
+        visible.forEach((lapItem, idx) => {
+          const px = ix + idx * (pillW + pillGap);
+          const isBest = lapItem.isBestSoFar;
+          const pillFill = isLightTiming
+            ? (isBest ? pal.primary : 'rgba(18, 72, 232, 0.10)')
+            : isMonolithPill
+              ? (isBest ? 'rgba(46, 36, 15, 0.90)' : 'rgba(10, 9, 12, 0.82)')
+              : (isBest ? 'rgba(12, 46, 30, 0.82)' : 'rgba(4, 10, 20, 0.72)');
+          const borderCol = isLightTiming
+            ? (isBest ? pal.primary : 'rgba(18, 72, 232, 0.36)')
+            : isMonolithPill
+              ? (isBest ? pal.secondary : 'rgba(200, 164, 86, 0.32)')
+              : (isBest ? pal.magiOk : 'rgba(255, 255, 255, 0.28)');
+          const lapNumCol = isLightTiming ? (isBest ? '#D6FF00' : timingDimCol) : isMonolithPill ? (isBest ? pal.secondary : pal.textDim) : (isBest ? pal.magiOk : pal.textDim);
+          const textCol = isLightTiming ? (isBest ? '#FFFFFF' : '#0A1638') : isMonolithPill ? (isBest ? '#FFF2CC' : pal.primaryBright) : (isBest ? '#D8FFE9' : pal.primaryBright);
+
+          ctx.save();
+          ctx.fillStyle = pillFill;
+          ctx.fillRect(px, sy, pillW, pillH);
+          ctx.strokeStyle = borderCol;
+          ctx.lineWidth = isBest ? 1.5 : 1.0;
+          ctx.strokeRect(px, sy, pillW, pillH);
+          this.drawHudText(ctx, `L${lapItem.lapNumber}`, px + 5, sy + 16, {
+            font: typ.numericFont,
+            size: 13,
+            scaleX: 0.96,
+            color: lapNumCol,
+            weight: '700',
+            halo: false,
+          });
+          this.drawHudText(ctx, `${fmtShort(lapItem.durationSec)}${isBest ? '★' : ''}`, px + pillW - 5, sy + 16, {
+            font: typ.numericFont,
+            size: 14,
+            scaleX: 0.96,
+            color: textCol,
+            align: 'right',
+            weight: '700',
+            halo: false,
+          });
+          ctx.restore();
+        });
+      }
+    }
+  }
+
+  renderVerticalEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview, envelope, tempUnit, by) {
+    const env = clamp01(envelope);
+    if (env <= 0.005) return;
+    const bw = 540;
+    const bh = 72;
+    const bx = Math.round(540 - bw / 2);
+    const cy = by + bh / 2;
+    const typ = theme.typography;
+    const t = frame.videoTimeSec;
+
+    const easeOut = 1 - Math.pow(1 - env, 3);
+    const scaleY = 0.08 + 0.92 * easeOut;
+    const scaleX = 0.80 + 0.20 * easeOut;
+    const alpha = Math.min(1, env * 1.45);
+
+    const hc = Array.isArray(theme.chrome.hazardColors) && theme.chrome.hazardColors.length >= 4
+      ? theme.chrome.hazardColors
+      : ['#110202', '#FF1E26', '#FFFFFF', '#FFDD44'];
+    const [hzBg, hzStripe, hzText, hzAccent] = hc;
+    const hasCustomHz = Array.isArray(theme.chrome.hazardColors) && theme.chrome.hazardColors.length >= 4;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(540, cy);
+    ctx.scale(scaleX, scaleY);
+    ctx.translate(-540, -cy);
+
+    ctx.fillStyle = hasCustomHz ? (flashOn ? lerpHex(hzBg, hzStripe, 0.34) : hzBg) : (flashOn ? 'rgba(138, 8, 12, 0.90)' : 'rgba(20, 4, 6, 0.86)');
+    ctx.fillRect(bx, by, bw, bh);
+
+    const stripH = 7;
+    const pitch = 20;
+    const scrollTop = (t * 88) % pitch;
+    const scrollBot = (-(t * 88) % pitch + pitch) % pitch;
+    for (const [sy, sc] of [[by, scrollTop], [by + bh - stripH, scrollBot]]) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bx, sy, bw, stripH);
+      ctx.clip();
+      ctx.fillStyle = hzStripe;
+      ctx.fillRect(bx, sy, bw, stripH);
+      ctx.strokeStyle = hzBg;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      for (let sx = bx - pitch * 2 + sc; sx < bx + bw + pitch * 2; sx += pitch) {
+        ctx.moveTo(sx, sy - 1);
+        ctx.lineTo(sx - 9, sy + stripH + 1);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.strokeStyle = hzStripe;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx, by, bw, bh);
+
+    const titleStr = String(theme.copy.emergencyTitle || '非常事態');
+    const isLatinTitle = /^[\x20-\x7E]+$/.test(titleStr);
+    const displayTemp = isPreview ? Math.max(frame.coolantC, alertTemp + 3) : frame.coolantC;
+    const tempStr = fmtTempVal(displayTemp, tempUnit);
+    const hl = this._hl || HUD_LOCALE['zh-Hant'];
+    const kickerStr = isPreview ? hl.emergPreview : (theme.copy.emergencyKicker || 'MAGI WARNING // EMERGENCY');
+    const emergSub = localizeThemeCopy(theme.copy.emergencySub, { hudLang: hl === HUD_LOCALE.ja ? 'ja' : 'zh-Hant' });
+
+    this.drawHudText(ctx, titleStr, bx + 16, by + 37, {
+      font: typ.kanjiFont,
+      size: isLatinTitle ? 24 : 30,
+      scaleX: isLatinTitle ? 0.80 : 0.84,
+      color: hzText,
+      glow: hzStripe,
+      glowBlur: 10,
+      baseline: 'middle',
+      weight: '900',
+    });
+    this.drawHudText(ctx, kickerStr, bx + 178, by + 28, {
+      font: typ.numericFont,
+      size: 13,
+      scaleX: 0.94,
+      color: hzAccent,
+      weight: '700',
+    });
+    this.drawHudText(ctx, emergSub, bx + 178, by + 48, {
+      font: typ.labelFont || typ.kanjiFont,
+      size: 14,
+      scaleX: 0.86,
+      color: hzText,
+      weight: '800',
+    });
+    this.drawHudText(ctx, tempStr, bx + bw - 16, by + 38, {
+      font: typ.numericFont,
+      size: 32,
+      scaleX: 0.94,
+      color: hzText,
+      glow: hzStripe,
+      glowBlur: 10,
+      align: 'right',
+      baseline: 'middle',
+      weight: '700',
+    });
+    ctx.restore();
+  }
+
+  renderVerticalBottomDeck(ctx, frame, theme, config, st) {
+    const pal = theme.palette;
+    const typ = theme.typography;
+    const gs = theme.chrome.glowStrength;
+    const vt = this._visorT || 0;
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
+    const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
+    const x = sidePad;
+    const w = 1080 - sidePad * 2;
+    const y = Math.round(1278 + vt * 6 + m.botY);
+    const h = 382;
+
+    if (st.backdropMode !== 'none') {
+      this.drawZoneBackdrop(ctx, x - 8, y - 10, w + 16, h + 16, 18, theme, st.backdropMode, st.opacity);
+    } else if (theme.chrome.floatingScrim !== false) {
+      ctx.save();
+      ctx.globalAlpha = st.opacity;
+      const g = ctx.createLinearGradient(x, y - 18, x, y + h + 18);
+      g.addColorStop(0, 'rgba(3, 7, 15, 0.14)');
+      g.addColorStop(0.20, 'rgba(3, 7, 15, 0.62)');
+      g.addColorStop(0.88, 'rgba(3, 7, 15, 0.72)');
+      g.addColorStop(1, 'rgba(3, 7, 15, 0.18)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - 10, y - 14, w + 20, h + 28);
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.globalAlpha = st.opacity;
+
+    const ch = frame.channels || {};
+    const hasRpm = ch.hasRpm !== false;
+    const hasGear = ch.hasGear !== false;
+    const speedUnit = config.speedUnit || 'kph';
+
+    // 1. FULL-WIDTH THEME-STYLED RPM BAR (y .. y+26)
+    const rpmBarX = x;
+    const rpmBarY = y;
+    const rpmBarW = w;
+    const rpmBarH = 26;
+    const rpmStyle = theme.chrome.rpmBarStyle || 'segments';
+    const isCrtTicks = rpmStyle === 'crt-ticks';
+    const isTwinBlade = rpmStyle === 'twin-blade';
+    const isChevron = rpmStyle === 'chevron';
+    const effCount = isCrtTicks ? 56 : 28;
+    const segGap = isCrtTicks ? 3 : 5;
+    const segW = (rpmBarW - segGap * (effCount - 1)) / effCount;
+    const rpmFrac = hasRpm ? Math.min(1, Math.max(0, (frame.rpm - 1200) / Math.max(1000, st.redlineRpm - 1200))) : 0;
+    const litCount = Math.round(rpmFrac * effCount);
+    const boostGlow = 1 + st.thrIntensity * 0.45;
+    const blurAmt = 8 * gs * boostGlow;
+
+    const addSegShape = (idx) => {
+      const sx = rpmBarX + idx * (segW + segGap);
+      if (isChevron) {
+        const skew = 8;
+        ctx.moveTo(sx + skew, rpmBarY);
+        ctx.lineTo(sx + segW + skew, rpmBarY);
+        ctx.lineTo(sx + segW, rpmBarY + rpmBarH);
+        ctx.lineTo(sx, rpmBarY + rpmBarH);
+        ctx.closePath();
+      } else {
+        ctx.rect(sx, rpmBarY, segW, rpmBarH);
+      }
+    };
+
+    ctx.save();
+    if (st.isOverRev && st.flashOn) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.shadowColor = '#FFFFFF';
+      ctx.shadowBlur = blurAmt;
+      ctx.beginPath();
+      for (let i = 0; i < effCount; i++) addSegShape(i);
+      ctx.fill();
+    } else if (isTwinBlade) {
+      const half = Math.floor(effCount / 2);
+      const litHalf = Math.round(rpmFrac * half);
+      ctx.beginPath();
+      for (let k = litHalf; k < half; k++) { addSegShape(k); addSegShape(effCount - 1 - k); }
+      ctx.fillStyle = pal.unlitSeg;
+      ctx.fill();
+      for (const band of [
+        { col: pal.primary, lo: 0, hi: 0.68 },
+        { col: pal.accentYellow, lo: 0.68, hi: 0.86 },
+        { col: pal.danger, lo: 0.86, hi: 1.01 },
+      ]) {
+        ctx.beginPath();
+        let any = false;
+        for (let k = 0; k < litHalf; k++) {
+          const frac = (k + 1) / half;
+          if (frac > band.lo && frac <= band.hi) {
+            addSegShape(k); addSegShape(effCount - 1 - k); any = true;
+          }
+        }
+        if (any) {
+          ctx.fillStyle = band.col;
+          ctx.shadowColor = band.col;
+          ctx.shadowBlur = blurAmt;
+          ctx.fill();
+        }
+      }
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = pal.danger;
+      ctx.fillRect(rpmBarX + rpmBarW / 2 - 1.5, rpmBarY - 3, 3, rpmBarH + 6);
+    } else {
+      ctx.beginPath();
+      for (let i = litCount; i < effCount; i++) if ((i + 1) / effCount <= 0.88) addSegShape(i);
+      ctx.fillStyle = pal.unlitSeg;
+      ctx.fill();
+      ctx.beginPath();
+      for (let i = litCount; i < effCount; i++) if ((i + 1) / effCount > 0.88) addSegShape(i);
+      ctx.fillStyle = 'rgba(255, 30, 38, 0.24)';
+      ctx.fill();
+      const baseLitCol = theme.chrome.rpmBaseColor || pal.primary;
+      for (const band of [
+        { col: baseLitCol, lo: 0, hi: 0.72 },
+        { col: pal.accentYellow, lo: 0.72, hi: 0.88 },
+        { col: pal.danger, lo: 0.88, hi: 1.01 },
+      ]) {
+        ctx.beginPath();
+        let any = false;
+        for (let i = 0; i < litCount; i++) {
+          const frac = (i + 1) / effCount;
+          if (frac > band.lo && frac <= band.hi) { addSegShape(i); any = true; }
+        }
+        if (any) {
+          ctx.fillStyle = band.col;
+          ctx.shadowColor = band.col;
+          ctx.shadowBlur = blurAmt;
+          ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+
+    // 2. THREE-COLUMN INSTRUMENT ROW (layout depends on vLayout!)
+    const rowY = y + 42;
+    const rowH = 312;
+    const colGap = 16;
+
+    let gearRect, speedRect, radarRect;
+    if (st.vLayout === 'sniper-dual') {
+      // SYMMETRICAL SNIPER COMPOSITION: Speed Left | Reticle Gear CENTER | G-Radar Right!
+      const gw = 224;
+      const sideW = Math.floor((w - gw - colGap * 2) / 2);
+      speedRect = { x, y: rowY, w: sideW, h: rowH };
+      gearRect = { x: x + sideW + colGap, y: rowY, w: gw, h: rowH };
+      radarRect = { x: x + sideW + colGap + gw + colGap, y: rowY, w: w - sideW - gw - colGap * 2, h: rowH };
+    } else {
+      // CLASSIC DRIVER COCKPIT: Giant Gear Left | Speed + Pedals Center | G-Radar Right!
+      const gw = 216;
+      const rw = 324;
+      const sw = w - gw - rw - colGap * 2;
+      gearRect = { x, y: rowY, w: gw, h: rowH };
+      speedRect = { x: x + gw + colGap, y: rowY, w: sw, h: rowH };
+      radarRect = { x: x + gw + colGap + sw + colGap, y: rowY, w: rw, h: rowH };
+    }
+
+    // --- GEAR HOUSING (Full Theme Structural Styling!) ---
+    this.renderVerticalGearBox(ctx, frame, theme, config, gearRect, st, hasGear, boostGlow);
+
+    // --- SPEED + RPM + PEDALS + 5s TRACE ---
+    const { x: mx, y: my, w: mw, h: mh } = speedRect;
+    const hl = st.hl;
+    this.drawHudText(ctx, hl.speedLabel, mx, my + 16, {
+      font: typ.labelFont || typ.kanjiFont,
+      size: 14,
+      scaleX: 0.94,
+      color: pal.textDim,
+      weight: '800',
+    });
+    this.drawHudText(ctx, hl.rpmLabel, mx + mw, my + 16, {
+      font: typ.labelFont || typ.kanjiFont,
+      size: 14,
+      scaleX: 0.94,
+      color: pal.textDim,
+      align: 'right',
+      weight: '800',
+    });
+
+    const spdVal = fmtSpeedVal(frame.speedKph, speedUnit);
+    const spdStr = String(spdVal);
+    this.drawHudText(ctx, spdStr, mx, my + 86, {
+      font: typ.numericFont,
+      size: 84,
+      scaleX: 0.98,
+      color: pal.primaryBright,
+      glow: pal.primary,
+      glowBlur: 10 * boostGlow,
+      weight: '700',
+      glowStrength: gs,
+      chromaShift: st.chromaShift * 0.7,
+    });
+    ctx.save();
+    ctx.font = `700 84px ${typ.numericFont}`;
+    const spdWidth = ctx.measureText(spdStr).width * 0.98;
+    ctx.restore();
+    this.drawHudText(ctx, speedUnit === 'mph' ? 'MPH' : 'KM/H', mx + Math.min(mw - 120, Math.round(spdWidth) + 8), my + 84, {
+      font: typ.numericFont,
+      size: 20,
+      scaleX: 1,
+      color: theme.chrome.plateTheme === 'light' ? pal.secondary : pal.primary,
+      weight: '700',
+    });
+
+    this.drawHudText(ctx, hasRpm ? String(Math.round(frame.rpm)) : '--', mx + mw, my + 78, {
+      font: typ.numericFont,
+      size: 46,
+      scaleX: 0.98,
+      color: st.isOverRev ? pal.danger : pal.primaryBright,
+      glow: st.isOverRev ? pal.danger : pal.primary,
+      glowBlur: 8,
+      align: 'right',
+      weight: '700',
+      glowStrength: gs,
+    });
+
+    // Throttle & Brake bars
+    const hasThrottle = ch.hasThrottle !== false;
+    this.drawPedalBar(ctx, mx, my + 106, mw, hl.thrLabel, hasThrottle ? frame.throttlePct : 0, pal.throttle, theme, st.thrIntensity, !hasThrottle);
+    this.drawPedalBar(ctx, mx, my + 136, mw, hl.brkLabel, frame.brakePct, pal.brake, theme, st.brkIntensity, false);
+
+    // 5s Pedal Input Trace (matches 16:9 shaded telemetry waveform + grid + live endpoint dots!)
+    const traceY = my + 178;
+    const traceH = mh - 182;
+    this.drawHudText(ctx, hl.traceLabel, mx, traceY - 6, {
+      font: typ.labelFont || typ.kanjiFont,
+      size: 12,
+      scaleX: 0.92,
+      color: pal.textDim,
+      weight: '700',
+    });
+    ctx.save();
+    ctx.fillStyle = 'rgba(3, 8, 16, 0.56)';
+    ctx.fillRect(mx, traceY, mw, traceH);
+    ctx.strokeStyle = st.brkIntensity > 0.45 ? pal.danger : pal.panelBorder;
+    ctx.lineWidth = 1.1;
+    ctx.strokeRect(mx, traceY, mw, traceH);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.beginPath();
+    ctx.moveTo(mx, traceY + traceH / 2);
+    ctx.lineTo(mx + mw, traceY + traceH / 2);
+    for (let s = 1; s < 5; s++) {
+      const gxLine = mx + (mw * s) / 5;
+      ctx.moveTo(gxLine, traceY);
+      ctx.lineTo(gxLine, traceY + traceH);
+    }
+    ctx.stroke();
+
+    const hist = frame.traceHistory || [];
+    if (hist.length > 1) {
+      const drawTraceChannel = (getter, col, fillAlpha, blur) => {
+        let lastX = mx + mw;
+        let lastY = traceY + traceH - 5;
+        ctx.beginPath();
+        for (let i = 0; i < hist.length; i++) {
+          const p = hist[i];
+          const px = mx + mw * (1 - p.ageSec / 5.0);
+          const py = traceY + traceH - (getter(p) / 100) * (traceH - 10) - 5;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+          lastX = px;
+          lastY = py;
+        }
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.6;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = blur * gs;
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.lineTo(mx + mw, traceY + traceH - 2);
+        ctx.lineTo(mx + mw * (1 - hist[0].ageSec / 5.0), traceY + traceH - 2);
+        ctx.closePath();
+        ctx.save();
+        ctx.fillStyle = col;
+        ctx.globalAlpha = fillAlpha;
+        ctx.fill();
+        ctx.restore();
+
+        if (getter(hist[hist.length - 1]) > 2) {
+          ctx.beginPath();
+          ctx.arc(lastX, lastY, 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+        }
+      };
+
+      if (hasThrottle) {
+        drawTraceChannel((p) => p.throttlePct, pal.throttle, 0.22, 7);
+      }
+      drawTraceChannel((p) => p.brakePct, pal.brake, 0.28, 8);
+    }
+    ctx.restore();
+
+    // --- TRAIL-BRAKING G-FORCE RADAR ---
+    this.renderGForceRadar(
+      ctx,
+      radarRect.x,
+      radarRect.y,
+      radarRect.w,
+      radarRect.h,
+      frame,
+      theme,
+      st.apexFxEnabled,
+      hl
+    );
+
+    ctx.restore();
+  }
+
+  renderVerticalGearBox(ctx, frame, theme, config, rect, st, hasGear, boostGlow) {
+    const { x: gx, y: gy, w: gw, h: gh } = rect;
+    const pal = theme.palette;
+    const typ = theme.typography;
+    const gs = theme.chrome.glowStrength;
+    const gearStyle = theme.chrome.gearStyle || 'halo-box';
+    const isLightGear = theme.chrome.plateTheme === 'light';
+    const shiftActive = st.shiftFxEnabled && frame.sinceShiftSec < 0.34 && frame.shiftDir !== 0;
+    const shiftP = shiftActive ? frame.sinceShiftSec / 0.34 : 1;
+    const isUpshiftWave = shiftActive && frame.shiftDir > 0 && frame.shiftRpm >= 4800;
+    const isDownshiftPop = shiftActive && frame.shiftDir < 0;
+
+    ctx.save();
+    if (gearStyle === 'stencil-block') {
+      ctx.fillStyle = st.isOverRev ? pal.danger : pal.secondary;
+      ctx.fillRect(gx, gy, gw, gh);
+    } else if (gearStyle === 'monolith-plate') {
+      ctx.fillStyle = pal.panelBg;
+      ctx.fillRect(gx, gy, gw, gh);
+      ctx.fillStyle = st.isOverRev ? pal.danger : pal.secondary;
+      ctx.fillRect(gx, gy, gw, 4);
+      ctx.fillRect(gx, gy + gh - 4, gw, 4);
+      ctx.fillStyle = pal.primary;
+      ctx.fillRect(gx, gy + 8, gw, 1.5);
+      ctx.fillRect(gx, gy + gh - 9.5, gw, 1.5);
+    } else if (gearStyle === 'slash-plate') {
+      ctx.beginPath();
+      ctx.moveTo(gx + 14, gy);
+      ctx.lineTo(gx + gw, gy);
+      ctx.lineTo(gx + gw - 14, gy + gh);
+      ctx.lineTo(gx, gy + gh);
+      ctx.closePath();
+      ctx.fillStyle = pal.panelBg;
+      ctx.fill();
+      ctx.strokeStyle = st.isOverRev ? pal.danger : pal.panelBorder;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(gx + 14, gy);
+      ctx.lineTo(gx + 21, gy);
+      ctx.lineTo(gx + 7, gy + gh);
+      ctx.lineTo(gx, gy + gh);
+      ctx.closePath();
+      ctx.fillStyle = st.isOverRev ? '#FFFFFF' : pal.danger;
+      ctx.fill();
+    } else if (gearStyle === 'reticle-ring') {
+      const rcx = gx + gw / 2;
+      const rcy = gy + gh * 0.54;
+      ctx.fillStyle = 'rgba(10, 5, 16, 0.54)';
+      ctx.fillRect(gx, gy, gw, gh);
+      ctx.beginPath();
+      ctx.arc(rcx, rcy, 82, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(12, 6, 18, 0.78)';
+      ctx.fill();
+      ctx.strokeStyle = st.isOverRev ? pal.danger : pal.panelBorder;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(rcx, rcy, 68, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = pal.primary;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(rcx - 92, rcy); ctx.lineTo(rcx - 72, rcy);
+      ctx.moveTo(rcx + 72, rcy); ctx.lineTo(rcx + 92, rcy);
+      ctx.moveTo(rcx, rcy - 90); ctx.lineTo(rcx, rcy - 72);
+      ctx.moveTo(rcx, rcy + 72); ctx.lineTo(rcx, rcy + 90);
+      ctx.stroke();
+    } else {
+      const gScrim = ctx.createLinearGradient(gx, gy, gx, gy + gh);
+      gScrim.addColorStop(0, 'rgba(3, 8, 16, 0.60)');
+      gScrim.addColorStop(1, 'rgba(3, 8, 16, 0.74)');
+      ctx.fillStyle = gScrim;
+      ctx.fillRect(gx, gy, gw, gh);
+      ctx.strokeStyle = st.isOverRev || st.brkIntensity > 0.5 ? pal.danger : pal.panelBorder;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(gx, gy, gw, gh);
+      const br = 22;
+      ctx.strokeStyle = st.isOverRev || st.brkIntensity > 0.5 ? pal.danger : pal.primary;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy + br); ctx.lineTo(gx, gy); ctx.lineTo(gx + br, gy);
+      ctx.moveTo(gx + gw - br, gy); ctx.lineTo(gx + gw, gy); ctx.lineTo(gx + gw, gy + br);
+      ctx.moveTo(gx + gw, gy + gh - br); ctx.lineTo(gx + gw, gy + gh); ctx.lineTo(gx + gw - br, gy + gh);
+      ctx.moveTo(gx + br, gy + gh); ctx.lineTo(gx, gy + gh); ctx.lineTo(gx, gy + gh - br);
+      ctx.stroke();
+    }
+
+    const gearScanA = theme.chrome.scanlineAlpha || 0;
+    if (gearScanA > 0 && (gearStyle === 'halo-box' || gearStyle === 'monolith-plate')) {
+      ctx.fillStyle = `rgba(0, 0, 0, ${gearScanA})`;
+      for (let sy = gy; sy < gy + gh; sy += 4) ctx.fillRect(gx, sy, gw, 1.5);
+    }
+
+    const gearHdrCol = gearStyle === 'stencil-block' ? '#0A1638' : pal.textDim;
+    const gearSubCol = gearStyle === 'stencil-block' ? '#0A1638' : pal.primary;
+    this.drawHudText(ctx, theme.copy.gearTitleEn, gx + (gearStyle === 'slash-plate' ? 24 : 12), gy + 22, {
+      font: typ.labelFont || typ.numericFont,
+      size: 14,
+      scaleX: 1,
+      color: gearHdrCol,
+      weight: '700',
+      halo: gearStyle !== 'stencil-block',
+    });
+    this.drawHudText(ctx, localizeThemeCopy(theme.copy.gearTitleZh, config), gx + (gearStyle === 'slash-plate' ? 24 : 12), gy + 42, {
+      font: typ.labelFont || typ.kanjiFont,
+      size: 16,
+      scaleX: typ.labelFont ? 0.96 : typ.kanjiScaleX,
+      color: gearSubCol,
+      weight: '800',
+      halo: gearStyle !== 'stencil-block',
+    });
+
+    const gearStr = frame.gear > 0 ? String(frame.gear) : hasGear ? 'N' : '-';
+    const popFactor = frame.sinceShiftSec < 0.22 ? 1 + 0.16 * (1 - frame.sinceShiftSec / 0.22) : 1.0;
+    const gearFillColor = gearStyle === 'stencil-block'
+      ? (st.isOverRev ? '#FFFFFF' : '#0A1638')
+      : st.isOverRev
+        ? '#FFF2F2'
+        : isDownshiftPop
+          ? pal.accentWarm
+          : isUpshiftWave && shiftP < 0.35
+            ? '#FFFFFF'
+            : (isLightGear ? '#0A1638' : pal.primary);
+    const gearGlowColor = st.isOverRev ? pal.danger : gearFillColor;
+    const gearFont = typ.gearFont || typ.kanjiFont;
+    const gearSize = gearStyle === 'reticle-ring' ? 168 : (typ.gearFont ? 210 : 190);
+
+    ctx.save();
+    ctx.translate(gx + gw / 2, gy + gh * (gearStyle === 'reticle-ring' ? 0.545 : 0.55));
+    ctx.scale(popFactor * (typ.gearFont ? 1.0 : 0.9), popFactor);
+    ctx.font = `900 ${gearSize}px ${gearFont}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    if (gearStyle !== 'stencil-block') {
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(0, 4, 12, 0.88)';
+      ctx.strokeText(gearStr, 0, 0);
+      ctx.shadowColor = gearGlowColor;
+      ctx.shadowBlur = (st.isOverRev ? 28 : 18) * gs * boostGlow;
+    }
+    ctx.fillStyle = gearFillColor;
+    ctx.fillText(gearStr, 0, 0);
+    ctx.restore();
+
+    this.drawHudText(ctx, localizeThemeCopy(theme.copy.gearUnitTag, config), gx + (gearStyle === 'slash-plate' ? 18 : 10), gy + gh - 12, {
+      font: typ.labelFont || typ.kanjiFont,
+      size: 13,
+      scaleX: 0.94,
+      color: gearHdrCol,
+      weight: '800',
+      halo: gearStyle !== 'stencil-block',
+    });
+    if (theme.chrome.showSync !== false) {
+      const syncOver = Boolean(frame.syncOverdrive || frame.syncPct >= 100);
+      this.drawHudText(ctx, `SYNC ${frame.syncPct.toFixed(1)}%`, gx + gw - 10, gy + gh - 12, {
+        font: typ.numericFont,
+        size: syncOver ? 16 : 15,
+        scaleX: 0.98,
+        color: gearStyle === 'stencil-block' ? '#0A1638' : (syncOver ? '#FFFFFF' : pal.primaryBright),
+        align: 'right',
+        weight: '700',
+        halo: gearStyle !== 'stencil-block',
+      });
+    }
+    ctx.restore();
   }
 }

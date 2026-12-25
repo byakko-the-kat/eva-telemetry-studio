@@ -10,6 +10,11 @@ const videoEl = document.getElementById('videoEl');
 const demoBgCanvas = document.getElementById('demoBgCanvas');
 const demoBgCtx = demoBgCanvas ? demoBgCanvas.getContext('2d') : null;
 let hudCanvas = document.getElementById('hudCanvas');
+const stageFrame = document.getElementById('stageFrame');
+const verticalControls = document.getElementById('verticalControls');
+const verticalPanField = document.getElementById('verticalPanField');
+const verticalPanSlider = document.getElementById('verticalPanSlider');
+const verticalPanVal = document.getElementById('verticalPanVal');
 // Full native 1920x1080 preview matching Backend Skia export 1:1 in sharpness
 // (runs at silky 60fps thanks to axis-aligned offscreen panel caching & zero-MSAA WebGL visor warp!)
 const hudSourceCanvas = document.createElement('canvas');
@@ -440,6 +445,9 @@ const config = {
   tempUnit: savedPrefs.tempUnit === 'f' ? 'f' : 'c',
   opacity: savedPrefs.opacity ?? 0.95,
   mountPreset: savedPrefs.mountPreset || 'helmet',
+  aspectRatio: savedPrefs.aspectRatio === '9:16' ? '9:16' : '16:9',
+  verticalFit: savedPrefs.verticalFit === 'letterbox' ? 'letterbox' : 'crop',
+  verticalPan: Number.isFinite(savedPrefs.verticalPan) ? savedPrefs.verticalPan : 0,
   hudScale: savedPrefs.hudScale ?? 100,
   topOffsetY: savedPrefs.topOffsetY ?? 0,
   bottomOffsetY: savedPrefs.bottomOffsetY ?? 0,
@@ -499,6 +507,9 @@ function flushSavePrefs() {
         tempUnit: config.tempUnit,
         opacity: config.opacity,
         mountPreset: config.mountPreset,
+        aspectRatio: config.aspectRatio,
+        verticalFit: config.verticalFit,
+        verticalPan: config.verticalPan,
         hudScale: config.hudScale,
         topOffsetY: config.topOffsetY,
         bottomOffsetY: config.bottomOffsetY,
@@ -972,7 +983,8 @@ function updateFooterSummary() {
   const nativeFps = currentPayload?.video?.fps;
   const nativeFpsStr = nativeFps ? `${nativeFps.toFixed(2).replace(/\.00$/, '')}fps` : t().fpsNativePrefix;
   const fpsTxt = fpsModeSelect.value === '30' ? '30fps' : nativeFpsStr;
-  footerSummary.textContent = `${rangeTxt} · ${codecTxt} ${fpsTxt}`;
+  const aspectTxt = config.aspectRatio === '9:16' ? '9:16 · ' : '';
+  footerSummary.textContent = `${aspectTxt}${rangeTxt} · ${codecTxt} ${fpsTxt}`;
   updateScrubRangeMarkers();
   if (config.previewOutro && isMediaPaused()) {
     scheduleRender();
@@ -1405,15 +1417,23 @@ async function enqueueCurrentRender() {
     return;
   }
 
+  const isVertical = config.aspectRatio === '9:16';
+  const rawName = outputNameInput.value.trim() || `EVA_HUD_${Date.now()}.mp4`;
+  const finalOutName =
+    isVertical && !/9x16|vertical|reels/i.test(rawName)
+      ? rawName.replace(/(\.mp4)?$/i, '_9x16.mp4')
+      : rawName;
+
   const jobSpec = {
     projectId: activeProjectId,
     themeId: config.themeId,
     themeSnapshot: structuredClone(getActiveTheme()),
     startSec,
     endSec,
+    ...(isVertical ? { width: 1080, height: 1920 } : {}),
     codec: codecSelect.value,
     fpsMode: fpsModeSelect.value,
-    outputName: outputNameInput.value.trim() || `EVA_HUD_${Date.now()}.mp4`,
+    outputName: finalOutName,
     config: structuredClone({
       ...config,
       previewAlert: false,
@@ -2525,6 +2545,7 @@ async function init() {
   chkSpatialMap3d.checked = config.spatialMap3d;
   chkSpatialDepthGhost.checked = config.spatialDepthGhost;
   syncMountUI();
+  syncAspectRatioUI();
   chkThermalMap.checked = config.thermalMap;
   chkSectors.checked = config.showSectors;
   redlineInput.value = String(config.redlineRpm);
@@ -2922,6 +2943,80 @@ if (tourCloseBtn) tourCloseBtn.addEventListener('click', () => closeTour(true));
 if (tourSkipBtn) tourSkipBtn.addEventListener('click', () => closeTour(true));
 if (tourPrevBtn) tourPrevBtn.addEventListener('click', () => advanceTour(-1));
 if (tourNextBtn) tourNextBtn.addEventListener('click', () => advanceTour(1));
+
+// ===== 16:9 / 9:16 ASPECT RATIO & VERTICAL FRAMING CONTROLS =====
+function syncAspectRatioUI() {
+  const isVert = config.aspectRatio === '9:16';
+  const targetW = isVert ? 1080 : 1920;
+  const targetH = isVert ? 1920 : 1080;
+
+  if (hudSourceCanvas.width !== targetW || hudSourceCanvas.height !== targetH) {
+    hudSourceCanvas.width = targetW;
+    hudSourceCanvas.height = targetH;
+  }
+  if (hudCanvas.width !== targetW || hudCanvas.height !== targetH) {
+    hudCanvas.width = targetW;
+    hudCanvas.height = targetH;
+  }
+
+  if (stageFrame) {
+    stageFrame.classList.toggle('is-vertical', isVert);
+    stageFrame.dataset.vfit = config.verticalFit;
+    stageFrame.style.setProperty('--vpan', `${50 + (Number(config.verticalPan) || 0)}%`);
+  }
+
+  document.querySelectorAll('.aspect-btn').forEach((btn) => {
+    const active = btn.dataset.aspect === config.aspectRatio;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  if (verticalControls) verticalControls.hidden = !isVert;
+  document.querySelectorAll('[data-vfit]').forEach((btn) => {
+    const active = btn.dataset.vfit === config.verticalFit;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  if (verticalPanField) verticalPanField.hidden = config.verticalFit !== 'crop';
+  if (verticalPanSlider) {
+    verticalPanSlider.value = String(config.verticalPan);
+    syncRangeCss(verticalPanSlider);
+  }
+  if (verticalPanVal) {
+    const v = Number(config.verticalPan) || 0;
+    verticalPanVal.textContent = `${v > 0 ? '+' : ''}${v}%`;
+  }
+  updateFooterSummary();
+}
+
+document.querySelectorAll('.aspect-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const next = btn.dataset.aspect === '9:16' ? '9:16' : '16:9';
+    if (config.aspectRatio === next) return;
+    config.aspectRatio = next;
+    syncAspectRatioUI();
+    savePrefs();
+    scheduleRender();
+  });
+});
+
+document.querySelectorAll('[data-vfit]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    config.verticalFit = btn.dataset.vfit === 'letterbox' ? 'letterbox' : 'crop';
+    syncAspectRatioUI();
+    savePrefs();
+    scheduleRender();
+  });
+});
+
+if (verticalPanSlider) {
+  verticalPanSlider.addEventListener('input', () => {
+    config.verticalPan = parseInt(verticalPanSlider.value, 10) || 0;
+    syncAspectRatioUI();
+    savePrefs();
+    scheduleRender();
+  });
+}
 
 window.addEventListener('resize', () => {
   if (tourActive) renderTourStep();

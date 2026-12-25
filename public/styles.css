@@ -189,6 +189,42 @@ body {
   background: color-mix(in srgb, var(--brand) 12%, var(--void));
 }
 
+.aspect-switch {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  border: 1px solid var(--line-strong);
+  background: var(--void);
+  overflow: hidden;
+  flex: none;
+}
+
+.aspect-btn {
+  height: 100%;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: "DIN Alternate", "SF Mono", monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.aspect-btn + .aspect-btn {
+  border-left: 1px solid var(--line);
+}
+
+.aspect-btn:hover {
+  color: var(--text);
+}
+
+.aspect-btn.active {
+  background: color-mix(in srgb, var(--brand) 20%, var(--console));
+  color: var(--brand);
+}
+
 .btn-import {
   height: 30px;
   padding: 0 11px;
@@ -290,8 +326,30 @@ body {
   overflow: hidden;
 }
 
-.stage-frame video,
-.stage-frame canvas {
+.stage-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.stage-frame.is-vertical {
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--brand) 7%, #04070d) 0%, #020306 72%);
+  padding: 8px 0;
+}
+
+.stage-frame.is-vertical .stage-viewport {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  aspect-ratio: 9 / 16;
+  background: #05070b;
+  box-shadow: 0 0 36px rgba(0, 0, 0, 0.85), 0 0 0 1px var(--line-strong);
+}
+
+.stage-viewport video,
+.stage-viewport canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -299,8 +357,25 @@ body {
   object-fit: contain;
 }
 
-.stage-frame canvas {
+.stage-frame.is-vertical[data-vfit="crop"] .stage-viewport video {
+  object-fit: cover;
+  object-position: var(--vpan, 50%) 50%;
+}
+
+.stage-viewport canvas {
   pointer-events: none;
+}
+
+.vertical-fit-bar {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.vertical-fit-bar .preset-btn {
+  height: auto;
+  min-height: 30px;
+  padding: 5px 8px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 /* Restrained Entry-Plug Optical Corner Brackets */

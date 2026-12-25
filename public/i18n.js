@@ -212,6 +212,12 @@ export const I18N = {
     tourStep5Title: '加入背景多執行緒渲染隊列',
     tourStep5Body: '選好導出範圍（最佳單圈／自訂區間／完整影片）後點擊「+ 加入背景渲染隊列」。後端會凍結當下參數並用 Skia + FFmpeg 極速渲染，過程中可繼續調整或排入多支影片。',
     tourStep5Tip: '提示：渲染完成後可直接點擊檔名播放成片，或一鍵打開輸出資料夾。',
+    aspect169Title: '橫屏 16:9（1920×1080 標準賽道影片）',
+    aspect916Title: '豎屏 9:16（1080×1920 Reels / Shorts / 小紅書）',
+    secVertical: '9:16 豎屏短片構圖',
+    vfitCrop: '沉浸滿屏裁切',
+    vfitLetterbox: '完整 16:9 視窗',
+    lblVerticalPan: '水平取景平移',
   },
 
   'zh-Hans': {
@@ -405,6 +411,12 @@ export const I18N = {
     tourStep5Title: '加入后台多线程渲染队列',
     tourStep5Body: '选好导出范围（最佳单圈／自定区间／完整视频）后点击「+ 加入后台渲染队列」。后端会冻结当前参数并用 Skia + FFmpeg 极速渲染，过程中可继续编辑或排队导出多条视频。',
     tourStep5Tip: '提示：渲染完成后可直接点击文件名播放成片，或一键打开输出文件夹。',
+    aspect169Title: '横屏 16:9（1920×1080 标准赛道视频）',
+    aspect916Title: '竖屏 9:16（1080×1920 Reels / Shorts / 小红书）',
+    secVertical: '9:16 竖屏短片构图',
+    vfitCrop: '沉浸满屏裁切',
+    vfitLetterbox: '完整 16:9 视窗',
+    lblVerticalPan: '水平取景平移',
   },
 
   en: {
@@ -598,6 +610,12 @@ export const I18N = {
     tourStep5Title: 'Render in the background queue',
     tourStep5Body: 'Choose Best Lap, Custom IN → OUT, or Full Session and click "+ Add to Render Queue". Studio freezes your active settings and renders via multi-threaded Skia + FFmpeg while you keep editing.',
     tourStep5Tip: 'Tip: Click any completed job to play the exported MP4 or reveal it in your folder.',
+    aspect169Title: 'Landscape 16:9 (1920×1080 Standard Track Video)',
+    aspect916Title: 'Portrait 9:16 (1080×1920 Reels / TikTok / Shorts)',
+    secVertical: '9:16 Vertical Framing',
+    vfitCrop: 'Full Crop',
+    vfitLetterbox: '16:9 Window',
+    lblVerticalPan: 'Horizontal Pan',
   },
 
   ja: {
@@ -791,6 +809,12 @@ export const I18N = {
     tourStep5Title: 'マルチスレッド・バックグラウンド書き出し',
     tourStep5Body: '出力範囲（ベストラップ／指定区間／フル映像）を選び「+ 書き出しキューに追加」を押すだけ。現在の設定を固定して Skia + FFmpeg で高速出力し、編集中も複数クリップをキュー登録できます。',
     tourStep5Tip: 'ヒント：完了後はファイル名クリックで即再生、または出力フォルダを直接開けます。',
+    aspect169Title: '横画面 16:9（1920×1080 通常サーキット映像）',
+    aspect916Title: '縦画面 9:16（1080×1920 Reels / Shorts / TikTok）',
+    secVertical: '9:16 縦動画フレーミング',
+    vfitCrop: 'フル画面クロップ',
+    vfitLetterbox: '16:9 全体表示',
+    lblVerticalPan: '左右パン位置',
   },
 
   ko: {
@@ -984,6 +1008,12 @@ export const I18N = {
     tourStep5Title: '백그라운드 멀티스레드 렌더 대기열',
     tourStep5Body: '내보내기 범위(베스트 랩 / 지정 구간 / 전체 영상)를 선택하고 "+ 렌더 대기열 추가"를 누르세요. 현재 설정을 고정한 채 Skia + FFmpeg로 백그라운드 렌더링하므로 작업 중에도 여러 클립을 예약할 수 있습니다.',
     tourStep5Tip: '팁: 완료된 항목을 클릭해 완성 영상을 바로 재생하거나 출력 폴더를 열 수 있습니다.',
+    aspect169Title: '가로 16:9 (1920×1080 일반 서킷 영상)',
+    aspect916Title: '세로 9:16 (1080×1920 Reels / Shorts / TikTok)',
+    secVertical: '9:16 세로 영상 구도',
+    vfitCrop: '풀스크린 크롭',
+    vfitLetterbox: '전체 16:9 창',
+    lblVerticalPan: '좌우 프레이밍 이동',
   },
 };
 

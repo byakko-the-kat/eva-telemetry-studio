@@ -38,6 +38,9 @@ function parseArgs(argv) {
     coolantWarnC: 98,
     coolantAlertC: 105,
     combatFx: true,
+    aspectRatio: '16:9',
+    verticalFit: 'crop',
+    verticalPan: 0,
     out: 'EVA_CLI_Export.mp4',
   };
   for (let i = 2; i < argv.length; i++) {
@@ -48,6 +51,9 @@ function parseArgs(argv) {
     else if (k === '--full') args.rangeMode = 'full';
     else if (k === '--theme') args.theme = argv[++i];
     else if (k === '--backdrop') args.backdrop = argv[++i];
+    else if (k === '--aspect') args.aspectRatio = argv[++i] === '9:16' ? '9:16' : '16:9';
+    else if (k === '--vertical-fit') args.verticalFit = argv[++i] === 'letterbox' ? 'letterbox' : 'crop';
+    else if (k === '--vertical-pan') args.verticalPan = parseFloat(argv[++i]) || 0;
     else if (k === '--sway') args.gSwayIntensity = parseFloat(argv[++i]);
     else if (k === '--curve') args.visorCurve = parseFloat(argv[++i]);
     else if (k === '--ca') args.visorCA = parseFloat(argv[++i]);
@@ -208,6 +214,9 @@ async function main() {
         redlineRpm: vbo.meta?.suggestedRedlineRpm || 6500,
         coolantWarnC: opts.coolantWarnC,
         coolantAlertC: opts.coolantAlertC,
+        aspectRatio: opts.aspectRatio,
+        verticalFit: opts.verticalFit,
+        verticalPan: opts.verticalPan,
       },
     });
   });
