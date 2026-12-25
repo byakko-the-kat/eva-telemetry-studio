@@ -1271,20 +1271,45 @@ clearQueueBtn.addEventListener('click', async () => {
   }
 });
 
-window.addEventListener('keydown', (e) => {
-  if (importDialog.open) return;
-  if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(document.activeElement?.tagName)) return;
-  if (e.code === 'Space') {
-    e.preventDefault();
-    playBtn.click();
-  } else if (e.code === 'ArrowLeft') {
-    e.preventDefault();
-    stepBackBtn.click();
-  } else if (e.code === 'ArrowRight') {
-    e.preventDefault();
-    stepFwdBtn.click();
-  }
-});
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (importDialog.open) return;
+    const active = document.activeElement;
+    const tag = active?.tagName;
+    const inputType = tag === 'INPUT' ? (active.type || 'text').toLowerCase() : '';
+    const isTextEntry =
+      tag === 'TEXTAREA' ||
+      tag === 'SELECT' ||
+      active?.isContentEditable ||
+      (tag === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(inputType));
+
+    if (isTextEntry) return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      e.stopPropagation();
+      // Blur clicked buttons/checkboxes so releasing Space can never re-trigger them
+      if (tag === 'BUTTON' || inputType === 'checkbox' || inputType === 'radio') {
+        active.blur();
+      }
+      if (videoEl.paused) {
+        videoEl.play().catch(() => {
+          playBtn.textContent = '▶ 播放';
+        });
+      } else {
+        videoEl.pause();
+      }
+    } else if (e.code === 'ArrowLeft' && inputType !== 'range') {
+      e.preventDefault();
+      stepBackBtn.click();
+    } else if (e.code === 'ArrowRight' && inputType !== 'range') {
+      e.preventDefault();
+      stepFwdBtn.click();
+    }
+  },
+  { capture: true }
+);
 
 async function init() {
   backdropSelect.value = config.backdrop;
