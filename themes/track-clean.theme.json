@@ -27,17 +27,27 @@
     "reticle": "rgba(255, 255, 255, 0.18)"
   },
   "typography": {
-    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", serif",
+    "kanjiFont": "\"DIN Condensed\", \"Barlow Condensed\", \"PingFang TC\", \"Noto Sans TC\", sans-serif",
     "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
     "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
-    "kanjiScaleX": 0.85
+    "gearFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
+    "labelFont": "\"PingFang TC\", \"Hiragino Sans\", \"DIN Alternate\", sans-serif",
+    "kanjiScaleX": 0.94
   },
   "chrome": {
     "backdrop": "none",
     "showNervMark": false,
     "showReticle": false,
-    "glowStrength": 0.55,
-    "combatFx": true
+    "showSync": false,
+    "glowStrength": 0.35,
+    "combatFx": true,
+    "floatingScrim": true,
+    "depthGhostAlpha": 0.0,
+    "rpmBarStyle": "segments",
+    "rpmBaseColor": "#38BDF8",
+    "gearStyle": "halo-box",
+    "magiShape": "card-clean",
+    "reticleStyle": "none"
   },
   "motion": {
     "gSwayEnabled": true,
@@ -79,6 +89,27 @@
       "建議升檔"
     ],
     "emergencyTitle": "TEMP ALERT",
-    "emergencySub": "COOLANT OVERHEAT WARNING"
+    "emergencySub": "COOLANT OVERHEAT WARNING",
+    "emergencyKicker": "TELEMETRY // THERMAL ALERT",
+    "verdictCaution": [
+      "THERMAL",
+      "ALERT",
+      "CAUTION"
+    ],
+    "verdictWarn": [
+      "TEMP",
+      "WARN",
+      "WARNING"
+    ],
+    "verdictOk": [
+      "VITALS",
+      "OK",
+      "NORMAL"
+    ],
+    "magiNodes": [
+      "COOLANT",
+      "INTAKE",
+      "LOAD"
+    ]
   }
 }

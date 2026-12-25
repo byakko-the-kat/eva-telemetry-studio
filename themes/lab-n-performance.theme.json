@@ -1,0 +1,123 @@
+{
+  "id": "lab-n-performance",
+  "name": "[LAB] HYUNDAI N // TRACK MODE",
+  "description": "Factory Hyundai N Performance Blue & Active Red TCR broadcast telemetry overlay built specifically for Elantra N track days.",
+  "author": "EVA Design Lab",
+  "version": "0.1.0-lab",
+  "unitNumber": "N",
+  "defaultPilotLabel": "HYUNDAI N // TRACK MODE",
+  "palette": {
+    "primary": "#4AB4E8",
+    "primaryBright": "#F5FAFF",
+    "secondary": "#0B5FD6",
+    "accentWarm": "#FF5A1F",
+    "accentYellow": "#FFB020",
+    "danger": "#FF1E32",
+    "magiOk": "#1DE986",
+    "magiWarn": "#FFB020",
+    "throttle": "#1DE986",
+    "brake": "#FF1E32",
+    "panelBg": "rgba(7, 13, 22, 0.80)",
+    "panelBorder": "rgba(74, 180, 232, 0.56)",
+    "hexStroke": "rgba(74, 180, 232, 0.08)",
+    "unlitSeg": "rgba(255, 255, 255, 0.14)",
+    "textDim": "rgba(218, 232, 246, 0.88)",
+    "nervColor": "#FF1E32",
+    "badgeBg": "#4AB4E8",
+    "reticle": "rgba(74, 180, 232, 0.28)"
+  },
+  "typography": {
+    "kanjiFont": "\"DIN Condensed\", \"Barlow Condensed\", \"PingFang TC\", \"Noto Sans TC\", sans-serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
+    "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
+    "gearFont": "\"DIN Condensed\", \"Barlow Condensed\", sans-serif",
+    "labelFont": "\"PingFang TC\", \"Hiragino Sans\", \"DIN Alternate\", sans-serif",
+    "kanjiScaleX": 0.96
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": false,
+    "showReticle": false,
+    "showSync": false,
+    "combatFx": true,
+    "glowStrength": 0.30,
+    "floatingScrim": true,
+    "depthGhostAlpha": 0.0,
+    "rpmBarStyle": "chevron",
+    "rpmBaseColor": "#4AB4E8",
+    "gearStyle": "slash-plate",
+    "magiShape": "card-clean",
+    "reticleStyle": "none",
+    "scanlineAlpha": 0.0,
+    "plateTheme": "dark",
+    "hazardColors": [
+      "#0A101A",
+      "#FF1E32",
+      "#FFFFFF",
+      "#00A8E8"
+    ]
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 36,
+    "swayY": 26,
+    "rollDeg": 2.4,
+    "zoomScale": 0.038,
+    "vibrationPx": 1.8,
+    "parallax": {
+      "reticle": 0.45,
+      "mid": 1.0,
+      "near": 1.5
+    }
+  },
+  "copy": {
+    "magiHeader": "N PERFORMANCE // ENGINE VITALS",
+    "magiNodes": [
+      "ECT",
+      "IAT",
+      "LOAD"
+    ],
+    "gearTitleEn": "8DCT GEAR",
+    "gearTitleZh": "變速檔位",
+    "gearUnitTag": "N GRIN CONTROL",
+    "mapPrefix": "CIRCUIT",
+    "statusStandby": [
+      "PIT LANE",
+      "維修區待機"
+    ],
+    "statusNormal": [
+      "N CUSTOM 1 ACTIVE",
+      "賽道模式運行"
+    ],
+    "statusFullThrottle": [
+      "FULL BOOST",
+      "全增壓輸出"
+    ],
+    "statusHardBraking": [
+      "MAX BRAKING",
+      "全力制動"
+    ],
+    "statusOverRev": [
+      "SHIFT NOW",
+      "紅線升檔"
+    ],
+    "emergencyTitle": "OVERHEAT",
+    "emergencySub": "COOLANT TEMP HIGH",
+    "emergencyKicker": "N TELEMETRY // THERMAL ALERT",
+    "verdictCaution": [
+      "THERMAL",
+      "ALERT",
+      "CAUTION"
+    ],
+    "verdictWarn": [
+      "TEMP",
+      "HIGH",
+      "WARNING"
+    ],
+    "verdictOk": [
+      "TRACK",
+      "READY",
+      "OPTIMAL"
+    ]
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "id": "lab-eva08-mari",
+  "name": "[LAB] 捌號機・狙擊 (EVA-08β MARI)",
+  "description": "High-contrast Acid Cerise Magenta & Porcelain Rose-White sniper avionics HUD with converging Twin-Blade shift lights & targeting reticle gear ring.",
+  "author": "EVA Design Lab",
+  "version": "0.1.0-lab",
+  "unitNumber": "08",
+  "defaultPilotLabel": "EVA-08β 捌號機 // PILOT",
+  "palette": {
+    "primary": "#FF3B8D",
+    "primaryBright": "#FFF3F8",
+    "secondary": "#7B8CFF",
+    "accentWarm": "#FF9828",
+    "accentYellow": "#FFE34D",
+    "danger": "#FF1A3C",
+    "magiOk": "#00E5B4",
+    "magiWarn": "#FFBE3D",
+    "throttle": "#00E5B4",
+    "brake": "#FF2454",
+    "panelBg": "rgba(16, 9, 22, 0.72)",
+    "panelBorder": "rgba(255, 59, 141, 0.56)",
+    "hexStroke": "rgba(255, 59, 141, 0.12)",
+    "unlitSeg": "rgba(255, 243, 248, 0.15)",
+    "textDim": "rgba(246, 222, 238, 0.84)",
+    "nervColor": "#FF3B8D",
+    "badgeBg": "rgba(218, 28, 108, 0.90)",
+    "reticle": "rgba(255, 59, 141, 0.42)"
+  },
+  "typography": {
+    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
+    "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
+    "gearFont": "\"DIN Condensed\", \"Barlow Condensed\", sans-serif",
+    "labelFont": "\"PingFang TC\", \"Hiragino Sans\", \"DIN Alternate\", sans-serif",
+    "kanjiScaleX": 0.88
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": true,
+    "showReticle": true,
+    "showSync": true,
+    "combatFx": true,
+    "glowStrength": 0.50,
+    "floatingScrim": true,
+    "depthGhostAlpha": 0.10,
+    "rpmBarStyle": "twin-blade",
+    "rpmBaseColor": "#FF3B8D",
+    "gearStyle": "reticle-ring",
+    "magiShape": "octagon",
+    "reticleStyle": "crosshair",
+    "scanlineAlpha": 0.04,
+    "plateTheme": "dark",
+    "hazardColors": [
+      "#1A0B16",
+      "#FF2E88",
+      "#FFFFFF",
+      "#FFE34D"
+    ]
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 52,
+    "swayY": 38,
+    "rollDeg": 3.4,
+    "zoomScale": 0.056,
+    "vibrationPx": 2.8,
+    "parallax": {
+      "reticle": 0.45,
+      "mid": 1.0,
+      "near": 1.65
+    }
+  },
+  "copy": {
+    "magiHeader": "EVA-08β // OPTICS & VITALS",
+    "magiNodes": [
+      "OPTICS·01",
+      "THERMAL·02",
+      "OUTPUT·03"
+    ],
+    "gearTitleEn": "RANGE GEAR",
+    "gearTitleZh": "照準檔位",
+    "gearUnitTag": "UNIT-08β",
+    "mapPrefix": "SNIPER ZONE",
+    "statusStandby": [
+      "STANDBY",
+      "射撃待機"
+    ],
+    "statusNormal": [
+      "TARGET LOCK-ON",
+      "照準安定"
+    ],
+    "statusFullThrottle": [
+      "FULL INTERCEPT",
+      "全開突破"
+    ],
+    "statusHardBraking": [
+      "RAPID DECEL",
+      "緊急減速"
+    ],
+    "statusOverRev": [
+      "CRITICAL SHOT",
+      "臨界射撃"
+    ],
+    "emergencyTitle": "強制冷却",
+    "emergencySub": "水溫臨界 OVERHEAT",
+    "emergencyKicker": "UNIT-08β // THERMAL LOCK"
+  }
+}

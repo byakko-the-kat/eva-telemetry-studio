@@ -1,0 +1,108 @@
+{
+  "id": "lab-seele-monolith",
+  "name": "[LAB] SEELE // SOUND ONLY (黑曜石碑)",
+  "description": "Brutalist obsidian monolith HUD with ritual brass gold, bone parchment ink & surgical crimson — quiet normal state, razor-sharp editorial drama.",
+  "author": "EVA Design Lab",
+  "version": "0.1.0-lab",
+  "unitNumber": "01",
+  "defaultPilotLabel": "SEELE 01 // SOUND ONLY",
+  "palette": {
+    "primary": "#F2ECE4",
+    "primaryBright": "#FFFFFF",
+    "secondary": "#C8A456",
+    "accentWarm": "#E05A24",
+    "accentYellow": "#C8A456",
+    "danger": "#D91A22",
+    "magiOk": "#68A88C",
+    "magiWarn": "#D89A32",
+    "throttle": "#C8A456",
+    "brake": "#D91A22",
+    "panelBg": "rgba(8, 7, 10, 0.94)",
+    "panelBorder": "rgba(200, 164, 86, 0.56)",
+    "hexStroke": "rgba(200, 164, 86, 0.08)",
+    "unlitSeg": "rgba(242, 236, 228, 0.14)",
+    "textDim": "rgba(224, 212, 186, 0.78)",
+    "nervColor": "#D91A22",
+    "badgeBg": "rgba(18, 14, 16, 0.94)",
+    "reticle": "rgba(200, 164, 86, 0.34)"
+  },
+  "typography": {
+    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",
+    "monoFont": "\"SF Mono\", \"DIN Alternate\", \"Menlo\", monospace",
+    "gearFont": "\"DIN Condensed\", \"Barlow Condensed\", sans-serif",
+    "labelFont": "\"SF Mono\", \"DIN Alternate\", \"PingFang TC\", monospace",
+    "kanjiScaleX": 0.78
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": false,
+    "showReticle": true,
+    "showSync": true,
+    "combatFx": true,
+    "glowStrength": 0.16,
+    "floatingScrim": true,
+    "depthGhostAlpha": 0.04,
+    "rpmBarStyle": "crt-ticks",
+    "rpmBaseColor": "#C8A456",
+    "gearStyle": "monolith-plate",
+    "magiShape": "pillar",
+    "reticleStyle": "crosshair",
+    "scanlineAlpha": 0.12,
+    "plateTheme": "dark",
+    "hazardColors": [
+      "#08060A",
+      "#C8161D",
+      "#F2ECE4",
+      "#C8A456"
+    ]
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 42,
+    "swayY": 32,
+    "rollDeg": 2.8,
+    "zoomScale": 0.048,
+    "vibrationPx": 2.2,
+    "parallax": {
+      "reticle": 0.45,
+      "mid": 1.0,
+      "near": 1.5
+    }
+  },
+  "copy": {
+    "magiHeader": "SEELE COUNCIL // SOUND ONLY",
+    "magiNodes": [
+      "MONOLITH·01",
+      "MONOLITH·02",
+      "MONOLITH·03"
+    ],
+    "gearTitleEn": "STAGE",
+    "gearTitleZh": "階段",
+    "gearUnitTag": "COVENANT 01",
+    "mapPrefix": "SECTOR",
+    "statusStandby": [
+      "SOUND ONLY",
+      "沉黙待機"
+    ],
+    "statusNormal": [
+      "CEREMONY ACTIVE",
+      "契約進行中"
+    ],
+    "statusFullThrottle": [
+      "FINAL STAGE",
+      "全力執行"
+    ],
+    "statusHardBraking": [
+      "FORCE HALT",
+      "強制制動"
+    ],
+    "statusOverRev": [
+      "THRESHOLD",
+      "限界超越"
+    ],
+    "emergencyTitle": "非常事態",
+    "emergencySub": "熱限界異常 OVERHEAT",
+    "emergencyKicker": "SEELE // COVENANT BREACH"
+  }
+}

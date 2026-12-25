@@ -1,0 +1,123 @@
+{
+  "id": "lab-jdm-90s-vfd",
+  "name": "[LAB] 90s JDM // VFD CLUSTER (復古螢光)",
+  "description": "AE86 / S2000 AP1 Vacuum Fluorescent Display telemetry HUD with smoked acrylic bezel, emerald-to-amber-to-coral tach ticks & subtle CRT scanlines.",
+  "author": "EVA Design Lab",
+  "version": "0.1.0-lab",
+  "unitNumber": "86",
+  "defaultPilotLabel": "TOUGE // DIGITAL VFD CLUSTER",
+  "palette": {
+    "primary": "#FF9E1B",
+    "primaryBright": "#FFF0D4",
+    "secondary": "#29F2A5",
+    "accentWarm": "#FF6B1A",
+    "accentYellow": "#FFD84D",
+    "danger": "#FF2E38",
+    "magiOk": "#29F2A5",
+    "magiWarn": "#FF9E1B",
+    "throttle": "#29F2A5",
+    "brake": "#FF2E38",
+    "panelBg": "rgba(12, 10, 6, 0.82)",
+    "panelBorder": "rgba(255, 158, 27, 0.46)",
+    "hexStroke": "rgba(255, 158, 27, 0.08)",
+    "unlitSeg": "rgba(255, 158, 27, 0.13)",
+    "textDim": "rgba(255, 224, 178, 0.82)",
+    "nervColor": "#FF9E1B",
+    "badgeBg": "rgba(38, 24, 8, 0.92)",
+    "reticle": "rgba(41, 242, 165, 0.24)"
+  },
+  "typography": {
+    "kanjiFont": "\"DIN Alternate\", \"SF Mono\", \"PingFang TC\", monospace",
+    "numericFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
+    "monoFont": "\"SF Mono\", \"DIN Alternate\", \"Menlo\", monospace",
+    "gearFont": "\"DIN Alternate\", \"DIN Condensed\", monospace",
+    "labelFont": "\"SF Mono\", \"DIN Alternate\", \"PingFang TC\", monospace",
+    "kanjiScaleX": 0.94
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": false,
+    "showReticle": false,
+    "showSync": false,
+    "combatFx": true,
+    "glowStrength": 0.58,
+    "floatingScrim": true,
+    "depthGhostAlpha": 0.05,
+    "rpmBarStyle": "crt-ticks",
+    "rpmBaseColor": "#29F2A5",
+    "gearStyle": "halo-box",
+    "magiShape": "card-clean",
+    "reticleStyle": "none",
+    "scanlineAlpha": 0.10,
+    "plateTheme": "dark",
+    "hazardColors": [
+      "#120E06",
+      "#FF9E1B",
+      "#FFFFFF",
+      "#FF2E38"
+    ]
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 38,
+    "swayY": 28,
+    "rollDeg": 2.6,
+    "zoomScale": 0.042,
+    "vibrationPx": 2.2,
+    "parallax": {
+      "reticle": 0.45,
+      "mid": 1.0,
+      "near": 1.5
+    }
+  },
+  "copy": {
+    "magiHeader": "VFD TELEMETRY // 儀表監控",
+    "magiNodes": [
+      "WATER",
+      "INTAKE",
+      "LOAD"
+    ],
+    "gearTitleEn": "SHIFT POS",
+    "gearTitleZh": "檔位",
+    "gearUnitTag": "VFD-90S",
+    "mapPrefix": "COURSE",
+    "statusStandby": [
+      "IDLE",
+      "怠速待機"
+    ],
+    "statusNormal": [
+      "TIME ATTACK",
+      "計時模式"
+    ],
+    "statusFullThrottle": [
+      "WOT // FULL",
+      "全開加速"
+    ],
+    "statusHardBraking": [
+      "HARD BRAKE",
+      "重煞減速"
+    ],
+    "statusOverRev": [
+      "SHIFT LAMP",
+      "紅線警示"
+    ],
+    "emergencyTitle": "TEMP HIGH",
+    "emergencySub": "WATER TEMP WARNING",
+    "emergencyKicker": "CLUSTER // WARNING CHIME",
+    "verdictCaution": [
+      "CHECK",
+      "TEMP",
+      "WARNING"
+    ],
+    "verdictWarn": [
+      "HIGH",
+      "TEMP",
+      "CAUTION"
+    ],
+    "verdictOk": [
+      "SYS",
+      "NORM",
+      "OK"
+    ]
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "id": "lab-wille-wunder",
+  "name": "[LAB][DAY] WILLE // AAA WUNDER (白晝艦橋)",
+  "description": "Rebuild 3.0+1.0 WILLE light-mode opaque optical-white & cobalt bridge UI with Acid Volt Yellow stencil gear block — maximum daylight contrast.",
+  "author": "EVA Design Lab",
+  "version": "0.1.0-lab",
+  "unitNumber": "WL",
+  "defaultPilotLabel": "AAA WUNDER // WILLE FLEET",
+  "palette": {
+    "primary": "#1248E8",
+    "primaryBright": "#FFFFFF",
+    "secondary": "#D6FF00",
+    "accentWarm": "#FF5B00",
+    "accentYellow": "#D6FF00",
+    "danger": "#FF1F3A",
+    "magiOk": "#1248E8",
+    "magiWarn": "#FF5B00",
+    "throttle": "#1248E8",
+    "brake": "#FF1F3A",
+    "panelBg": "rgba(244, 247, 253, 0.90)",
+    "panelBorder": "rgba(18, 72, 232, 0.78)",
+    "hexStroke": "rgba(18, 72, 232, 0.10)",
+    "unlitSeg": "rgba(18, 72, 232, 0.24)",
+    "textDim": "rgba(222, 236, 255, 0.90)",
+    "textOnLight": "#1E3A8A",
+    "nervColor": "#1248E8",
+    "badgeBg": "#D6FF00",
+    "reticle": "rgba(214, 255, 0, 0.55)"
+  },
+  "typography": {
+    "kanjiFont": "\"Hiragino Sans\", \"PingFang TC\", \"Noto Sans TC\", sans-serif",
+    "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"Helvetica Neue\", sans-serif",
+    "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
+    "gearFont": "\"DIN Condensed\", \"Barlow Condensed\", \"Impact\", sans-serif",
+    "labelFont": "\"Hiragino Sans\", \"PingFang TC\", \"DIN Alternate\", sans-serif",
+    "kanjiScaleX": 0.94
+  },
+  "chrome": {
+    "backdrop": "none",
+    "showNervMark": false,
+    "showReticle": true,
+    "showSync": true,
+    "combatFx": true,
+    "glowStrength": 0.12,
+    "floatingScrim": true,
+    "depthGhostAlpha": 0.0,
+    "rpmBarStyle": "chevron",
+    "rpmBaseColor": "#1248E8",
+    "gearStyle": "stencil-block",
+    "magiShape": "card-clean",
+    "reticleStyle": "crosshair",
+    "scanlineAlpha": 0.0,
+    "plateTheme": "light",
+    "hazardColors": [
+      "#1248E8",
+      "#D6FF00",
+      "#FFFFFF",
+      "#D6FF00"
+    ]
+  },
+  "motion": {
+    "gSwayEnabled": true,
+    "swayX": 46,
+    "swayY": 34,
+    "rollDeg": 3.0,
+    "zoomScale": 0.052,
+    "vibrationPx": 2.4,
+    "parallax": {
+      "reticle": 0.45,
+      "mid": 1.0,
+      "near": 1.55
+    }
+  },
+  "copy": {
+    "magiHeader": "WILLE BRIDGE // 艦隊戰術連結",
+    "magiNodes": [
+      "E.S.U.·01",
+      "THERMAL·02",
+      "OUTPUT·03"
+    ],
+    "gearTitleEn": "THRUST STAGE",
+    "gearTitleZh": "推進檔位",
+    "gearUnitTag": "WUNDER-LINK",
+    "mapPrefix": "TACTICAL SECTOR",
+    "statusStandby": [
+      "DOCK STANDBY",
+      "艦隊待機"
+    ],
+    "statusNormal": [
+      "WUNDER LINK ACTIVE",
+      "推進系統正常"
+    ],
+    "statusFullThrottle": [
+      "FULL THRUST",
+      "全力推進"
+    ],
+    "statusHardBraking": [
+      "RETRO BRAKE",
+      "逆噴射制動"
+    ],
+    "statusOverRev": [
+      "CRITICAL OUTPUT",
+      "臨界到達"
+    ],
+    "emergencyTitle": "臨界警報",
+    "emergencySub": "冷卻系統異常 OVERHEAT",
+    "emergencyKicker": "WILLE ALERT // PATTERN BLUE"
+  }
+}

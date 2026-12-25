@@ -43,14 +43,26 @@ export const BASE_THEME = {
     kanjiFont: '"FOT-Matisse Pro", "FOT-マティス Pro", "Songti TC", "Hiragino Mincho ProN", serif',
     numericFont: '"DIN Condensed", "Barlow Condensed", "DIN Alternate", sans-serif',
     monoFont: '"DIN Alternate", "SF Mono", "Menlo", monospace',
+    gearFont: null,
+    labelFont: null,
     kanjiScaleX: 0.85,
   },
   chrome: {
     backdrop: 'none',
     showNervMark: true,
     showReticle: true,
+    showSync: true,
     combatFx: true,
     glowStrength: 1.0,
+    floatingScrim: true,
+    depthGhostAlpha: 0.14,
+    rpmBarStyle: 'segments',
+    gearStyle: 'halo-box',
+    magiShape: 'octagon',
+    reticleStyle: 'arcs',
+    scanlineAlpha: 0,
+    plateTheme: 'dark',
+    hazardColors: null,
   },
   motion: {
     gSwayEnabled: true,
@@ -78,6 +90,8 @@ export const BASE_THEME = {
     statusOverRev: ['OVER REV', '回轉數超過'],
     emergencyTitle: '非常事態',
     emergencySub: '冷卻液溫度異常 OVERHEAT',
+    emergencyKicker: null,
+    magiNodes: null,
   },
 };
 
@@ -620,8 +634,8 @@ export class EvaHudRenderer {
     if (halo) {
       ctx.save();
       ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(2.6, size * 0.088);
-      ctx.strokeStyle = 'rgba(0, 4, 10, 0.88)';
+      ctx.lineWidth = size <= 18 ? Math.max(1.1, size * 0.070) : Math.max(2.0, size * 0.082);
+      ctx.strokeStyle = typeof halo === 'string' ? halo : 'rgba(0, 4, 10, 0.86)';
       ctx.strokeText(text, 0, 0);
       ctx.restore();
     }
@@ -639,7 +653,7 @@ export class EvaHudRenderer {
     ctx.fillStyle = color;
     if (glow && glowStrength > 0) {
       ctx.shadowColor = glow;
-      ctx.shadowBlur = glowBlur * glowStrength;
+      ctx.shadowBlur = (size <= 17 ? Math.min(glowBlur, 4) : glowBlur) * glowStrength;
     }
     ctx.fillText(text, 0, 0);
     ctx.restore();
@@ -1285,33 +1299,58 @@ export class EvaHudRenderer {
   }
 
   renderCockpitReticle(ctx, frame, theme, opacity, brkIntensity) {
+    const style = theme.chrome.reticleStyle || 'arcs';
+    if (style === 'none') return;
     ctx.save();
     ctx.globalAlpha = opacity * 0.76;
     const strokeCol = brkIntensity > 0.35 ? theme.palette.danger : theme.palette.reticle;
     ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = brkIntensity > 0.35 ? 2.2 : 1.7;
+    ctx.lineWidth = brkIntensity > 0.35 ? 2.2 : 1.6;
 
     const pitchOff = Math.max(-44, Math.min(44, -frame.gLon * 36));
-    const r = 336;
-    const a1 = Math.PI * 0.83;
-    const a2 = -Math.PI * 0.17;
-
-    // Single batched stroke for both arcs, all 14 elevation ticks, and top yaw rail (17 strokes -> 1!)
     ctx.beginPath();
-    ctx.moveTo(396 + Math.cos(a1) * r, 540 + Math.sin(a1) * r);
-    ctx.arc(396, 540, r, a1, Math.PI * 1.17);
-    ctx.moveTo(1524 + Math.cos(a2) * r, 540 + Math.sin(a2) * r);
-    ctx.arc(1524, 540, r, a2, Math.PI * 0.17);
-    for (let i = -3; i <= 3; i++) {
-      const ty = 540 + i * 34 + pitchOff;
-      const tickW = i === 0 ? 18 : 9;
-      ctx.moveTo(64, ty);
-      ctx.lineTo(64 + tickW, ty);
-      ctx.moveTo(1856, ty);
-      ctx.lineTo(1856 - tickW, ty);
+    if (style === 'crosshair') {
+      // Authentic Khara/Anno orthographic tactical edge rulers + corner crosshairs!
+      ctx.moveTo(64, 340);
+      ctx.lineTo(64, 740);
+      ctx.moveTo(1856, 340);
+      ctx.lineTo(1856, 740);
+      for (let i = -4; i <= 4; i++) {
+        const ty = 540 + i * 36 + pitchOff;
+        const tickW = i === 0 ? 22 : i % 2 === 0 ? 12 : 6;
+        ctx.moveTo(64, ty);
+        ctx.lineTo(64 + tickW, ty);
+        ctx.moveTo(1856, ty);
+        ctx.lineTo(1856 - tickW, ty);
+      }
+      // Subtle center-screen peripheral crosshair pips (wide open road center)
+      for (const [cx, cy] of [[112, 540], [1808, 540]]) {
+        ctx.moveTo(cx - 10, cy);
+        ctx.lineTo(cx + 10, cy);
+        ctx.moveTo(cx, cy - 10);
+        ctx.lineTo(cx, cy + 10);
+      }
+      ctx.moveTo(820, 34);
+      ctx.lineTo(1100, 34);
+    } else {
+      const r = 336;
+      const a1 = Math.PI * 0.83;
+      const a2 = -Math.PI * 0.17;
+      ctx.moveTo(396 + Math.cos(a1) * r, 540 + Math.sin(a1) * r);
+      ctx.arc(396, 540, r, a1, Math.PI * 1.17);
+      ctx.moveTo(1524 + Math.cos(a2) * r, 540 + Math.sin(a2) * r);
+      ctx.arc(1524, 540, r, a2, Math.PI * 0.17);
+      for (let i = -3; i <= 3; i++) {
+        const ty = 540 + i * 34 + pitchOff;
+        const tickW = i === 0 ? 18 : 9;
+        ctx.moveTo(64, ty);
+        ctx.lineTo(64 + tickW, ty);
+        ctx.moveTo(1856, ty);
+        ctx.lineTo(1856 - tickW, ty);
+      }
+      ctx.moveTo(840, 34);
+      ctx.lineTo(1080, 34);
     }
-    ctx.moveTo(840, 34);
-    ctx.lineTo(1080, 34);
     ctx.stroke();
 
     const latShift = Math.max(-96, Math.min(96, frame.gLat * 68));
@@ -1576,21 +1615,23 @@ export class EvaHudRenderer {
 
     const bx = x + 16;
     const by = y + 14;
+    const isLightPlate = theme.chrome.plateTheme === 'light';
     const unitNum = (config.unitNumber || theme.unitNumber || '00').slice(0, 2).toUpperCase();
+    const badgeFg = isLightPlate ? '#0A1638' : '#FFFFFF';
     ctx.save();
     ctx.fillStyle = pal.badgeBg;
     ctx.fillRect(bx, by, 66, 52);
-    ctx.strokeStyle = pal.primary;
+    ctx.strokeStyle = pal.badgeBg === pal.primary ? 'rgba(255, 255, 255, 0.72)' : pal.primary;
     ctx.lineWidth = 2;
     ctx.strokeRect(bx, by, 66, 52);
     if (/^\d{2}$/.test(unitNum)) {
-      this.drawSevenSegString(ctx, unitNum, bx + 9, by + 9, 19, 34, 3.8, 7, '#FFFFFF', 'rgba(255,255,255,0.16)', pal.primary, gs);
+      this.drawSevenSegString(ctx, unitNum, bx + 9, by + 9, 19, 34, 3.8, 7, badgeFg, isLightPlate ? 'rgba(10,22,56,0.14)' : 'rgba(255,255,255,0.16)', pal.primary, isLightPlate ? 0 : gs);
     } else {
       this.drawHudText(ctx, unitNum, bx + 33, by + 37, {
         font: typ.numericFont,
         size: 34,
         scaleX: 1,
-        color: '#FFFFFF',
+        color: badgeFg,
         align: 'center',
         halo: false,
       });
@@ -1609,12 +1650,13 @@ export class EvaHudRenderer {
       glowStrength: gs,
     });
 
+    const statusDisplayColor = isLightPlate && st.statusColor === pal.primary ? pal.secondary : st.statusColor;
     this.drawHudText(ctx, `SYSTEM STATUS: ${st.statusEn} // ${st.statusZh}`, bx + 80, by + 54, {
       font: typ.numericFont,
       size: 19,
       scaleX: 0.96,
-      color: st.statusColor,
-      glow: st.statusColor,
+      color: statusDisplayColor,
+      glow: statusDisplayColor,
       glowBlur: 8,
       weight: '700',
       glowStrength: gs,
@@ -1673,9 +1715,12 @@ export class EvaHudRenderer {
     const intakeState = !hasIntake ? 'ok' : frame.intakeC >= 55 ? 'danger' : frame.intakeC >= 46 ? 'warn' : 'ok';
     const loadState = !hasLoad ? 'ok' : frame.engineLoad >= 98 ? 'warn' : 'ok';
 
+    const customNodes = Array.isArray(theme.copy.magiNodes) && theme.copy.magiNodes.length >= 3
+      ? theme.copy.magiNodes
+      : ['MELCHIOR·1', 'BALTHASAR·2', 'CASPER·3'];
     const nodes = [
       {
-        id: 'MELCHIOR·1',
+        id: customNodes[0],
         label: hl.coolant,
         val: hasCoolant ? fmtTempVal(frame.coolantC, tempUnit) : '--',
         state: coolState,
@@ -1685,7 +1730,7 @@ export class EvaHudRenderer {
         verdict: !hasCoolant ? hl.noObd : coolState === 'danger' ? hl.overheat : coolState === 'warn' ? hl.warn : hl.ok,
       },
       {
-        id: 'BALTHASAR·2',
+        id: customNodes[1],
         label: hl.intake,
         val: hasIntake ? fmtTempVal(frame.intakeC, tempUnit) : '--',
         state: intakeState,
@@ -1693,7 +1738,7 @@ export class EvaHudRenderer {
         verdict: !hasIntake ? hl.noObd : intakeState === 'danger' ? hl.tooHigh : intakeState === 'warn' ? hl.high : hl.ok,
       },
       {
-        id: 'CASPER·3',
+        id: customNodes[2],
         label: hl.load,
         val: hasLoad ? `${frame.engineLoad}%` : '--',
         state: loadState,
@@ -1706,6 +1751,9 @@ export class EvaHudRenderer {
     const nodeH = 118;
     const nodeY = y + 114;
     const gap = 12;
+    const magiShape = theme.chrome.magiShape || 'octagon';
+    const ghostAlpha = theme.chrome.depthGhostAlpha ?? 0.14;
+    const scanA = theme.chrome.scanlineAlpha || 0;
 
     nodes.forEach((n, idx) => {
       const nx = x + 16 + idx * (nodeW + gap);
@@ -1714,84 +1762,134 @@ export class EvaHudRenderer {
         (n.state === 'danger' ? pal.danger : n.state === 'warn' ? pal.magiWarn : pal.magiOk);
       const cut = 14;
 
-      ctx.save();
-      // SPATIAL FX #5: Back-plane Z-depth hologram wireframe echo behind MAGI octagon!
-      if (this._depthGhost?.enabled) {
-        const gxOff = this._depthGhost.x * 0.75;
-        const gyOff = this._depthGhost.y * 0.75;
-        ctx.save();
-        ctx.translate(gxOff, gyOff);
+      const traceNodePath = (ox = 0, oy = 0) => {
         ctx.beginPath();
-        ctx.moveTo(nx + cut, nodeY);
-        ctx.lineTo(nx + nodeW - cut, nodeY);
-        ctx.lineTo(nx + nodeW, nodeY + cut);
-        ctx.lineTo(nx + nodeW, nodeY + nodeH - cut);
-        ctx.lineTo(nx + nodeW - cut, nodeY + nodeH);
-        ctx.lineTo(nx + cut, nodeY + nodeH);
-        ctx.lineTo(nx, nodeY + nodeH - cut);
-        ctx.lineTo(nx, nodeY + cut);
-        ctx.closePath();
-        ctx.globalAlpha = 0.24 * st.opacity;
+        if (magiShape === 'pillar' || magiShape === 'card-clean') {
+          ctx.rect(nx + ox, nodeY + oy, nodeW, nodeH);
+        } else {
+          ctx.moveTo(nx + ox + cut, nodeY + oy);
+          ctx.lineTo(nx + ox + nodeW - cut, nodeY + oy);
+          ctx.lineTo(nx + ox + nodeW, nodeY + oy + cut);
+          ctx.lineTo(nx + ox + nodeW, nodeY + oy + nodeH - cut);
+          ctx.lineTo(nx + ox + nodeW - cut, nodeY + oy + nodeH);
+          ctx.lineTo(nx + ox + cut, nodeY + oy + nodeH);
+          ctx.lineTo(nx + ox, nodeY + oy + nodeH - cut);
+          ctx.lineTo(nx + ox, nodeY + oy + cut);
+          ctx.closePath();
+        }
+      };
+
+      ctx.save();
+      // SPATIAL FX #5: Back-plane Z-depth hologram wireframe echo behind MAGI node
+      if (this._depthGhost?.enabled && ghostAlpha > 0.01 && magiShape === 'octagon') {
+        ctx.save();
+        traceNodePath(this._depthGhost.x * 0.75, this._depthGhost.y * 0.75);
+        ctx.globalAlpha = ghostAlpha * st.opacity;
         ctx.strokeStyle = col;
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.3;
         ctx.stroke();
         ctx.restore();
       }
 
-      ctx.beginPath();
-      ctx.moveTo(nx + cut, nodeY);
-      ctx.lineTo(nx + nodeW - cut, nodeY);
-      ctx.lineTo(nx + nodeW, nodeY + cut);
-      ctx.lineTo(nx + nodeW, nodeY + nodeH - cut);
-      ctx.lineTo(nx + nodeW - cut, nodeY + nodeH);
-      ctx.lineTo(nx + cut, nodeY + nodeH);
-      ctx.lineTo(nx, nodeY + nodeH - cut);
-      ctx.lineTo(nx, nodeY + cut);
-      ctx.closePath();
-
-      ctx.fillStyle =
-        n.state === 'danger'
-          ? 'rgba(255, 30, 38, 0.26)'
-          : n.state === 'warn' || (n.warnBlend && n.warnBlend > 0.35)
-            ? `rgba(255, 168, 28, ${(0.08 + 0.14 * (n.warnBlend ?? 1)).toFixed(3)})`
-            : st.backdropMode === 'none'
-              ? 'rgba(3, 8, 16, 0.26)'
-              : 'rgba(62, 232, 150, 0.07)';
+      traceNodePath();
+      if (isLightPlate) {
+        ctx.fillStyle =
+          n.state === 'danger'
+            ? 'rgba(255, 31, 58, 0.92)'
+            : n.state === 'warn' || (n.warnBlend && n.warnBlend > 0.35)
+              ? 'rgba(214, 255, 0, 0.92)'
+              : pal.panelBg;
+      } else if (magiShape === 'pillar') {
+        ctx.fillStyle =
+          n.state === 'danger'
+            ? 'rgba(58, 6, 12, 0.92)'
+            : pal.panelBg;
+      } else {
+        ctx.fillStyle =
+          n.state === 'danger'
+            ? 'rgba(72, 8, 14, 0.78)'
+            : n.state === 'warn' || (n.warnBlend && n.warnBlend > 0.35)
+              ? `rgba(255, 168, 28, ${(0.14 + 0.16 * (n.warnBlend ?? 1)).toFixed(3)})`
+              : st.backdropMode === 'none'
+                ? (theme.chrome.floatingScrim !== false ? 'rgba(3, 8, 16, 0.54)' : 'rgba(3, 8, 16, 0.26)')
+                : 'rgba(62, 232, 150, 0.08)';
+      }
       ctx.fill();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
 
+      // Optional subtle CRT/VFD scanlines clipped strictly inside node plate
+      if (scanA > 0) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = `rgba(0, 0, 0, ${scanA})`;
+        for (let sy = nodeY; sy < nodeY + nodeH; sy += 4) {
+          ctx.fillRect(nx, sy, nodeW, 1.5);
+        }
+        ctx.restore();
+      }
+
+      if (magiShape === 'pillar') {
+        // SEELE Monolith: crisp horizontal double bars top & bottom, no side chrome!
+        ctx.fillStyle = n.state === 'danger' ? pal.danger : pal.secondary;
+        ctx.fillRect(nx, nodeY, nodeW, 3);
+        ctx.fillRect(nx, nodeY + nodeH - 3, nodeW, 3);
+        ctx.fillStyle = col;
+        ctx.fillRect(nx, nodeY + 6, nodeW, 1);
+      } else if (magiShape === 'card-clean') {
+        ctx.strokeStyle = isLightPlate ? pal.panelBorder : 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        // Bold left racing telemetry stripe
+        ctx.fillStyle = isLightPlate && n.state === 'danger' ? '#FFFFFF' : col;
+        ctx.fillRect(nx, nodeY, 4.5, nodeH);
+      } else {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = n.state === 'ok' ? 1.6 : 2.1;
+        ctx.stroke();
+      }
+
+      const idCol = isLightPlate
+        ? (n.state === 'danger' ? '#FFFFFF' : '#0A1638')
+        : (n.state === 'danger' ? '#FFE6E8' : col);
       this.drawHudText(ctx, n.id, nx + nodeW / 2, nodeY + 22, {
-        font: typ.numericFont,
-        size: 16,
+        font: typ.labelFont || typ.numericFont,
+        size: 15,
         scaleX: 0.96,
-        color: col,
+        color: idCol,
         align: 'center',
+        halo: !isLightPlate,
         weight: '700',
         glowStrength: gs,
       });
+
+      const valCol = isLightPlate
+        ? (n.state === 'danger' ? '#FFFFFF' : '#0A1638')
+        : '#FFFFFF';
+      const verdCol = isLightPlate
+        ? (n.state === 'danger' ? '#FFFFFF' : '#1248E8')
+        : (n.state === 'danger' ? '#FFE6E8' : col);
 
       this.drawHudText(ctx, n.val, nx + nodeW / 2, nodeY + 65, {
         font: typ.numericFont,
         size: 42,
         scaleX: 0.96,
-        color: '#FFFFFF',
-        glow: col,
+        color: valCol,
+        glow: isLightPlate ? null : col,
         glowBlur: 10,
         align: 'center',
+        halo: !isLightPlate,
         weight: '700',
         glowStrength: gs,
       });
 
       this.drawHudText(ctx, `${n.label}・${n.verdict}`, nx + nodeW / 2, nodeY + 99, {
-        font: typ.kanjiFont,
-        size: 16,
-        scaleX: 0.84,
-        color: col,
-        glow: col,
-        glowBlur: 6,
+        font: typ.labelFont || typ.kanjiFont,
+        size: 15,
+        scaleX: typ.labelFont ? 0.94 : 0.84,
+        color: verdCol,
+        glow: isLightPlate ? null : col,
+        glowBlur: 4,
         align: 'center',
+        halo: !isLightPlate,
         weight: '800',
         glowStrength: gs,
       });
@@ -1813,49 +1911,100 @@ export class EvaHudRenderer {
       vEn = 'NO OBD';
     } else if (anyDanger) {
       vCol = pal.danger;
-      vTop = hl.cautionTop;
-      vBot = hl.cautionBot;
-      vEn = 'CAUTION';
+      const custom = Array.isArray(theme.copy.verdictCaution) ? theme.copy.verdictCaution : null;
+      vTop = custom ? custom[0] : hl.cautionTop;
+      vBot = custom ? custom[1] : hl.cautionBot;
+      vEn = custom && custom[2] ? custom[2] : 'CAUTION';
     } else if (!allOk) {
       vCol = pal.magiWarn;
-      vTop = hl.warnTop;
-      vBot = hl.warnBot;
-      vEn = 'WARNING';
+      const custom = Array.isArray(theme.copy.verdictWarn) ? theme.copy.verdictWarn : null;
+      vTop = custom ? custom[0] : hl.warnTop;
+      vBot = custom ? custom[1] : hl.warnBot;
+      vEn = custom && custom[2] ? custom[2] : 'WARNING';
     } else {
       vCol = pal.magiOk;
-      vTop = hl.unanimousTop;
-      vBot = hl.unanimousBot;
-      vEn = 'UNANIMOUS';
+      const custom = Array.isArray(theme.copy.verdictOk) ? theme.copy.verdictOk : null;
+      vTop = custom ? custom[0] : hl.unanimousTop;
+      vBot = custom ? custom[1] : hl.unanimousBot;
+      vEn = custom && custom[2] ? custom[2] : 'UNANIMOUS';
     }
 
-    this.drawHudText(ctx, vTop, vx + 55, nodeY + 42, {
-      font: typ.kanjiFont,
-      size: 36,
-      scaleX: 0.82,
-      color: vCol,
-      glow: hasAnyObd ? vCol : null,
-      glowBlur: 12,
+    // Subtle theme-matched backing scrim/plate behind Verdict so red text never blurs on daylight frit!
+    const vBoxX = vx + 2;
+    const vBoxW = 108;
+    ctx.save();
+    if (isLightPlate) {
+      ctx.fillStyle = anyDanger ? 'rgba(255, 31, 58, 0.92)' : (!allOk ? 'rgba(214, 255, 0, 0.92)' : pal.panelBg);
+      ctx.fillRect(vBoxX, nodeY, vBoxW, nodeH);
+      ctx.strokeStyle = pal.panelBorder;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(vBoxX, nodeY, vBoxW, nodeH);
+    } else if (magiShape === 'pillar') {
+      ctx.fillStyle = anyDanger ? 'rgba(58, 6, 12, 0.92)' : pal.panelBg;
+      ctx.fillRect(vBoxX, nodeY, vBoxW, nodeH);
+      ctx.fillStyle = anyDanger ? pal.danger : pal.secondary;
+      ctx.fillRect(vBoxX, nodeY, vBoxW, 3);
+      ctx.fillRect(vBoxX, nodeY + nodeH - 3, vBoxW, 3);
+    } else if (magiShape === 'card-clean') {
+      ctx.fillStyle = anyDanger ? 'rgba(68, 8, 14, 0.80)' : pal.panelBg;
+      ctx.fillRect(vBoxX, nodeY, vBoxW, nodeH);
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(vBoxX, nodeY, vBoxW, nodeH);
+      ctx.fillStyle = vCol;
+      ctx.fillRect(vBoxX, nodeY, 4, nodeH);
+    } else if (st.backdropMode === 'none' && theme.chrome.floatingScrim !== false) {
+      ctx.fillStyle = anyDanger ? 'rgba(56, 6, 12, 0.62)' : 'rgba(3, 8, 16, 0.44)';
+      ctx.fillRect(vBoxX, nodeY + 2, vBoxW, nodeH - 4);
+    }
+    if (scanA > 0 && (magiShape === 'pillar' || magiShape === 'card-clean')) {
+      ctx.fillStyle = `rgba(0, 0, 0, ${scanA})`;
+      for (let sy = nodeY; sy < nodeY + nodeH; sy += 4) {
+        ctx.fillRect(vBoxX, sy, vBoxW, 1.5);
+      }
+    }
+    ctx.restore();
+
+    const vIsLatin = /^[\x20-\x7E]+$/.test(vTop);
+    const vFontSize = vIsLatin ? 25 : 34;
+    const vTextCol = isLightPlate
+      ? (anyDanger ? '#FFFFFF' : '#0A1638')
+      : (anyDanger ? '#FFE6E8' : vCol);
+    const vEnCol = isLightPlate
+      ? (anyDanger ? '#FFFFFF' : (pal.textOnLight || '#1248E8'))
+      : (anyDanger ? 'rgba(255, 226, 230, 0.88)' : pal.textDim);
+
+    this.drawHudText(ctx, vTop, vx + 56, nodeY + (vIsLatin ? 42 : 44), {
+      font: vIsLatin ? typ.numericFont : typ.kanjiFont,
+      size: vFontSize,
+      scaleX: vIsLatin ? 0.92 : 0.82,
+      color: vTextCol,
+      glow: hasAnyObd && !isLightPlate ? vCol : null,
+      glowBlur: 8,
       align: 'center',
+      halo: !isLightPlate,
       weight: '900',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, vBot, vx + 55, nodeY + 82, {
-      font: typ.kanjiFont,
-      size: 36,
-      scaleX: 0.82,
-      color: vCol,
-      glow: hasAnyObd ? vCol : null,
-      glowBlur: 12,
+    this.drawHudText(ctx, vBot, vx + 56, nodeY + (vIsLatin ? 74 : 82), {
+      font: vIsLatin ? typ.numericFont : typ.kanjiFont,
+      size: vFontSize,
+      scaleX: vIsLatin ? 0.92 : 0.82,
+      color: vTextCol,
+      glow: hasAnyObd && !isLightPlate ? vCol : null,
+      glowBlur: 8,
       align: 'center',
+      halo: !isLightPlate,
       weight: '900',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, vEn, vx + 55, nodeY + 108, {
+    this.drawHudText(ctx, vEn, vx + 56, nodeY + 105, {
       font: typ.numericFont,
-      size: 15,
+      size: 14,
       scaleX: 0.96,
-      color: pal.textDim,
+      color: vEnCol,
       align: 'center',
+      halo: !isLightPlate,
       weight: '700',
       glowStrength: gs,
     });
@@ -2305,26 +2454,56 @@ export class EvaHudRenderer {
       }
     }
 
+    // Adaptive daylight scrim behind Lap Timer + BEST + DELTA so bright clouds NEVER wash out digits!
+    const isLightTiming = theme.chrome.plateTheme === 'light';
+    const timingDimCol = isLightTiming ? (pal.textOnLight || '#223E8A') : pal.textDim;
+    if (backdropMode === 'none' && (theme.chrome.floatingScrim !== false || isLightTiming)) {
+      ctx.save();
+      const scX = tx - 14;
+      const scY = ty - 2;
+      const scW = x + w - 8 - scX;
+      const scH = isLightTiming ? 228 : 224;
+      if (isLightTiming) {
+        ctx.fillStyle = pal.panelBg;
+        ctx.fillRect(scX, scY, scW, scH);
+        ctx.strokeStyle = pal.panelBorder;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(scX, scY, scW, scH);
+        ctx.fillStyle = pal.primary;
+        ctx.fillRect(scX, scY, scW, 3);
+      } else {
+        const scGrad = ctx.createLinearGradient(scX, scY, scX, scY + scH);
+        scGrad.addColorStop(0, 'rgba(3, 7, 15, 0.56)');
+        scGrad.addColorStop(0.85, 'rgba(3, 7, 15, 0.44)');
+        scGrad.addColorStop(1, 'rgba(3, 7, 15, 0.14)');
+        ctx.fillStyle = scGrad;
+        ctx.fillRect(scX, scY, scW, scH);
+      }
+      ctx.restore();
+    }
+
     this.drawHudText(ctx, lapLabel, tx, ty + 18, {
-      font: typ.kanjiFont,
+      font: typ.labelFont || typ.kanjiFont,
       size: 17,
-      scaleX: 0.88,
-      color: labelColor,
+      scaleX: typ.labelFont ? 0.96 : 0.88,
+      color: isLightTiming && !hold ? pal.primary : labelColor,
       glow: hold ? timerGlow : null,
       glowBlur: 8,
       weight: '900',
+      halo: !isLightTiming,
       glowStrength: gs,
     });
 
     // SPATIAL FX #5: Subtle back-plane holographic Z-ghost behind 7-Segment Lap Timer
-    if (this._depthGhost?.enabled) {
+    const timerGhostA = theme.chrome.depthGhostAlpha ?? 0.14;
+    if (this._depthGhost?.enabled && timerGhostA > 0.01 && !isLightTiming) {
       ctx.save();
-      ctx.globalAlpha = 0.22 * opacity;
+      ctx.globalAlpha = timerGhostA * opacity;
       this.drawSevenSegString(
         ctx,
         lapStr,
-        tx + this._depthGhost.x * 0.8,
-        ty + 32 + this._depthGhost.y * 0.8,
+        tx + this._depthGhost.x * 0.7,
+        ty + 32 + this._depthGhost.y * 0.7,
         27,
         54,
         5.2,
@@ -2346,10 +2525,10 @@ export class EvaHudRenderer {
       54,
       5.2,
       8.2,
-      timerLit,
-      pal.unlitSeg,
+      isLightTiming && !hold ? '#0A1638' : timerLit,
+      isLightTiming ? 'rgba(18, 72, 232, 0.10)' : pal.unlitSeg,
       timerGlow,
-      gs
+      isLightTiming ? 0 : gs
     );
 
     // Laser Sweep Beam across timer during first 0.75s of Start/Finish crossing!
@@ -2369,42 +2548,49 @@ export class EvaHudRenderer {
       ctx.restore();
     }
 
-    // Best Lap & Delta
+    // Best Lap & Delta (avoid repeating the exact same timestamp during NEW RECORD hold!)
     const bestY = ty + 118;
-    this.drawHudText(ctx, hl.bestLap, tx, bestY, {
-      font: typ.kanjiFont,
+    const isPbHold = Boolean(hold && hold.isNewBest);
+    const bestRowLabel = isPbHold ? 'PREV BEST' : hl.bestLap;
+    const bestStr = isPbHold
+      ? (hold.prevBestSec ? formatLapTime(hold.prevBestSec) : 'SESSION PB')
+      : (frame.bestLapSec ? formatLapTime(frame.bestLapSec) : '--:--.---');
+    this.drawHudText(ctx, bestRowLabel, tx, bestY, {
+      font: typ.labelFont || typ.kanjiFont,
       size: 16,
-      scaleX: 0.86,
-      color: pal.textDim,
+      scaleX: typ.labelFont ? 0.95 : 0.86,
+      color: timingDimCol,
       weight: '800',
+      halo: !isLightTiming,
       glowStrength: gs,
     });
-    const bestStr = frame.bestLapSec ? formatLapTime(frame.bestLapSec) : '--:--.---';
     this.drawHudText(ctx, bestStr, x + w - 18, bestY + 3, {
       font: typ.numericFont,
       size: 31,
       scaleX: 1,
-      color: pal.primary,
-      glow: pal.primary,
+      color: isLightTiming ? '#0A1638' : pal.primary,
+      glow: isLightTiming ? null : pal.primary,
       glowBlur: 8,
       align: 'right',
       weight: '700',
+      halo: !isLightTiming,
       glowStrength: gs,
     });
 
     const dy = ty + 154;
     const hasDelta = hold ? Boolean(frame.hasDelta) : Boolean(frame.hasLiveDelta ?? frame.hasDelta);
     const dSec = hasDelta ? (hold ? frame.deltaSec : (frame.liveDeltaSec ?? frame.deltaSec)) : 0;
-    const dCol = !hasDelta ? pal.textDim : dSec <= 0 ? pal.magiOk : pal.danger;
+    const dCol = !hasDelta ? timingDimCol : dSec <= 0 ? pal.magiOk : pal.danger;
     const displayLapNum = hold ? hold.lapNumber : frame.lapNumber;
     const dText = hasDelta ? formatDeltaSeconds(dSec) : displayLapNum === 1 ? 'BASE LAP' : '±0.00s';
 
     this.drawHudText(ctx, hl.deltaLabel, tx, dy, {
-      font: typ.kanjiFont,
+      font: typ.labelFont || typ.kanjiFont,
       size: 16,
-      scaleX: 0.86,
-      color: pal.textDim,
+      scaleX: typ.labelFont ? 0.95 : 0.86,
+      color: timingDimCol,
       weight: '800',
+      halo: !isLightTiming,
       glowStrength: gs,
     });
     this.drawHudText(ctx, dText, x + w - 18, dy + 3, {
@@ -2412,10 +2598,11 @@ export class EvaHudRenderer {
       size: hasDelta ? 31 : 24,
       scaleX: 1,
       color: dCol,
-      glow: hasDelta ? dCol : null,
+      glow: hasDelta && !isLightTiming ? dCol : null,
       glowBlur: 9,
       align: 'right',
       weight: '700',
+      halo: !isLightTiming,
       glowStrength: gs,
     });
 
@@ -2425,9 +2612,9 @@ export class EvaHudRenderer {
     const barW = x + w - 18 - tx;
     const barH = 11;
     ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
+    ctx.fillStyle = isLightTiming ? 'rgba(18, 72, 232, 0.14)' : 'rgba(0, 0, 0, 0.58)';
     ctx.fillRect(barX, barY, barW, barH);
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.strokeStyle = isLightTiming ? 'rgba(18, 72, 232, 0.34)' : 'rgba(255,255,255,0.22)';
     ctx.lineWidth = 1.2;
     ctx.strokeRect(barX, barY, barW, barH);
     const midX = barX + barW / 2;
@@ -2436,11 +2623,11 @@ export class EvaHudRenderer {
       const fillW = Math.abs(normDelta) * (barW / 2);
       ctx.fillStyle = dCol;
       ctx.shadowColor = dCol;
-      ctx.shadowBlur = 9 * gs;
+      ctx.shadowBlur = isLightTiming ? 0 : 9 * gs;
       if (normDelta < 0) ctx.fillRect(midX - fillW, barY, fillW, barH);
       else ctx.fillRect(midX, barY, fillW, barH);
     }
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = isLightTiming ? '#0A1638' : '#FFFFFF';
     ctx.fillRect(midX - 1.5, barY - 2, 3, barH + 4);
     ctx.restore();
 
@@ -2464,14 +2651,33 @@ export class EvaHudRenderer {
           return `${m}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
         };
 
+        const isMonolithPill = theme.chrome.magiShape === 'pillar';
         visible.forEach((lapItem, idx) => {
           const px = tx + idx * (pillW + pillGap);
           const isBest = lapItem.isBestSoFar;
-          const borderCol = isBest ? pal.magiOk : 'rgba(255, 255, 255, 0.28)';
-          const textCol = isBest ? '#D8FFE9' : pal.primaryBright;
+          const pillFill = isLightTiming
+            ? (isBest ? pal.primary : 'rgba(18, 72, 232, 0.10)')
+            : isMonolithPill
+              ? (isBest ? 'rgba(46, 36, 15, 0.90)' : 'rgba(10, 9, 12, 0.82)')
+              : (isBest ? 'rgba(12, 46, 30, 0.82)' : 'rgba(4, 10, 20, 0.72)');
+          const borderCol = isLightTiming
+            ? (isBest ? pal.primary : 'rgba(18, 72, 232, 0.36)')
+            : isMonolithPill
+              ? (isBest ? pal.secondary : 'rgba(200, 164, 86, 0.32)')
+              : (isBest ? pal.magiOk : 'rgba(255, 255, 255, 0.28)');
+          const lapNumCol = isLightTiming
+            ? (isBest ? '#D6FF00' : timingDimCol)
+            : isMonolithPill
+              ? (isBest ? pal.secondary : pal.textDim)
+              : (isBest ? pal.magiOk : pal.textDim);
+          const textCol = isLightTiming
+            ? (isBest ? '#FFFFFF' : '#0A1638')
+            : isMonolithPill
+              ? (isBest ? '#FFF2CC' : pal.primaryBright)
+              : (isBest ? '#D8FFE9' : pal.primaryBright);
 
           ctx.save();
-          ctx.fillStyle = isBest ? 'rgba(12, 46, 30, 0.78)' : 'rgba(4, 10, 20, 0.70)';
+          ctx.fillStyle = pillFill;
           ctx.globalAlpha = opacity;
           ctx.fillRect(px, sy, pillW, pillH);
           ctx.strokeStyle = borderCol;
@@ -2482,7 +2688,7 @@ export class EvaHudRenderer {
             font: typ.numericFont,
             size: 14,
             scaleX: 0.96,
-            color: isBest ? pal.magiOk : pal.textDim,
+            color: lapNumCol,
             weight: '700',
             halo: false,
           });
@@ -2496,7 +2702,7 @@ export class EvaHudRenderer {
               size: 15,
               scaleX: 0.96,
               color: textCol,
-              glow: isBest ? pal.magiOk : null,
+              glow: isBest && !isLightTiming ? (isMonolithPill ? pal.secondary : pal.magiOk) : null,
               glowBlur: 6,
               align: 'right',
               weight: '700',
@@ -2508,7 +2714,7 @@ export class EvaHudRenderer {
       } else if (frame.lapNumber > 0) {
         // First timed lap in progress: clean subtle status pill
         ctx.save();
-        ctx.fillStyle = 'rgba(4, 10, 20, 0.62)';
+        ctx.fillStyle = isLightTiming ? 'rgba(18, 72, 232, 0.10)' : 'rgba(4, 10, 20, 0.62)';
         ctx.globalAlpha = opacity;
         ctx.fillRect(tx, sy, 158, 22);
         ctx.strokeStyle = pal.panelBorder;
@@ -2518,7 +2724,7 @@ export class EvaHudRenderer {
           font: typ.numericFont,
           size: 13,
           scaleX: 0.96,
-          color: pal.textDim,
+          color: timingDimCol,
           weight: '700',
           halo: false,
         });
@@ -2577,13 +2783,33 @@ export class EvaHudRenderer {
     const rpmBarX = x + 16;
     const rpmBarY = y + 16;
     const rpmBarW = w - 32;
+    const rpmStyle = theme.chrome.rpmBarStyle || 'segments';
     const rpmBarH = 26;
-    const segGap = 4;
-    const segW = (rpmBarW - segGap * (segCount - 1)) / segCount;
+    const isCrtTicks = rpmStyle === 'crt-ticks';
+    const isTwinBlade = rpmStyle === 'twin-blade';
+    const isChevron = rpmStyle === 'chevron';
+    const effCount = isCrtTicks ? 56 : segCount;
+    const segGap = isCrtTicks ? 3 : 4;
+    const segW = (rpmBarW - segGap * (effCount - 1)) / effCount;
     const maxRpm = Math.max(6000, Math.round((st.redlineRpm || 6350) * 1.07));
-    const litCount = hasRpm ? Math.round(Math.max(0, Math.min(1, frame.rpm / maxRpm)) * segCount) : 0;
+    const rpmFrac = hasRpm ? Math.max(0, Math.min(1, frame.rpm / maxRpm)) : 0;
+    const litCount = Math.round(rpmFrac * effCount);
     const boostGlow = 1 + st.thrIntensity * 0.65;
     const blurAmt = 10 * gs * boostGlow;
+
+    const addSegShape = (idx) => {
+      const sx = rpmBarX + idx * (segW + segGap);
+      if (isChevron) {
+        const skew = 8;
+        ctx.moveTo(sx + skew, rpmBarY);
+        ctx.lineTo(sx + segW + skew, rpmBarY);
+        ctx.lineTo(sx + segW, rpmBarY + rpmBarH);
+        ctx.lineTo(sx, rpmBarY + rpmBarH);
+        ctx.closePath();
+      } else {
+        ctx.rect(sx, rpmBarY, segW, rpmBarH);
+      }
+    };
 
     ctx.save();
     if (st.isOverRev && st.flashOn) {
@@ -2591,17 +2817,53 @@ export class EvaHudRenderer {
       ctx.shadowColor = '#FFFFFF';
       ctx.shadowBlur = blurAmt;
       ctx.beginPath();
-      for (let i = 0; i < segCount; i++) {
-        ctx.rect(rpmBarX + i * (segW + segGap), rpmBarY, segW, rpmBarH);
-      }
+      for (let i = 0; i < effCount; i++) addSegShape(i);
       ctx.fill();
+    } else if (isTwinBlade) {
+      // Dual converging shift-light blades (F1 / EVA-08 style: meets at center at redline!)
+      const half = Math.floor(effCount / 2);
+      const litHalf = Math.round(rpmFrac * half);
+      ctx.beginPath();
+      for (let k = litHalf; k < half; k++) {
+        addSegShape(k);
+        addSegShape(effCount - 1 - k);
+      }
+      ctx.fillStyle = pal.unlitSeg;
+      ctx.fill();
+      const bands = [
+        { col: pal.primary, lo: 0, hi: 0.68 },
+        { col: pal.accentYellow, lo: 0.68, hi: 0.86 },
+        { col: pal.danger, lo: 0.86, hi: 1.01 },
+      ];
+      for (const band of bands) {
+        ctx.beginPath();
+        let any = false;
+        for (let k = 0; k < litHalf; k++) {
+          const frac = (k + 1) / half;
+          if (frac > band.lo && frac <= band.hi) {
+            addSegShape(k);
+            addSegShape(effCount - 1 - k);
+            any = true;
+          }
+        }
+        if (any) {
+          ctx.fillStyle = band.col;
+          ctx.shadowColor = band.col;
+          ctx.shadowBlur = blurAmt;
+          ctx.fill();
+        }
+      }
+      // Crisp center target tick so converging twin-blade shift lights have a clear meeting index
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = pal.danger;
+      ctx.fillRect(rpmBarX + rpmBarW / 2 - 1, rpmBarY - 3, 2, rpmBarH + 6);
     } else {
       // Unlit normal segments (zero blur)
       ctx.beginPath();
       let hasUnlitNorm = false;
-      for (let i = litCount; i < segCount; i++) {
-        if ((i + 1) / segCount <= 0.88) {
-          ctx.rect(rpmBarX + i * (segW + segGap), rpmBarY, segW, rpmBarH);
+      for (let i = litCount; i < effCount; i++) {
+        if ((i + 1) / effCount <= 0.88) {
+          addSegShape(i);
           hasUnlitNorm = true;
         }
       }
@@ -2612,19 +2874,20 @@ export class EvaHudRenderer {
       // Unlit redline segments (zero blur)
       ctx.beginPath();
       let hasUnlitRed = false;
-      for (let i = litCount; i < segCount; i++) {
-        if ((i + 1) / segCount > 0.88) {
-          ctx.rect(rpmBarX + i * (segW + segGap), rpmBarY, segW, rpmBarH);
+      for (let i = litCount; i < effCount; i++) {
+        if ((i + 1) / effCount > 0.88) {
+          addSegShape(i);
           hasUnlitRed = true;
         }
       }
       if (hasUnlitRed) {
-        ctx.fillStyle = 'rgba(255, 30, 38, 0.22)';
+        ctx.fillStyle = 'rgba(255, 30, 38, 0.24)';
         ctx.fill();
       }
-      // Lit bands batched by color (at most 3 shadowBlur passes total!)
+      // Lit bands batched by color
+      const baseLitCol = theme.chrome.rpmBaseColor || pal.primary;
       const bands = [
-        { col: pal.primary, lo: 0, hi: 0.72 },
+        { col: baseLitCol, lo: 0, hi: 0.72 },
         { col: pal.accentYellow, lo: 0.72, hi: 0.88 },
         { col: pal.danger, lo: 0.88, hi: 1.01 },
       ];
@@ -2632,9 +2895,9 @@ export class EvaHudRenderer {
         ctx.beginPath();
         let any = false;
         for (let i = 0; i < litCount; i++) {
-          const frac = (i + 1) / segCount;
+          const frac = (i + 1) / effCount;
           if (frac > band.lo && frac <= band.hi) {
-            ctx.rect(rpmBarX + i * (segW + segGap), rpmBarY, segW, rpmBarH);
+            addSegShape(i);
             any = true;
           }
         }
@@ -2648,11 +2911,13 @@ export class EvaHudRenderer {
     }
     ctx.restore();
 
-    // 2. LEFT COLUMN: GIANT GEAR BOX + UPSHIFT ENERGY WAVE + DOWNSHIFT REV-MATCH PULSE!
+    // 2. LEFT COLUMN: GIANT GEAR BOX + STRUCTURAL THEME GEAR STYLES!
     const gx = x + 18;
     const gy = y + 56;
     const gw = 204;
     const gh = 264;
+    const gearStyle = theme.chrome.gearStyle || 'halo-box';
+    const isLightGear = theme.chrome.plateTheme === 'light';
 
     const shiftActive = st.shiftFxEnabled && frame.sinceShiftSec < 0.34 && frame.shiftDir !== 0;
     const shiftP = shiftActive ? frame.sinceShiftSec / 0.34 : 1;
@@ -2660,6 +2925,90 @@ export class EvaHudRenderer {
     const isDownshiftPop = shiftActive && frame.shiftDir < 0;
 
     ctx.save();
+    // Subtle interior scrim keeps Gear crisp over bright dashboard screens in floating mode!
+    if (gearStyle === 'stencil-block') {
+      ctx.fillStyle = st.isOverRev ? pal.danger : pal.secondary;
+      ctx.fillRect(gx, gy, gw, gh);
+    } else if (gearStyle === 'monolith-plate') {
+      ctx.fillStyle = pal.panelBg;
+      ctx.fillRect(gx, gy, gw, gh);
+      ctx.fillStyle = st.isOverRev ? pal.danger : pal.secondary;
+      ctx.fillRect(gx, gy, gw, 4);
+      ctx.fillRect(gx, gy + gh - 4, gw, 4);
+      ctx.fillStyle = pal.primary;
+      ctx.fillRect(gx, gy + 8, gw, 1.5);
+      ctx.fillRect(gx, gy + gh - 9.5, gw, 1.5);
+    } else if (gearStyle === 'slash-plate') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(gx + 14, gy);
+      ctx.lineTo(gx + gw, gy);
+      ctx.lineTo(gx + gw - 14, gy + gh);
+      ctx.lineTo(gx, gy + gh);
+      ctx.closePath();
+      ctx.fillStyle = pal.panelBg;
+      ctx.fill();
+      ctx.strokeStyle = st.isOverRev ? pal.danger : pal.panelBorder;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      // Thick Active Red left racing slash bar!
+      ctx.beginPath();
+      ctx.moveTo(gx + 14, gy);
+      ctx.lineTo(gx + 21, gy);
+      ctx.lineTo(gx + 7, gy + gh);
+      ctx.lineTo(gx, gy + gh);
+      ctx.closePath();
+      ctx.fillStyle = st.isOverRev ? '#FFFFFF' : pal.danger;
+      ctx.fill();
+      ctx.restore();
+    } else if (gearStyle === 'reticle-ring') {
+      const rcx = gx + gw / 2;
+      const rcy = gy + gh * 0.555;
+      if (st.backdropMode === 'none' && theme.chrome.floatingScrim !== false) {
+        ctx.fillStyle = 'rgba(10, 5, 16, 0.58)';
+        ctx.fillRect(gx, gy, gw, gh);
+      }
+      // Circular dark optics backing inside sniper ring keeps Gear razor-crisp over cockpit gauges
+      ctx.beginPath();
+      ctx.arc(rcx, rcy, 74, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(12, 6, 18, 0.76)';
+      ctx.fill();
+      ctx.strokeStyle = st.isOverRev ? pal.danger : pal.panelBorder;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(rcx, rcy, 62, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Sniper crosshair ticks cleanly clearing top & bottom labels
+      ctx.strokeStyle = pal.primary;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(rcx - 82, rcy); ctx.lineTo(rcx - 65, rcy);
+      ctx.moveTo(rcx + 65, rcy); ctx.lineTo(rcx + 82, rcy);
+      ctx.moveTo(rcx, rcy - 80); ctx.lineTo(rcx, rcy - 65);
+      ctx.moveTo(rcx, rcy + 65); ctx.lineTo(rcx, rcy + 80);
+      ctx.stroke();
+    } else if (st.backdropMode === 'none' && theme.chrome.floatingScrim !== false) {
+      const gScrim = ctx.createLinearGradient(gx, gy, gx, gy + gh);
+      gScrim.addColorStop(0, 'rgba(3, 8, 16, 0.58)');
+      gScrim.addColorStop(1, 'rgba(3, 8, 16, 0.72)');
+      ctx.fillStyle = gScrim;
+      ctx.fillRect(gx, gy, gw, gh);
+    }
+
+    // Optional subtle VFD/CRT scanlines inside Gear Box for unified cluster texture
+    const gearScanA = theme.chrome.scanlineAlpha || 0;
+    if (gearScanA > 0 && (gearStyle === 'halo-box' || gearStyle === 'monolith-plate')) {
+      ctx.save();
+      ctx.fillStyle = `rgba(0, 0, 0, ${gearScanA})`;
+      for (let sy = gy; sy < gy + gh; sy += 4) {
+        ctx.fillRect(gx, sy, gw, 1.5);
+      }
+      ctx.restore();
+    }
+
     // Downshift rev-match crimson/amber interior flash!
     if (isDownshiftPop) {
       ctx.fillStyle = pal.accentWarm;
@@ -2681,57 +3030,63 @@ export class EvaHudRenderer {
       ctx.restore();
     }
 
-    ctx.strokeStyle =
-      st.isOverRev || st.brkIntensity > 0.5
-        ? pal.danger
-        : isDownshiftPop
-          ? pal.accentWarm
-          : pal.panelBorder;
-    ctx.lineWidth = 1.4;
-    ctx.strokeRect(gx, gy, gw, gh);
+    if (gearStyle === 'halo-box') {
+      ctx.strokeStyle =
+        st.isOverRev || st.brkIntensity > 0.5
+          ? pal.danger
+          : isDownshiftPop
+            ? pal.accentWarm
+            : pal.panelBorder;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(gx, gy, gw, gh);
 
-    const br = 22;
-    const brCol =
-      st.isOverRev || st.brkIntensity > 0.5
-        ? pal.danger
-        : isDownshiftPop
-          ? pal.accentWarm
-          : isUpshiftWave
-            ? '#FFFFFF'
-            : pal.primary;
-    ctx.strokeStyle = brCol;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(gx, gy + br);
-    ctx.lineTo(gx, gy);
-    ctx.lineTo(gx + br, gy);
-    ctx.moveTo(gx + gw - br, gy);
-    ctx.lineTo(gx + gw, gy);
-    ctx.lineTo(gx + gw, gy + br);
-    ctx.moveTo(gx + gw, gy + gh - br);
-    ctx.lineTo(gx + gw, gy + gh);
-    ctx.lineTo(gx + gw - br, gy + gh);
-    ctx.moveTo(gx + br, gy + gh);
-    ctx.lineTo(gx, gy + gh);
-    ctx.lineTo(gx, gy + gh - br);
-    ctx.stroke();
+      const br = 22;
+      const brCol =
+        st.isOverRev || st.brkIntensity > 0.5
+          ? pal.danger
+          : isDownshiftPop
+            ? pal.accentWarm
+            : isUpshiftWave
+              ? '#FFFFFF'
+              : pal.primary;
+      ctx.strokeStyle = brCol;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy + br);
+      ctx.lineTo(gx, gy);
+      ctx.lineTo(gx + br, gy);
+      ctx.moveTo(gx + gw - br, gy);
+      ctx.lineTo(gx + gw, gy);
+      ctx.lineTo(gx + gw, gy + br);
+      ctx.moveTo(gx + gw, gy + gh - br);
+      ctx.lineTo(gx + gw, gy + gh);
+      ctx.lineTo(gx + gw - br, gy + gh);
+      ctx.moveTo(gx + br, gy + gh);
+      ctx.lineTo(gx, gy + gh);
+      ctx.lineTo(gx, gy + gh - br);
+      ctx.stroke();
+    }
 
-    this.drawHudText(ctx, theme.copy.gearTitleEn, gx + 12, gy + 22, {
-      font: typ.numericFont,
+    const gearHdrCol = gearStyle === 'stencil-block' ? '#0A1638' : pal.textDim;
+    const gearSubCol = gearStyle === 'stencil-block' ? '#0A1638' : pal.primary;
+    this.drawHudText(ctx, theme.copy.gearTitleEn, gx + (gearStyle === 'slash-plate' ? 24 : 12), gy + 22, {
+      font: typ.labelFont || typ.numericFont,
       size: 14,
       scaleX: 1,
-      color: pal.textDim,
+      color: gearHdrCol,
       weight: '700',
+      halo: gearStyle !== 'stencil-block',
       glowStrength: gs,
     });
     const hl = getHudLocale(config);
     const gearTitleZh = localizeThemeCopy(theme.copy.gearTitleZh, config);
-    this.drawHudText(ctx, gearTitleZh, gx + 12, gy + 42, {
-      font: typ.kanjiFont,
-      size: 17,
-      scaleX: typ.kanjiScaleX,
-      color: pal.primary,
+    this.drawHudText(ctx, gearTitleZh, gx + (gearStyle === 'slash-plate' ? 24 : 12), gy + 42, {
+      font: typ.labelFont || typ.kanjiFont,
+      size: 16,
+      scaleX: typ.labelFont ? 0.96 : typ.kanjiScaleX,
+      color: gearSubCol,
       weight: '800',
+      halo: gearStyle !== 'stencil-block',
       glowStrength: gs,
     });
 
@@ -2741,29 +3096,34 @@ export class EvaHudRenderer {
         font: typ.numericFont,
         size: 14,
         scaleX: 0.96,
-        color: frame.shiftDir > 0 ? '#FFFFFF' : pal.accentWarm,
-        glow: frame.shiftDir > 0 ? pal.primary : pal.accentWarm,
+        color: gearStyle === 'stencil-block' ? '#0A1638' : (frame.shiftDir > 0 ? '#FFFFFF' : pal.accentWarm),
+        glow: gearStyle === 'stencil-block' ? null : (frame.shiftDir > 0 ? pal.primary : pal.accentWarm),
         glowBlur: 8,
         align: 'right',
         weight: '700',
+        halo: gearStyle !== 'stencil-block',
       });
     }
 
     const gearStr = frame.gear > 0 ? String(frame.gear) : hasGear ? 'N' : '-';
     const popFactor =
       frame.sinceShiftSec < 0.22 ? 1 + 0.16 * (1 - frame.sinceShiftSec / 0.22) : 1.0;
-    const gearColor = st.isOverRev
-      ? pal.danger
-      : isDownshiftPop
-        ? pal.accentWarm
-        : isUpshiftWave && shiftP < 0.35
-          ? '#FFFFFF'
-          : pal.primary;
+    // Core-Hot Over-Rev: keep crisp hot-white core with crimson bloom so gear never turns muddy flat red!
+    const gearFillColor = gearStyle === 'stencil-block'
+      ? (st.isOverRev ? '#FFFFFF' : '#0A1638')
+      : st.isOverRev
+        ? '#FFF2F2'
+        : isDownshiftPop
+          ? pal.accentWarm
+          : isUpshiftWave && shiftP < 0.35
+            ? '#FFFFFF'
+            : (isLightGear ? '#0A1638' : pal.primary);
+    const gearGlowColor = st.isOverRev ? pal.danger : gearFillColor;
 
     const gearFont = typ.gearFont || typ.kanjiFont;
-    const gearSize = typ.gearFont ? 196 : 178;
+    const gearSize = gearStyle === 'reticle-ring' ? 156 : (typ.gearFont ? 196 : 178);
     ctx.save();
-    ctx.translate(gx + gw / 2, gy + gh * (typ.gearFont ? 0.56 : 0.54));
+    ctx.translate(gx + gw / 2, gy + gh * (gearStyle === 'reticle-ring' ? 0.555 : (typ.gearFont ? 0.56 : 0.54)));
     ctx.scale(popFactor * (typ.gearFont ? 1.0 : 0.9), popFactor);
     ctx.font = `900 ${gearSize}px ${gearFont}`;
     ctx.textAlign = 'center';
@@ -2771,31 +3131,36 @@ export class EvaHudRenderer {
     ctx.lineJoin = 'round';
 
     // SPATIAL FX #5: Dynamic Z-Depth Hologram Glass Ghost behind hero Gear digit!
-    if (this._depthGhost?.enabled) {
+    const gearGhostA = theme.chrome.depthGhostAlpha ?? 0.14;
+    if (this._depthGhost?.enabled && gearGhostA > 0.01 && gearStyle !== 'stencil-block') {
       ctx.save();
-      ctx.globalAlpha = 0.28;
-      ctx.fillStyle = gearColor;
-      ctx.fillText(gearStr, this._depthGhost.x * 1.25, this._depthGhost.y * 1.25);
+      ctx.globalAlpha = gearGhostA * 1.4;
+      ctx.fillStyle = gearGlowColor;
+      ctx.fillText(gearStr, this._depthGhost.x * 1.1, this._depthGhost.y * 1.1);
       ctx.restore();
     }
 
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = 'rgba(0, 4, 12, 0.9)';
-    ctx.strokeText(gearStr, 0, 0);
+    if (gearStyle !== 'stencil-block') {
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = 'rgba(0, 4, 12, 0.88)';
+      ctx.strokeText(gearStr, 0, 0);
+    }
 
-    if (st.chromaShift > 0.3) {
+    if (st.chromaShift > 0.3 && gearStyle !== 'stencil-block') {
       ctx.save();
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.52;
       ctx.fillStyle = '#FF1E2B';
-      ctx.fillText(gearStr, st.chromaShift * 1.4, 0);
+      ctx.fillText(gearStr, st.chromaShift * 1.3, 0);
       ctx.fillStyle = '#38E8FF';
-      ctx.fillText(gearStr, -st.chromaShift * 1.4, 0);
+      ctx.fillText(gearStr, -st.chromaShift * 1.3, 0);
       ctx.restore();
     }
 
-    ctx.fillStyle = gearColor;
-    ctx.shadowColor = gearColor;
-    ctx.shadowBlur = (st.isOverRev ? 32 : 22) * gs * boostGlow;
+    ctx.fillStyle = gearFillColor;
+    if (gearStyle !== 'stencil-block') {
+      ctx.shadowColor = gearGlowColor;
+      ctx.shadowBlur = (st.isOverRev ? 30 : 20) * gs * boostGlow;
+    }
     ctx.fillText(gearStr, 0, 0);
     ctx.restore();
 
@@ -2818,25 +3183,29 @@ export class EvaHudRenderer {
     const hasThrottle = ch.hasThrottle !== false;
     const syncOver = Boolean(frame.syncOverdrive || frame.syncPct >= 100);
     const syncLabel = `SYNC ${frame.syncPct.toFixed(1)}%`;
-    this.drawHudText(ctx, localizeThemeCopy(theme.copy.gearUnitTag, config), gx + 10, gy + gh - 12, {
-      font: typ.kanjiFont,
+    this.drawHudText(ctx, localizeThemeCopy(theme.copy.gearUnitTag, config), gx + (gearStyle === 'slash-plate' ? 18 : 10), gy + gh - 12, {
+      font: typ.labelFont || typ.kanjiFont,
       size: 13,
-      scaleX: 0.85,
-      color: pal.textDim,
+      scaleX: typ.labelFont ? 0.94 : 0.85,
+      color: gearHdrCol,
       weight: '800',
+      halo: gearStyle !== 'stencil-block',
       glowStrength: gs,
     });
-    this.drawHudText(ctx, syncLabel, gx + gw - 10, gy + gh - 12, {
-      font: typ.numericFont,
-      size: syncOver ? 16 : 15,
-      scaleX: 0.98,
-      color: syncOver ? '#FFFFFF' : pal.primaryBright,
-      glow: syncOver ? (st.flashOn ? '#FFFFFF' : pal.accentWarm) : null,
-      glowBlur: syncOver ? 12 : 0,
-      align: 'right',
-      weight: '700',
-      glowStrength: gs,
-    });
+    if (theme.chrome.showSync !== false) {
+      this.drawHudText(ctx, syncLabel, gx + gw - 10, gy + gh - 12, {
+        font: typ.numericFont,
+        size: syncOver ? 16 : 15,
+        scaleX: 0.98,
+        color: gearStyle === 'stencil-block' ? '#0A1638' : (syncOver ? '#FFFFFF' : pal.primaryBright),
+        glow: gearStyle === 'stencil-block' ? null : (syncOver ? (st.flashOn ? '#FFFFFF' : pal.accentWarm) : null),
+        glowBlur: syncOver ? 12 : 0,
+        align: 'right',
+        weight: '700',
+        halo: gearStyle !== 'stencil-block',
+        glowStrength: gs,
+      });
+    }
     ctx.restore();
 
     // 3. MIDDLE COLUMN: SPEED + RPM + PEDAL BARS + FLOATING 5s INPUT TRACE
@@ -2845,22 +3214,23 @@ export class EvaHudRenderer {
     const mw = 304;
 
     this.drawHudText(ctx, hl.speedLabel, mx, my + 16, {
-      font: typ.kanjiFont,
+      font: typ.labelFont || typ.kanjiFont,
       size: 14,
-      scaleX: 0.88,
+      scaleX: typ.labelFont ? 0.95 : 0.88,
       color: pal.textDim,
       weight: '800',
       glowStrength: gs,
     });
     const speedStr = fmtSpeedVal(frame.speedKph, speedUnit);
-    if (this._depthGhost?.enabled) {
+    const spdGhostA = theme.chrome.depthGhostAlpha ?? 0.14;
+    if (this._depthGhost?.enabled && spdGhostA > 0.01) {
       ctx.save();
-      ctx.globalAlpha = 0.25 * st.opacity;
+      ctx.globalAlpha = spdGhostA * st.opacity;
       this.drawHudText(
         ctx,
         speedStr,
-        mx + this._depthGhost.x * 1.0,
-        my + 98 + this._depthGhost.y * 1.0,
+        mx + this._depthGhost.x * 0.9,
+        my + 98 + this._depthGhost.y * 0.9,
         {
           font: typ.numericFont,
           size: 98,
@@ -2880,12 +3250,17 @@ export class EvaHudRenderer {
       scaleX: 0.95,
       color: '#FFFFFF',
       glow: st.brkIntensity > 0.45 ? pal.danger : pal.primary,
-      glowBlur: 15 * boostGlow,
+      glowBlur: 13 * boostGlow,
       weight: '700',
       glowStrength: gs,
-      chromaShift: st.chromaShift,
+      chromaShift: st.chromaShift * 0.45,
     });
-    this.drawHudText(ctx, fmtSpeedUnit(speedUnit), mx + 132, my + 96, {
+    // Dynamically measure Speed digit width so 98 / 118 / 169 / 212 NEVER collide with KM/H!
+    ctx.save();
+    ctx.font = `700 98px ${typ.numericFont}`;
+    const spdMeasuredW = ctx.measureText(speedStr).width * 0.95;
+    ctx.restore();
+    this.drawHudText(ctx, fmtSpeedUnit(speedUnit), mx + Math.max(88, Math.round(spdMeasuredW + 10)), my + 96, {
       font: typ.numericFont,
       size: 24,
       scaleX: 0.98,
@@ -2895,9 +3270,9 @@ export class EvaHudRenderer {
     });
 
     this.drawHudText(ctx, hl.rpmLabel, mx + mw, my + 16, {
-      font: typ.kanjiFont,
+      font: typ.labelFont || typ.kanjiFont,
       size: 14,
-      scaleX: 0.88,
+      scaleX: typ.labelFont ? 0.95 : 0.88,
       color: pal.textDim,
       align: 'right',
       weight: '800',
@@ -2919,20 +3294,30 @@ export class EvaHudRenderer {
     ctx.strokeStyle = pal.panelBorder;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(mx, my + 112);
-    ctx.lineTo(mx + mw, my + 112);
+    ctx.moveTo(mx, my + 110);
+    ctx.lineTo(mx + mw, my + 110);
     ctx.stroke();
     ctx.restore();
 
-    this.drawPedalBar(ctx, mx, my + 124, mw, hl.thrLabel, frame.throttlePct, pal.throttle, theme, st.thrIntensity, !hasThrottle);
-    this.drawPedalBar(ctx, mx, my + 160, mw, hl.brkLabel, frame.brakePct, pal.brake, theme, st.brkIntensity, false);
+    this.drawPedalBar(ctx, mx, my + 118, mw, hl.thrLabel, frame.throttlePct, pal.throttle, theme, st.thrIntensity, !hasThrottle);
+    this.drawPedalBar(ctx, mx, my + 150, mw, hl.brkLabel, frame.brakePct, pal.brake, theme, st.brkIntensity, false);
+
+    // Move INPUT TRACE title cleanly ABOVE plot box so it NEVER covers the 100% WOT plateau!
+    this.drawHudText(ctx, hl.traceLabel, mx, my + 190, {
+      font: typ.labelFont || typ.numericFont,
+      size: 12,
+      scaleX: 0.96,
+      color: pal.textDim,
+      weight: '700',
+      glowStrength: gs,
+    });
 
     const tx = mx;
     const ty = my + 196;
     const tw = mw;
     const th = 68;
     ctx.save();
-    ctx.fillStyle = st.backdropMode === 'none' ? 'rgba(0, 4, 10, 0.34)' : 'rgba(0, 0, 0, 0.45)';
+    ctx.fillStyle = st.backdropMode === 'none' ? 'rgba(0, 4, 10, 0.46)' : 'rgba(0, 0, 0, 0.52)';
     ctx.fillRect(tx, ty, tw, th);
     ctx.strokeStyle = st.brkIntensity > 0.45 ? pal.danger : pal.panelBorder;
     ctx.lineWidth = 1.1;
@@ -2952,6 +3337,8 @@ export class EvaHudRenderer {
     const hist = frame.traceHistory || [];
     if (hist.length > 1) {
       const drawTraceChannel = (getter, col, fillAlpha, blur) => {
+        let lastX = tx + tw;
+        let lastY = ty + th - 5;
         ctx.beginPath();
         for (let i = 0; i < hist.length; i++) {
           const p = hist[i];
@@ -2959,6 +3346,8 @@ export class EvaHudRenderer {
           const py = ty + th - (getter(p) / 100) * (th - 10) - 5;
           if (i === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
+          lastX = px;
+          lastY = py;
         }
         ctx.strokeStyle = col;
         ctx.lineWidth = 2.6;
@@ -2975,6 +3364,14 @@ export class EvaHudRenderer {
         ctx.globalAlpha = fillAlpha;
         ctx.fill();
         ctx.restore();
+
+        // Crisp live endpoint dot on right edge!
+        if (getter(hist[hist.length - 1]) > 2) {
+          ctx.beginPath();
+          ctx.arc(lastX, lastY, 3.2, 0, Math.PI * 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fill();
+        }
       };
 
       if (hasThrottle) {
@@ -2982,18 +3379,6 @@ export class EvaHudRenderer {
       }
       drawTraceChannel((p) => p.brakePct, pal.brake, 0.28, 8);
     }
-
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(2, 6, 14, 0.72)';
-    ctx.fillRect(tx + 4, ty + 3, 140, 14);
-    this.drawHudText(ctx, hl.traceLabel, tx + 8, ty + 13, {
-      font: typ.numericFont,
-      size: 11,
-      scaleX: 0.98,
-      color: pal.textDim,
-      weight: '700',
-      halo: false,
-    });
     ctx.restore();
 
     // 4. RIGHT COLUMN: G-FORCE RADAR WITH PEAK-G GHOST RETICLE!
@@ -3133,8 +3518,8 @@ export class EvaHudRenderer {
     });
 
     const cx = x + w / 2;
-    const cy = y + 114;
-    const maxR = 76;
+    const cy = y + 105;
+    const maxR = 69;
     const maxG = 1.5;
 
     // Inertial weight-transfer ("ball-in-bowl") coordinates matching OEM/Dragy G-meters:
@@ -3217,13 +3602,14 @@ export class EvaHudRenderer {
       ctx.stroke();
 
       const gripPctStr = gripRatio >= 0.78 ? ` · ${Math.min(100, Math.round(gripRatio * 100))}% GRIP` : '';
-      this.drawHudText(ctx, `PEAK ${frame.peakG.gTotal.toFixed(2)}G${gripPctStr}`, cx, cy + maxR - 6, {
+      // Placed cleanly BELOW the 1.5G outer circle (zero ring collision!)
+      this.drawHudText(ctx, `PEAK ${frame.peakG.gTotal.toFixed(2)}G${gripPctStr}`, cx, cy + maxR + 17, {
         font: typ.numericFont,
         size: 13,
         scaleX: 0.94,
         color: pCol,
         glow: pCol,
-        glowBlur: 6,
+        glowBlur: 2,
         align: 'center',
         weight: '700',
       });
@@ -3272,15 +3658,20 @@ export class EvaHudRenderer {
     }
 
     const dot = clampRadarPt(frame.gLat, frame.gLon);
-    const dotCol = frame.gTotal > 1.0 ? pal.danger : pal.primaryBright;
+    const dotRingCol = frame.gTotal > 1.0 ? pal.danger : pal.primary;
 
+    // Crisp bright-white core + colored outer ring so red grip halo NEVER swallows the G dot!
     ctx.beginPath();
-    ctx.arc(dot.x, dot.y, 6.4, 0, Math.PI * 2);
-    ctx.fillStyle = dotCol;
-    ctx.shadowColor = dotCol;
-    ctx.shadowBlur = 14 * gs;
+    ctx.arc(dot.x, dot.y, 7.0, 0, Math.PI * 2);
+    ctx.fillStyle = dotRingCol;
+    ctx.shadowColor = dotRingCol;
+    ctx.shadowBlur = 12 * gs;
     ctx.fill();
     ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.arc(dot.x, dot.y, 3.6, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
 
     const ryRead = y + h - 48;
     ctx.strokeStyle = pal.panelBorder;
@@ -3428,8 +3819,23 @@ export class EvaHudRenderer {
     ctx.scale(scaleX, scaleY);
     ctx.translate(-gapCx, -cy);
 
-    ctx.fillStyle = flashOn ? 'rgba(138, 8, 12, 0.88)' : 'rgba(20, 4, 6, 0.84)';
-    ctx.fillRect(bx, by, bw, bh);
+    const hc = Array.isArray(theme.chrome.hazardColors) && theme.chrome.hazardColors.length >= 4
+      ? theme.chrome.hazardColors
+      : ['#110202', '#FF1E26', '#FFFFFF', '#FFDD44'];
+    const [hzBg, hzStripe, hzText, hzAccent] = hc;
+
+    // Theme-derived flashing background so WILLE (cobalt), JDM (amber), EVA-08 (cerise) never clash with hardcoded crimson!
+    const hasCustomHz = Array.isArray(theme.chrome.hazardColors) && theme.chrome.hazardColors.length >= 4;
+    if (hasCustomHz) {
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.90;
+      ctx.fillStyle = flashOn ? lerpHex(hzBg, hzStripe, 0.34) : hzBg;
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = flashOn ? 'rgba(138, 8, 12, 0.88)' : 'rgba(20, 4, 6, 0.84)';
+      ctx.fillRect(bx, by, bw, bh);
+    }
 
     // Counter-scrolling top (rightward) & bottom (leftward) EVA hazard stripes (batched into 2 strokes!)
     const stripH = 8;
@@ -3441,9 +3847,9 @@ export class EvaHudRenderer {
     ctx.beginPath();
     ctx.rect(bx, by, bw, stripH);
     ctx.clip();
-    ctx.fillStyle = '#FF1E26';
+    ctx.fillStyle = hzStripe;
     ctx.fillRect(bx, by, bw, stripH);
-    ctx.strokeStyle = '#110202';
+    ctx.strokeStyle = hzBg;
     ctx.lineWidth = 8.5;
     ctx.beginPath();
     for (let sx = bx - pitch * 2 + scrollTop; sx < bx + bw + pitch * 2; sx += pitch) {
@@ -3457,9 +3863,9 @@ export class EvaHudRenderer {
     ctx.beginPath();
     ctx.rect(bx, by + bh - stripH, bw, stripH);
     ctx.clip();
-    ctx.fillStyle = '#FF1E26';
+    ctx.fillStyle = hzStripe;
     ctx.fillRect(bx, by + bh - stripH, bw, stripH);
-    ctx.strokeStyle = '#110202';
+    ctx.strokeStyle = hzBg;
     ctx.lineWidth = 8.5;
     ctx.beginPath();
     for (let sx = bx - pitch * 2 + scrollBot; sx < bx + bw + pitch * 2; sx += pitch) {
@@ -3469,60 +3875,81 @@ export class EvaHudRenderer {
     ctx.stroke();
     ctx.restore();
 
-    ctx.strokeStyle = '#FF2028';
+    ctx.strokeStyle = hzStripe;
     ctx.lineWidth = 2;
     ctx.strokeRect(bx, by, bw, bh);
 
-    // Responsive fit for narrow camera-mount gaps OR wide Latin titles (e.g. track-clean "TEMP ALERT")
+    // Dynamic 3-column measurement so Latin titles ("TEMP ALERT") & long subs NEVER collide!
     const fitRatio = bw / 384;
     const titleStr = String(theme.copy.emergencyTitle || '非常事態');
     const isLatinTitle = /^[\x20-\x7E]+$/.test(titleStr);
-    const titleSize = Math.round((isLatinTitle && titleStr.length > 6 ? 26 : 35) * fitRatio);
-    const titleScaleX = isLatinTitle ? 0.74 : 0.82;
-    const midX = bx + Math.round((isLatinTitle ? 136 : 146) * fitRatio);
-
-    this.drawHudText(ctx, titleStr, bx + Math.round(13 * fitRatio), by + 55, {
-      font: typ.kanjiFont,
-      size: titleSize,
-      scaleX: titleScaleX,
-      color: '#FFFFFF',
-      glow: '#FF1E26',
-      glowBlur: 15,
-      weight: '900',
-    });
+    const titleSize = Math.round((isLatinTitle && titleStr.length > 6 ? 25 : 34) * fitRatio);
+    const titleScaleX = isLatinTitle ? 0.76 : 0.82;
+    const titleX = bx + Math.round(12 * fitRatio);
 
     const hl = this._hl || HUD_LOCALE['zh-Hant'];
     const displayTemp = isPreview ? Math.max(frame.coolantC, alertTemp + 3) : frame.coolantC;
-    if (bw >= 300) {
-      this.drawHudText(
-        ctx,
-        isPreview ? hl.emergPreview : 'MAGI WARNING // EMERGENCY',
-        midX,
-        by + 31,
-        {
-          font: typ.numericFont,
-          size: Math.max(11, Math.round(13 * fitRatio)),
-          scaleX: 0.96,
-          color: '#FFDD44',
-          weight: '700',
-        }
-      );
+    const tempStr = fmtTempVal(displayTemp, tempUnit);
+    const tempSize = Math.round(33 * fitRatio);
+
+    ctx.save();
+    ctx.font = `900 ${titleSize}px ${typ.kanjiFont}`;
+    const titleW = ctx.measureText(titleStr).width * titleScaleX;
+    ctx.font = `700 ${tempSize}px ${typ.numericFont}`;
+    const tempW = ctx.measureText(tempStr).width * 0.92;
+    ctx.restore();
+
+    const midLeft = titleX + titleW + Math.round(10 * fitRatio);
+    const midRight = bx + bw - Math.round(12 * fitRatio) - tempW - Math.round(8 * fitRatio);
+    const midAvail = midRight - midLeft;
+
+    this.drawHudText(ctx, titleStr, titleX, isLatinTitle ? by + 44 : by + 54, {
+      font: typ.kanjiFont,
+      size: titleSize,
+      scaleX: titleScaleX,
+      color: hzText,
+      glow: hzStripe,
+      glowBlur: 12,
+      baseline: isLatinTitle ? 'middle' : 'alphabetic',
+      weight: '900',
+    });
+
+    if (midAvail >= 92) {
+      const kickerStr = isPreview
+        ? hl.emergPreview
+        : (theme.copy.emergencyKicker || 'MAGI WARNING // EMERGENCY');
       const emergSub = localizeThemeCopy(theme.copy.emergencySub, { hudLang: hl === HUD_LOCALE.ja ? 'ja' : 'zh-Hant' });
-      this.drawHudText(ctx, emergSub, midX, by + 53, {
-        font: typ.kanjiFont,
-        size: Math.max(11, Math.round(13.5 * fitRatio)),
-        scaleX: 0.80,
-        color: '#FFFFFF',
+      const baseKickerSz = Math.max(10, Math.round(12.5 * fitRatio));
+      const baseSubSz = Math.max(10, Math.round(13 * fitRatio));
+      ctx.save();
+      ctx.font = `700 ${baseKickerSz}px ${typ.numericFont}`;
+      const kScale = Math.min(0.95, midAvail / Math.max(1, ctx.measureText(kickerStr).width));
+      ctx.font = `800 ${baseSubSz}px ${typ.labelFont || typ.kanjiFont}`;
+      const sScale = Math.min(0.84, midAvail / Math.max(1, ctx.measureText(emergSub).width));
+      ctx.restore();
+
+      this.drawHudText(ctx, kickerStr, midLeft, by + 31, {
+        font: typ.numericFont,
+        size: baseKickerSz,
+        scaleX: kScale,
+        color: hzAccent,
+        weight: '700',
+      });
+      this.drawHudText(ctx, emergSub, midLeft, by + 53, {
+        font: typ.labelFont || typ.kanjiFont,
+        size: baseSubSz,
+        scaleX: sScale,
+        color: hzText,
         weight: '800',
       });
     }
-    this.drawHudText(ctx, fmtTempVal(displayTemp, tempUnit), bx + bw - Math.round(12 * fitRatio), by + 57, {
+    this.drawHudText(ctx, tempStr, bx + bw - Math.round(12 * fitRatio), by + 56, {
       font: typ.numericFont,
-      size: Math.round(35 * fitRatio),
+      size: tempSize,
       scaleX: 0.92,
-      color: '#FFFFFF',
-      glow: '#FF1E26',
-      glowBlur: 14,
+      color: hzText,
+      glow: hzStripe,
+      glowBlur: 12,
       align: 'right',
       weight: '700',
     });
