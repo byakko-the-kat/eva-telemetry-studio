@@ -28,11 +28,6 @@
 
         <div class="status-pill sync-pill" id="syncBadge" aria-live="polite" data-i18n="parsing">解析中...</div>
 
-        <div class="aspect-switch" role="group" aria-label="Aspect Ratio">
-          <button type="button" class="aspect-btn active" data-aspect="16:9" data-i18n-title="aspect169Title">16:9</button>
-          <button type="button" class="aspect-btn" data-aspect="9:16" data-i18n-title="aspect916Title">9:16</button>
-        </div>
-
         <button type="button" class="status-pill queue-pill" id="topbarQueuePill" data-i18n-title="queueBtnTitle">
           <span class="pulse-dot" id="queuePulseDot"></span>
           <span id="topbarQueueText" data-i18n="queueIdle">隊列空閒</span>
@@ -122,6 +117,30 @@
         <div class="dock-body">
           <!-- TAB 1: STYLE & IDENTITY -->
           <div class="tab-pane active" role="tabpanel" data-pane="style">
+            <div class="group">
+              <div class="group-head">
+                <h2 data-i18n="secCanvas">畫面比例</h2>
+                <span class="group-meta" id="canvasResMeta">1920×1080</span>
+              </div>
+              <div class="preset-bar aspect-bar" role="group" aria-label="Aspect Ratio">
+                <button type="button" class="preset-btn aspect-btn active" data-aspect="16:9" data-i18n="optAspect169" data-i18n-title="aspect169Title">▭ 16:9 橫屏</button>
+                <button type="button" class="preset-btn aspect-btn" data-aspect="9:16" data-i18n="optAspect916" data-i18n-title="aspect916Title">▯ 9:16 豎屏</button>
+              </div>
+              <div class="vertical-sub" id="verticalControls" hidden>
+                <div class="preset-bar vertical-fit-bar" role="group" aria-label="Vertical Video Framing">
+                  <button type="button" class="preset-btn active" data-vfit="crop" data-i18n="vfitCrop">沉浸滿屏裁切</button>
+                  <button type="button" class="preset-btn" data-vfit="letterbox" data-i18n="vfitLetterbox">完整 16:9 視窗</button>
+                </div>
+                <div class="field" id="verticalPanField">
+                  <div class="field-row">
+                    <label for="verticalPanSlider" data-i18n="lblVerticalPan">水平取景平移</label>
+                    <output id="verticalPanVal">0%</output>
+                  </div>
+                  <input type="range" id="verticalPanSlider" min="-50" max="50" step="1" value="0" />
+                </div>
+              </div>
+            </div>
+
             <div class="group">
               <div class="group-head">
                 <h2 data-i18n="secTheme">視覺主題</h2>
@@ -217,23 +236,6 @@
 
           <!-- TAB 2: CAMERA MOUNT & VISOR OPTICS -->
           <div class="tab-pane" role="tabpanel" data-pane="mount" hidden>
-            <div class="group" id="verticalControls" hidden>
-              <div class="group-head">
-                <h2 data-i18n="secVertical">9:16 豎屏短片構圖</h2>
-              </div>
-              <div class="preset-bar vertical-fit-bar" role="group" aria-label="Vertical Video Framing">
-                <button type="button" class="preset-btn active" data-vfit="crop" data-i18n="vfitCrop">沉浸滿屏裁切</button>
-                <button type="button" class="preset-btn" data-vfit="letterbox" data-i18n="vfitLetterbox">完整 16:9 視窗</button>
-              </div>
-              <div class="field" id="verticalPanField">
-                <div class="field-row">
-                  <label for="verticalPanSlider" data-i18n="lblVerticalPan">水平取景平移</label>
-                  <output id="verticalPanVal">0%</output>
-                </div>
-                <input type="range" id="verticalPanSlider" min="-50" max="50" step="1" value="0" />
-              </div>
-            </div>
-
             <div class="group">
               <div class="group-head">
                 <h2 data-i18n="secMount">機位排版預設</h2>

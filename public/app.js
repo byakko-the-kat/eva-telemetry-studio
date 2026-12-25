@@ -12,6 +12,7 @@ const demoBgCtx = demoBgCanvas ? demoBgCanvas.getContext('2d') : null;
 let hudCanvas = document.getElementById('hudCanvas');
 const stageFrame = document.getElementById('stageFrame');
 const verticalControls = document.getElementById('verticalControls');
+const canvasResMeta = document.getElementById('canvasResMeta');
 const verticalPanField = document.getElementById('verticalPanField');
 const verticalPanSlider = document.getElementById('verticalPanSlider');
 const verticalPanVal = document.getElementById('verticalPanVal');
@@ -2667,7 +2668,7 @@ const TOUR_STEPS = [
     tipKey: 'tourStep1Tip',
   },
   {
-    selector: '[data-pane="style"] .group:first-child',
+    selector: '[data-pane="style"] .group:nth-child(2)',
     placement: 'left',
     pad: 6,
     tab: 'style',
@@ -2971,6 +2972,9 @@ function syncAspectRatioUI() {
     btn.setAttribute('aria-pressed', String(active));
   });
 
+  if (canvasResMeta) {
+    canvasResMeta.textContent = isVert ? '1080×1920' : '1920×1080';
+  }
   if (verticalControls) verticalControls.hidden = !isVert;
   document.querySelectorAll('[data-vfit]').forEach((btn) => {
     const active = btn.dataset.vfit === config.verticalFit;

@@ -189,40 +189,31 @@ body {
   background: color-mix(in srgb, var(--brand) 12%, var(--void));
 }
 
-.aspect-switch {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  border: 1px solid var(--line-strong);
-  background: var(--void);
-  overflow: hidden;
-  flex: none;
-}
-
-.aspect-btn {
-  height: 100%;
-  padding: 0 9px;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
+.group-meta {
   font-family: "DIN Alternate", "SF Mono", monospace;
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
 }
 
-.aspect-btn + .aspect-btn {
-  border-left: 1px solid var(--line);
+.aspect-bar {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.aspect-btn:hover {
-  color: var(--text);
+.aspect-bar .preset-btn {
+  height: auto;
+  min-height: 30px;
+  padding: 5px 8px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-.aspect-btn.active {
-  background: color-mix(in srgb, var(--brand) 20%, var(--console));
-  color: var(--brand);
+.vertical-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
 }
 
 .btn-import {

@@ -4436,6 +4436,7 @@ export class EvaHudRenderer {
         motion,
         pDepth,
         hl,
+        bootActive: bootT < 1.15,
       });
     }
 
@@ -4579,9 +4580,10 @@ export class EvaHudRenderer {
     const gs = theme.chrome.glowStrength;
     const vt = this._visorT || 0;
 
-    // 1. Full-throttle side glow + speed streaks
+    // 1. Full-throttle side glow + outward-pulsing speed chevrons
     if (st.thrIntensity > 0.01) {
       const inten = st.thrIntensity;
+      const t = frame.videoTimeSec;
       ctx.save();
       ctx.globalAlpha = inten * 0.55;
       const gL = ctx.createLinearGradient(0, 960, 120, 960);
@@ -4595,6 +4597,26 @@ export class EvaHudRenderer {
       ctx.fillStyle = gR;
       ctx.fillRect(960, 520, 120, 760);
       ctx.restore();
+
+      this.withParallaxLayer(ctx, st.motion, st.pDepth.reticle, () => {
+        const phase = (t * 4.4) % 1;
+        ctx.save();
+        ctx.strokeStyle = pal.primaryBright;
+        ctx.shadowColor = pal.primary;
+        ctx.shadowBlur = 10 * gs;
+        ctx.lineWidth = 2.6;
+        for (let k = 0; k < 3; k++) {
+          const p = (phase + k / 3) % 1;
+          ctx.globalAlpha = Math.sin(p * Math.PI) * 0.78 * inten;
+          const lx = 76 - p * 42;
+          const rx = 1004 + p * 42;
+          ctx.beginPath();
+          ctx.moveTo(lx + 11, 888); ctx.lineTo(lx, 910); ctx.lineTo(lx + 11, 932);
+          ctx.moveTo(rx - 11, 888); ctx.lineTo(rx, 910); ctx.lineTo(rx - 11, 932);
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
     }
 
     // 2. Cornering high-G centrifugal arc + APEX readout
@@ -4635,45 +4657,91 @@ export class EvaHudRenderer {
       });
     }
 
-    // 3. Hard-braking crimson edge tunnel + top/bottom warning strip
+    // 3. Hard-braking crimson edge tunnel + counter-scrolling EVA black/red hazard rims + inward chevrons
     if (st.brkIntensity > 0.01) {
       const inten = st.brkIntensity;
+      const t = frame.videoTimeSec;
+
       ctx.save();
-      ctx.globalAlpha = inten * 0.58;
-      const topG = ctx.createLinearGradient(540, 0, 540, 260);
-      topG.addColorStop(0, 'rgba(220, 14, 24, 0.72)');
+      ctx.globalAlpha = inten * 0.62;
+      const topG = ctx.createLinearGradient(540, 0, 540, 300);
+      topG.addColorStop(0, 'rgba(220, 14, 24, 0.76)');
       topG.addColorStop(1, 'rgba(220, 14, 24, 0)');
       ctx.fillStyle = topG;
-      ctx.fillRect(0, 0, 1080, 260);
-      const botG = ctx.createLinearGradient(540, 1920, 540, 1660);
-      botG.addColorStop(0, 'rgba(220, 14, 24, 0.72)');
+      ctx.fillRect(0, 0, 1080, 300);
+      const botG = ctx.createLinearGradient(540, 1920, 540, 1620);
+      botG.addColorStop(0, 'rgba(220, 14, 24, 0.76)');
       botG.addColorStop(1, 'rgba(220, 14, 24, 0)');
       ctx.fillStyle = botG;
-      ctx.fillRect(0, 1660, 1080, 260);
+      ctx.fillRect(0, 1620, 1080, 300);
       ctx.restore();
 
-      this.withParallaxLayer(ctx, st.motion, st.pDepth.mid, () => {
+      // Parallax-coupled top & bottom black-and-red scrolling hazard bars + braking chevrons
+      this.withParallaxLayer(ctx, st.motion, st.pDepth.reticle, () => {
+        const stripH = 8;
+        const topStripY = Math.round(34 - vt * 8);
+        const botStripY = Math.round(1846 + vt * 6);
+        const scrollTop = (t * 92) % 28;
+        const scrollBot = (-(t * 92) % 28 + 28) % 28;
+
+        for (const [sy, sc] of [[topStripY, scrollTop], [botStripY, scrollBot]]) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.92, inten * 1.15);
+          ctx.beginPath();
+          ctx.rect(-120, sy, 1320, stripH);
+          ctx.clip();
+          ctx.fillStyle = pal.danger;
+          ctx.fillRect(-120, sy - 2, 1320, stripH + 4);
+          ctx.strokeStyle = '#0A0202';
+          ctx.lineWidth = 11;
+          ctx.beginPath();
+          for (let sx = -160 + sc; sx < 1260; sx += 28) {
+            ctx.moveTo(sx, sy - 2);
+            ctx.lineTo(sx - 12, sy + stripH + 2);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        const phase = (t * 5.2) % 1;
         ctx.save();
-        ctx.globalAlpha = inten * (st.flashOn ? 0.95 : 0.72);
-        this.drawHudText(
-          ctx,
-          `<< ${st.hl.hardBrake} // DECEL ${frame.gLon.toFixed(2)}G >>`,
-          540,
-          112,
-          {
+        ctx.strokeStyle = pal.danger;
+        ctx.shadowColor = pal.danger;
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 3.0;
+        for (let k = 0; k < 3; k++) {
+          const p = (phase + k / 3) % 1;
+          ctx.globalAlpha = Math.sin(p * Math.PI) * 0.85 * inten;
+          const lx = 44 + p * 44;
+          const rx = 1036 - p * 44;
+          ctx.beginPath();
+          ctx.moveTo(lx - 12, 888); ctx.lineTo(lx, 910); ctx.lineTo(lx - 12, 932);
+          ctx.moveTo(rx + 12, 888); ctx.lineTo(rx, 910); ctx.lineTo(rx + 12, 932);
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+
+      const decelAlpha = st.bootActive ? 0 : smoothstep(0.10, 0.38, inten);
+      if (decelAlpha > 0.01) {
+        this.withParallaxLayer(ctx, st.motion, st.pDepth.mid, () => {
+          ctx.save();
+          ctx.globalAlpha = decelAlpha;
+          const decelText = st.hl.decelBanner(frame.gLon.toFixed(2));
+          this.drawHudText(ctx, decelText, 540, 88, {
             font: typ.kanjiFont,
-            size: 22,
+            size: 21,
             scaleX: 0.90,
-            color: pal.danger,
+            color: st.flashOn ? '#FFFFFF' : '#FF5A60',
             glow: pal.danger,
-            glowBlur: 12,
+            glowBlur: 14,
             align: 'center',
             weight: '900',
             glowStrength: gs,
-          }
-        );
-        ctx.restore();
-      });
+          });
+          ctx.restore();
+        });
+      }
     }
   }
 
