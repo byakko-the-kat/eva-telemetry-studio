@@ -987,11 +987,41 @@ export const I18N = {
   },
 };
 
+export function normalizeLangCode(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const tag = raw.trim().toLowerCase().replace(/_/g, '-');
+  if (tag === 'zh-hans' || tag.startsWith('zh-hans-') || tag === 'zh-cn' || tag === 'zh-sg' || tag === 'zh-my') {
+    return 'zh-Hans';
+  }
+  if (tag === 'zh-hant' || tag.startsWith('zh-hant-') || tag === 'zh-tw' || tag === 'zh-hk' || tag === 'zh-mo' || tag === 'zh') {
+    return 'zh-Hant';
+  }
+  if (tag === 'ja' || tag.startsWith('ja-')) return 'ja';
+  if (tag === 'ko' || tag.startsWith('ko-')) return 'ko';
+  if (tag === 'en' || tag.startsWith('en-')) return 'en';
+  return null;
+}
+
 export function detectDefaultLang() {
-  const nav = (navigator.language || 'zh-Hant').toLowerCase();
-  if (nav.startsWith('zh-cn') || nav.startsWith('zh-sg') || nav.startsWith('zh-hans')) return 'zh-Hans';
-  if (nav.startsWith('zh')) return 'zh-Hant';
-  if (nav.startsWith('ja')) return 'ja';
-  if (nav.startsWith('ko')) return 'ko';
+  // 1. Explicit URL query override (?lang=zh-Hans / en / ja / ko / zh-Hant)
+  try {
+    const qLang = new URLSearchParams(window.location.search).get('lang');
+    const matchedQ = normalizeLangCode(qLang);
+    if (matchedQ) return matchedQ;
+  } catch {}
+
+  // 2. Full ordered browser preference list (navigator.languages -> navigator.language -> Intl locale)
+  const candidates = [];
+  if (Array.isArray(navigator.languages)) candidates.push(...navigator.languages);
+  if (navigator.language) candidates.push(navigator.language);
+  try {
+    const intlLocale = Intl.DateTimeFormat().resolvedOptions().locale;
+    if (intlLocale) candidates.push(intlLocale);
+  } catch {}
+
+  for (const cand of candidates) {
+    const matched = normalizeLangCode(cand);
+    if (matched) return matched;
+  }
   return 'en';
 }

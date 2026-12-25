@@ -307,7 +307,11 @@ const savedPrefs = (() => {
   }
 })();
 
-let uiLang = savedPrefs.uiLang && I18N[savedPrefs.uiLang] ? savedPrefs.uiLang : detectDefaultLang();
+let uiLangCustomized = Boolean(savedPrefs.uiLangCustomized);
+let hudLangCustomized = Boolean(savedPrefs.hudLangCustomized);
+let uiLang = uiLangCustomized && savedPrefs.uiLang && I18N[savedPrefs.uiLang]
+  ? savedPrefs.uiLang
+  : detectDefaultLang();
 let lastJobsSnapshot = [];
 let syncErrorKey = null;
 
@@ -382,6 +386,7 @@ function applyUiLanguage(langCode) {
   uiLang = I18N[langCode] ? langCode : 'zh-Hant';
   document.documentElement.lang = uiLang;
   if (uiLangSelect) uiLangSelect.value = uiLang;
+  syncTourLangBar();
   const dict = t();
 
   document.querySelectorAll('[data-i18n]').forEach((el) => {
@@ -427,7 +432,10 @@ const config = {
   unitNumber: savedPrefs.unitNumber || '00',
   pilotLabel: savedPrefs.pilotLabel || 'EVA-00 零號機 // PILOT',
   trackLabel: '',
-  hudLang: savedPrefs.hudLang === 'ja' ? 'ja' : 'zh-Hant',
+  hudLang:
+    hudLangCustomized && savedPrefs.hudLang
+      ? (savedPrefs.hudLang === 'ja' ? 'ja' : 'zh-Hant')
+      : (uiLang === 'ja' ? 'ja' : 'zh-Hant'),
   speedUnit: savedPrefs.speedUnit === 'mph' ? 'mph' : 'kph',
   tempUnit: savedPrefs.tempUnit === 'f' ? 'f' : 'c',
   opacity: savedPrefs.opacity ?? 0.95,
@@ -481,7 +489,9 @@ function flushSavePrefs() {
         themeId: config.themeId,
         backdrop: config.backdrop,
         uiLang,
+        uiLangCustomized,
         hudLang: config.hudLang,
+        hudLangCustomized,
         unitNumber: config.unitNumber,
         pilotLabel: config.pilotLabel,
         pilotCustomized,
@@ -1891,15 +1901,39 @@ trackInput.addEventListener('input', () => {
   scheduleRender();
 });
 
+function setUserUiLanguage(langCode) {
+  uiLangCustomized = true;
+  applyUiLanguage(langCode);
+  if (!hudLangCustomized) {
+    config.hudLang = uiLang === 'ja' ? 'ja' : 'zh-Hant';
+    if (hudLangSelect) hudLangSelect.value = config.hudLang;
+    scheduleRender();
+  }
+  savePrefs();
+}
+
 hudLangSelect.addEventListener('change', () => {
+  hudLangCustomized = true;
   config.hudLang = hudLangSelect.value === 'ja' ? 'ja' : 'zh-Hant';
   savePrefs();
   scheduleRender();
 });
 
 uiLangSelect.addEventListener('change', () => {
-  applyUiLanguage(uiLangSelect.value);
-  savePrefs();
+  setUserUiLanguage(uiLangSelect.value);
+});
+
+window.addEventListener('languagechange', () => {
+  if (uiLangCustomized) return;
+  const nextLang = detectDefaultLang();
+  if (nextLang !== uiLang) {
+    applyUiLanguage(nextLang);
+    if (!hudLangCustomized) {
+      config.hudLang = nextLang === 'ja' ? 'ja' : 'zh-Hant';
+      if (hudLangSelect) hudLangSelect.value = config.hudLang;
+      scheduleRender();
+    }
+  }
 });
 
 speedUnitSelect.addEventListener('change', () => {
@@ -2579,9 +2613,27 @@ const tourBody = document.getElementById('tourBody');
 const tourTip = document.getElementById('tourTip');
 const tourSegments = document.getElementById('tourSegments');
 const tourCloseBtn = document.getElementById('tourCloseBtn');
+const tourLangBar = document.getElementById('tourLangBar');
 const tourSkipBtn = document.getElementById('tourSkipBtn');
 const tourPrevBtn = document.getElementById('tourPrevBtn');
 const tourNextBtn = document.getElementById('tourNextBtn');
+
+function syncTourLangBar() {
+  if (!tourLangBar) return;
+  tourLangBar.querySelectorAll('.tour-lang-btn').forEach((btn) => {
+    const isCurrent = btn.dataset.lang === uiLang;
+    btn.classList.toggle('active', isCurrent);
+    btn.setAttribute('aria-pressed', String(isCurrent));
+  });
+}
+
+if (tourLangBar) {
+  tourLangBar.addEventListener('click', (e) => {
+    const btn = e.target.closest('.tour-lang-btn');
+    if (!btn || !btn.dataset.lang) return;
+    setUserUiLanguage(btn.dataset.lang);
+  });
+}
 
 const TOUR_STEPS = [
   {
