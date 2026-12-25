@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 260" width="1280" height="260" role="img" aria-label="EVA Telemetry Studio — 插入栓座舱遥测 HUD">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#05080F" />
+      <stop offset="55%" stop-color="#08101E" />
+      <stop offset="100%" stop-color="#050810" />
+    </linearGradient>
+    <radialGradient id="cyanAura" cx="42%" cy="50%" r="52%">
+      <stop offset="0%" stop-color="#68DCFF" stop-opacity="0.16" />
+      <stop offset="55%" stop-color="#1D74FF" stop-opacity="0.05" />
+      <stop offset="100%" stop-color="#05080F" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="nervAura" cx="11%" cy="50%" r="20%">
+      <stop offset="0%" stop-color="#E62328" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#05080F" stop-opacity="0" />
+    </radialGradient>
+    <pattern id="hazardStripe" width="22" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-48)">
+      <rect width="11" height="6" fill="#FF9A1F" />
+      <rect x="11" width="11" height="6" fill="#060A12" />
+    </pattern>
+    <clipPath id="cardClip">
+      <polygon points="18,2 1278,2 1278,242 1262,258 2,258 2,18" />
+    </clipPath>
+    <clipPath id="nervDiagClip">
+      <polygon points="40,68 176,204 176,240 16,240 16,68" />
+    </clipPath>
+    <filter id="cyanGlow" x="-10%" y="-25%" width="120%" height="150%">
+      <feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#68DCFF" flood-opacity="0.38" />
+    </filter>
+    <filter id="nervGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="0" stdDeviation="4" flood-color="#E62328" flood-opacity="0.55" />
+    </filter>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect width="1280" height="260" fill="url(#bgGrad)" />
+    <rect width="1280" height="260" fill="url(#cyanAura)" />
+    <rect width="1280" height="260" fill="url(#nervAura)" />
+
+    <line x1="224" y1="74" x2="990" y2="74" stroke="#68DCFF" stroke-opacity="0.18" stroke-width="1" />
+    <line x1="224" y1="214" x2="990" y2="214" stroke="#68DCFF" stroke-opacity="0.14" stroke-width="1" />
+
+    <g transform="translate(1152, 124)" opacity="0.95">
+      <circle r="70" fill="none" stroke="#68DCFF" stroke-opacity="0.26" stroke-width="1.3" />
+      <circle r="46" fill="none" stroke="#68DCFF" stroke-opacity="0.34" stroke-width="1" stroke-dasharray="4 4" />
+      <circle r="22" fill="none" stroke="#68DCFF" stroke-opacity="0.40" stroke-width="1" />
+      <line x1="-82" y1="0" x2="82" y2="0" stroke="#68DCFF" stroke-opacity="0.24" stroke-width="1" />
+      <line x1="0" y1="-82" x2="0" y2="82" stroke="#68DCFF" stroke-opacity="0.24" stroke-width="1" />
+      <path d="M 49.5,-49.5 A 70,70 0 0,1 70,0" fill="none" stroke="#FF9A1F" stroke-width="2.6" stroke-opacity="0.90" />
+      <line x1="0" y1="0" x2="32" y2="-20" stroke="#68DCFF" stroke-width="1.8" stroke-opacity="0.85" />
+      <circle cx="32" cy="-20" r="4.5" fill="#F2FAFF" stroke="#68DCFF" stroke-width="2" />
+      <text x="0" y="94" text-anchor="middle" fill="#8BB6DB" font-family="'DIN Alternate', 'SF Mono', Menlo, monospace" font-size="11.5" letter-spacing="1.6">1.25G // 60FPS</text>
+    </g>
+
+    <g transform="translate(116, 130) scale(2.12)" filter="url(#nervGlow)">
+      <polygon fill="#E62328" points="-14.5,-19.6 -13.0,-21.3 -12.4,-19.3 -9.6,-15.6 -7.6,-13.8 -6.0,-13.7 -5.0,-14.1 -3.4,-15.9 -2.4,-22.6 -1.1,-24.6 1.1,-25.5 3.4,-25.6 4.0,-26.4 5.5,-25.9 6.8,-26.6 8.7,-26.1 9.6,-26.7 13.8,-25.8 13.8,-24.1 12.6,-22.5 14.1,-21.6 16.2,-21.6 16.6,-20.8 19.5,-20.1 24.4,-14.1 23.6,-12.8 22.6,-12.6 21.4,-11.2 20.4,-11.1 19.3,-10.2 16.3,-10.2 15.3,-9.6 12.8,-10.7 11.8,-10.0 13.2,-9.4 13.8,-8.5 14.8,-8.5 16.1,-7.5 17.4,-7.3 18.8,-5.4 18.4,-4.2 19.6,-2.2 20.4,1.9 21.6,3.6 21.8,18.4" />
+    </g>
+    <g clip-path="url(#nervDiagClip)" fill="#E62328" font-family="Georgia, 'Times New Roman', serif" font-weight="900" font-size="37">
+      <text x="50" y="138" letter-spacing="-1.5">NE</text>
+      <text x="84" y="172" letter-spacing="-1.5">RV</text>
+    </g>
+
+    <line x1="202" y1="46" x2="202" y2="214" stroke="#223756" stroke-width="1.2" />
+
+    <g transform="translate(226, 42)">
+      <polygon points="5,0 44,0 44,21 39,26 0,26 0,5" fill="#1049B8" stroke="#68DCFF" stroke-width="1.3" />
+      <text x="22" y="19" text-anchor="middle" fill="#FFFFFF" font-family="'DIN Condensed', 'Barlow Condensed', 'Arial Narrow', sans-serif" font-weight="700" font-size="18" letter-spacing="1.2">00</text>
+      <text x="58" y="19" fill="#68DCFF" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-weight="700" font-size="14.5" letter-spacing="2">插入栓机甲座舱遥测 HUD // 零号机</text>
+    </g>
+
+    <g transform="translate(224, 150) scale(0.80, 1)" filter="url(#cyanGlow)">
+      <text x="0" y="0" fill="#F4FBFF" font-family="'FOT-Matisse Pro', 'Shippori Mincho', 'Hiragino Mincho ProN', 'Songti TC', 'Yu Mincho', Georgia, serif" font-weight="900" font-size="68" letter-spacing="1.2">EVA TELEMETRY STUDIO</text>
+    </g>
+
+    <text x="226" y="194" fill="#9AC2E4" font-family="'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif" font-weight="500" font-size="15.5" letter-spacing="0.4">GoPro / DJI / Insta360 + Dragy VBO / RaceChrono CSV — G 值弹簧物理座舱 · 60fps 曲面预览与多线程极速导出</text>
+
+    <rect x="0" y="254" width="1280" height="6" fill="url(#hazardStripe)" opacity="0.88" />
+  </g>
+
+  <polygon points="18,2 1278,2 1278,242 1262,258 2,258 2,18" fill="none" stroke="#1E3352" stroke-width="1.6" />
+  <polyline points="2,38 2,18 18,2 38,2" fill="none" stroke="#68DCFF" stroke-width="2.4" />
+  <polyline points="1248,2 1278,2 1278,32" fill="none" stroke="#68DCFF" stroke-width="2.4" />
+  <polyline points="1278,222 1278,242 1262,258 1242,258" fill="none" stroke="#E62328" stroke-width="2.4" />
+</svg>

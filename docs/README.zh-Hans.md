@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./banner.svg" alt="EVA Telemetry Studio" width="100%" />
+  <img src="./banner-zh-Hans.svg" alt="EVA Telemetry Studio" width="100%" />
 </p>
 
 <p align="center">
@@ -45,6 +45,14 @@ npm start
 | **不挑车型自动适配** | 自动聚类 `RPM / 车速` 学习任意车型的齿比与红线（5MT–10AT 或电车）；无 OBD 纯 GPS 文件同样自动优雅降级。 |
 | **战斗特效 & PB 结算卡** | 全油门速度线、重刹红光隧道、高 G 离心光弧、升/降挡脉冲、过线 4 秒定格与新纪录激光、3.2 秒 MAGI 结算报告卡。 |
 | **多线程 Skia 极速导出** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 零拷贝 `SharedArrayBuffer` 直连 FFmpeg（macOS VideoToolbox，Win/Linux 自动 x264/x265），内置 5 主题与 5 语言。 |
+
+---
+
+## 工作台界面
+
+<p align="center">
+  <img src="./studio-zh-Hans.jpg" alt="EVA Telemetry Studio — 实时曲面预览与 MAGI 控制台（简体中文）" width="100%" />
+</p>
 
 ---
 

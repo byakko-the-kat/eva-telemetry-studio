@@ -48,6 +48,14 @@ Open **http://127.0.0.1:4000** — Studio boots straight into a built-in **TOKYO
 
 ---
 
+## Studio Interface
+
+<p align="center">
+  <img src="docs/studio-en.jpg" alt="EVA Telemetry Studio — Live WebGL Preview & MAGI Command Console (English)" width="100%" />
+</p>
+
+---
+
 <details>
 <summary><strong>Camera & Telemetry Sync (GoPro / DJI / Insta360 / Dragy / RaceChrono)</strong></summary>
 

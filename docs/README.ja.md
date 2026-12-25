@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./banner.svg" alt="EVA Telemetry Studio" width="100%" />
+  <img src="./banner-ja.svg" alt="EVA Telemetry Studio" width="100%" />
 </p>
 
 <p align="center">
@@ -45,6 +45,14 @@ npm start
 | **全車種自動学習** | `RPM / 車速` からギア比・レッドラインを自動学習（5MT–10AT / EV 対応）。OBD なし GPS 単体ログでも破綻なく動作。 |
 | **戦闘演出＆リザルトカード** | 全開スピード線・急制動レッドトンネル・高G旋回アーク・シフト衝撃波・コントロールライン 4 秒固定＆記録更新レーザー・末尾 3.2 秒 MAGI リザルトカード。 |
 | **高速マルチスレッド出力** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + ゼロコピー `SharedArrayBuffer` → FFmpeg 直結（macOS VideoToolbox / Win・Linux x264・x265）、5 テーマ＆5 言語同梱。 |
+
+---
+
+## スタジオ画面
+
+<p align="center">
+  <img src="./studio-ja.jpg" alt="EVA Telemetry Studio — リアルタイム曲面プレビュー＆MAGI 操作コンソール（日本語）" width="100%" />
+</p>
 
 ---
 

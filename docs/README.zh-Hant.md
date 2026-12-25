@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./banner.svg" alt="EVA Telemetry Studio" width="100%" />
+  <img src="./banner-zh-Hant.svg" alt="EVA Telemetry Studio" width="100%" />
 </p>
 
 <p align="center">
@@ -45,6 +45,14 @@ npm start
 | **跨車型自動適配** | 自動聚類 `RPM / 車速` 學習任意車款齒比與紅線（5MT–10AT 或電車）；無 OBD 純 GPS 檔案同樣優雅降級。 |
 | **戰鬥特效 & PB 結算卡** | 全油門速度線、重煞紅光隧道、高 G 離心光弧、升/降檔脈衝、過線 4 秒定格與新紀錄雷射、3.2 秒 MAGI 結算報告卡。 |
 | **多執行緒 Skia 極速導出** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 零拷貝 `SharedArrayBuffer` 直連 FFmpeg（macOS VideoToolbox，Win/Linux 自動 x264/x265），內建 5 主題與 5 語言。 |
+
+---
+
+## 工作台介面
+
+<p align="center">
+  <img src="./studio-zh-Hant.jpg" alt="EVA Telemetry Studio — 即時曲面預覽與 MAGI 控制台（繁體中文）" width="100%" />
+</p>
 
 ---
 

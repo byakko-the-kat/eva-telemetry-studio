@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./banner.svg" alt="EVA Telemetry Studio" width="100%" />
+  <img src="./banner-ko.svg" alt="EVA Telemetry Studio" width="100%" />
 </p>
 
 <p align="center">
@@ -45,6 +45,14 @@ npm start
 | **모든 차량 자동 학습** | `RPM / 속도`로 기어비와 레드라인 자동 학습(5MT–10AT / EV 지원). OBD 없는 GPS 단독 로그도 깔끔하게 표시. |
 | **전투 연출 & MAGI 결과 카드** | 풀스로틀 속도선, 급제동 레드 터널, 고G 아크, 업/다운시프트 펄스, 피니시 4초 고정 & 신기록 레이저, 3.2초 MAGI 결과 리포트 카드. |
 | **멀티스레드 Skia 고속 내보내기** | Node `worker_threads` + `@napi-rs/canvas` (Rust/Skia) + 제로카피 `SharedArrayBuffer` → FFmpeg 직결(macOS VideoToolbox / Win·Linux x264·x265), 5 테마 & 5 언어 내장. |
+
+---
+
+## 스튜디오 인터페이스
+
+<p align="center">
+  <img src="./studio-ko.jpg" alt="EVA Telemetry Studio — 실시간 곡면 프리뷰 및 MAGI 콘솔 (한국어)" width="100%" />
+</p>
 
 ---
 
