@@ -1516,7 +1516,13 @@ export class EvaHudRenderer {
       });
     }
 
-    // PLANE 1 (Mid Tactical Depth): Top-Left MAGI + Top-Right Thermal Map & 7-Seg Timing + Sectors
+    const magiRect = this.getModuleRect16x9('magi', config);
+    const mapRect = this.getModuleRect16x9('map', config);
+    const leftPanel = magiRect.x <= mapRect.x ? magiRect : mapRect;
+    const rightPanel = magiRect.x <= mapRect.x ? mapRect : magiRect;
+    this._topGap = { leftEdge: leftPanel.x + leftPanel.w, rightEdge: rightPanel.x };
+
+    // PLANE 1 (Mid Tactical Depth): Top MAGI + Top Thermal Map & 7-Seg Timing + Sectors
     if (alphaMid > 0.01) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
         if (config.showMagi !== false) {
@@ -1578,13 +1584,49 @@ export class EvaHudRenderer {
     ctx.restore();
   }
 
-  renderTopLeftMagiComposited(ctx, frame, theme, config, st) {
+  getModuleRect16x9(which, config) {
     const vt = this._visorT || 0;
     const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
-    const x = Math.round(94 + vt * 54 + m.sideX);
-    const y = Math.round(64 - vt * 8 + m.topY);
-    const w = 602;
-    const h = 248;
+    if (which === 'magi') {
+      const w = 602;
+      const h = 248;
+      const pos = config?.posMagi === 'right' ? 'right' : 'left';
+      const x =
+        pos === 'right'
+          ? Math.round(1920 - w - (88 + vt * 66 + m.sideX))
+          : Math.round(94 + vt * 54 + m.sideX);
+      const y = Math.round(64 - vt * 8 + m.topY);
+      return { x, y, w, h, pos };
+    }
+    if (which === 'map') {
+      const w = 656;
+      const h = 282;
+      const pos = config?.posMap === 'left' ? 'left' : 'right';
+      const x =
+        pos === 'left'
+          ? Math.round(94 + vt * 54 + m.sideX)
+          : Math.round(1920 - w - (88 + vt * 66 + m.sideX));
+      const y = Math.round(64 - vt * 8 + m.topY);
+      return { x, y, w, h, pos };
+    }
+    const w = 808;
+    const h = 342;
+    const pos =
+      config?.posTelemetry === 'left' || config?.posTelemetry === 'center'
+        ? config.posTelemetry
+        : 'right';
+    const x =
+      pos === 'left'
+        ? Math.round(86 + vt * 86 + m.sideX)
+        : pos === 'center'
+          ? Math.round((1920 - w) / 2)
+          : Math.round(1920 - w - (86 + vt * 86 + m.sideX));
+    const y = Math.round(1080 - h - (98 - vt * 14) + m.botY);
+    return { x, y, w, h, pos };
+  }
+
+  renderTopLeftMagiComposited(ctx, frame, theme, config, st) {
+    const { x, y, w, h } = this.getModuleRect16x9('magi', config);
     const pad = 32;
     const layer = this.getPanelLayer('magi', w + pad * 2, h + pad * 2);
 
@@ -1612,12 +1654,7 @@ export class EvaHudRenderer {
   }
 
   renderTopLeftMagi(ctx, frame, theme, config, st) {
-    const vt = this._visorT || 0;
-    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
-    const x = Math.round(94 + vt * 54 + m.sideX);
-    const y = Math.round(64 - vt * 8 + m.topY);
-    const w = 602;
-    const h = 248;
+    const { x, y, w, h } = this.getModuleRect16x9('magi', config);
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -2030,12 +2067,7 @@ export class EvaHudRenderer {
    * TOP-RIGHT: THERMAL SPEED CIRCUIT MAP + 4s COMET TRAIL + 7-SEG LAP HOLD/NEW BEST + S1/S2/S3 SECTORS
    */
   renderTopRightMapTimingComposited(ctx, frame, track, theme, config, backdropMode, opacity) {
-    const vt = this._visorT || 0;
-    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
-    const w = 656;
-    const h = 282;
-    const x = Math.round(1920 - w - (88 + vt * 66 + m.sideX));
-    const y = Math.round(64 - vt * 8 + m.topY);
+    const { x, y, w, h } = this.getModuleRect16x9('map', config);
     const pad = 32;
     const layer = this.getPanelLayer('map', w + pad * 2, h + pad * 2);
     const pctx = layer.ctx;
@@ -2052,12 +2084,7 @@ export class EvaHudRenderer {
   }
 
   renderTopRightMapTiming(ctx, frame, track, theme, config, backdropMode, opacity) {
-    const vt = this._visorT || 0;
-    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
-    const w = 656;
-    const h = 282;
-    const x = Math.round(1920 - w - (88 + vt * 66 + m.sideX));
-    const y = Math.round(64 - vt * 8 + m.topY);
+    const { x, y, w, h } = this.getModuleRect16x9('map', config);
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -2750,12 +2777,7 @@ export class EvaHudRenderer {
   }
 
   renderBottomRightTelemetryComposited(ctx, frame, theme, config, st) {
-    const vt = this._visorT || 0;
-    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
-    const w = 808;
-    const h = 342;
-    const x = Math.round(1920 - w - (86 + vt * 86 + m.sideX));
-    const y = Math.round(1080 - h - (98 - vt * 14) + m.botY);
+    const { x, y, w, h } = this.getModuleRect16x9('telemetry', config);
     const pad = 34;
     const layer = this.getPanelLayer('telemetry', w + pad * 2, h + pad * 2);
     const pctx = layer.ctx;
@@ -2772,12 +2794,7 @@ export class EvaHudRenderer {
   }
 
   renderBottomRightTelemetry(ctx, frame, theme, config, st) {
-    const vt = this._visorT || 0;
-    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
-    const w = 808;
-    const h = 342;
-    const x = Math.round(1920 - w - (86 + vt * 86 + m.sideX));
-    const y = Math.round(1080 - h - (98 - vt * 14) + m.botY);
+    const { x, y, w, h } = this.getModuleRect16x9('telemetry', config);
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
@@ -3792,14 +3809,14 @@ export class EvaHudRenderer {
     const env = clamp01(envelope);
     if (env <= 0.005) return;
 
-    // Auto-center cleanly inside the exact live gap between MAGI and Tactical Map,
-    // positioned BELOW the `<< 緊急制動 // DECEL >>` banner so they NEVER overlap (even on headrest/windshield presets!)
+    // Auto-center cleanly inside the exact live gap between Top-Left and Top-Right panels (LHD or RHD!),
+    // positioned BELOW the `<< 緊急制動 // DECEL >>` banner so they NEVER overlap.
     const vt = this._visorT || 0;
     const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
-    const magiRight = Math.round(94 + vt * 54 + m.sideX) + 602;
-    const mapLeft = Math.round(1920 - 656 - (88 + vt * 66 + m.sideX));
-    const gap = Math.max(260, mapLeft - magiRight);
-    const gapCx = (magiRight + mapLeft) / 2;
+    const leftEdge = this._topGap?.leftEdge ?? (Math.round(94 + vt * 54 + m.sideX) + 602);
+    const rightEdge = this._topGap?.rightEdge ?? Math.round(1920 - 656 - (88 + vt * 66 + m.sideX));
+    const gap = Math.max(260, rightEdge - leftEdge);
+    const gapCx = (leftEdge + rightEdge) / 2;
 
     const bw = Math.min(384, Math.max(256, Math.round(gap - 20)));
     const bh = 84;

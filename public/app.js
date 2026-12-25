@@ -177,7 +177,14 @@ const qualitySelect = document.getElementById('qualitySelect');
 const audioModeSelect = document.getElementById('audioModeSelect');
 const lapBufferSelect = document.getElementById('lapBufferSelect');
 const chkNotifyDone = document.getElementById('chkNotifyDone');
-const exportAdvSummary = document.getElementById('exportAdvSummary');
+const cockpitSchematic = document.getElementById('cockpitSchematic');
+const layoutControlRows = document.getElementById('layoutControlRows');
+const layoutPortraitNote = document.getElementById('layoutPortraitNote');
+const schemMagi = document.getElementById('schemMagi');
+const schemMap = document.getElementById('schemMap');
+const schemTelemetry = document.getElementById('schemTelemetry');
+const drivePresetBtns = [...document.querySelectorAll('.drive-btn[data-drive]')];
+const layoutSegGroups = [...document.querySelectorAll('[data-layout-module]')];
 const enqueueBtn = document.getElementById('enqueueBtn');
 const footerSummary = document.getElementById('footerSummary');
 const footerToast = document.getElementById('footerToast');
@@ -369,11 +376,69 @@ function updateCoolantFHint() {
   }
 }
 
+function parseHexColorRgb(hex) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  let h = m[1];
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+function relativeLuminance([r, g, b]) {
+  const lin = (c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function mixRgbHex(rgbA, rgbB, t) {
+  const mix = (a, b) => Math.max(0, Math.min(255, Math.round(a + (b - a) * t)));
+  const hex = (n) => n.toString(16).padStart(2, '0');
+  return `#${hex(mix(rgbA[0], rgbB[0]))}${hex(mix(rgbA[1], rgbB[1]))}${hex(mix(rgbA[2], rgbB[2]))}`;
+}
+
+function contrastInkForLuminance(L) {
+  // Exact WCAG 2.1 crossover between #06090f (L≈0.002) and #ffffff (L=1.0)
+  return L > 0.182 ? '#06090f' : '#ffffff';
+}
+
 function applyConsoleThemeAccent(themeObj) {
   const th = resolveTheme(themeObj);
   const root = document.documentElement;
-  if (th.palette?.primary) root.style.setProperty('--brand', th.palette.primary);
-  if (th.palette?.secondary) root.style.setProperty('--brand-deep', th.palette.secondary);
+  const primary = th.palette?.primary || '#68DCFF';
+  const secondary = th.palette?.secondary || '#1049B8';
+  root.style.setProperty('--brand', primary);
+  root.style.setProperty('--brand-deep', secondary);
+
+  const pRgb = parseHexColorRgb(primary) || [104, 220, 255];
+  const sRgb = parseHexColorRgb(secondary) || [16, 73, 184];
+  const pLum = relativeLuminance(pRgb);
+  const sLum = relativeLuminance(sRgb);
+
+  const brandInk = contrastInkForLuminance(pLum);
+  const deepInk = contrastInkForLuminance(sLum);
+  root.style.setProperty('--brand-ink', brandInk);
+  root.style.setProperty('--brand-deep-ink', deepInk);
+
+  // Ensure both stops of the primary CTA gradient share the same contrast polarity so text is crisp end-to-end
+  const samePolarity = (pLum > 0.182) === (sLum > 0.182);
+  let ctaStart = secondary;
+  let ctaEnd;
+  if (samePolarity) {
+    ctaEnd = mixRgbHex(sRgb, pRgb, 0.55);
+  } else if (sLum > 0.182) {
+    // Bright secondary (e.g. WILLE Wunder #D6FF00) + dark primary: keep gradient bright & legible with dark ink
+    ctaEnd = mixRgbHex(sRgb, [255, 255, 255], 0.16);
+  } else {
+    // Dark secondary (e.g. Hyundai N #0B5FD6) + bright primary: keep gradient rich & deep with white ink
+    ctaEnd = mixRgbHex(sRgb, pRgb, 0.24);
+  }
+  const endLum = relativeLuminance(parseHexColorRgb(ctaEnd) || sRgb);
+  const ctaInk = contrastInkForLuminance((sLum + endLum) / 2);
+  root.style.setProperty('--cta-bg-start', ctaStart);
+  root.style.setProperty('--cta-bg-end', ctaEnd);
+  root.style.setProperty('--cta-ink', ctaInk);
 }
 
 function updateSyncStatusLabels() {
@@ -489,6 +554,12 @@ const config = {
   topOffsetY: savedPrefs.topOffsetY ?? 0,
   bottomOffsetY: savedPrefs.bottomOffsetY ?? 0,
   sideInsetX: savedPrefs.sideInsetX ?? 0,
+  posMagi: savedPrefs.posMagi === 'right' ? 'right' : 'left',
+  posMap: savedPrefs.posMap === 'left' ? 'left' : 'right',
+  posTelemetry:
+    savedPrefs.posTelemetry === 'left' || savedPrefs.posTelemetry === 'center'
+      ? savedPrefs.posTelemetry
+      : 'right',
   gSwayEnabled: savedPrefs.gSwayEnabled ?? true,
   gSwayIntensity: savedPrefs.gSwayIntensity ?? 100,
   visorCurveEnabled: savedPrefs.visorCurveEnabled ?? true,
@@ -551,6 +622,9 @@ function flushSavePrefs() {
         topOffsetY: config.topOffsetY,
         bottomOffsetY: config.bottomOffsetY,
         sideInsetX: config.sideInsetX,
+        posMagi: config.posMagi,
+        posMap: config.posMap,
+        posTelemetry: config.posTelemetry,
         gSwayEnabled: config.gSwayEnabled,
         gSwayIntensity: config.gSwayIntensity,
         visorCurveEnabled: config.visorCurveEnabled,
@@ -986,6 +1060,7 @@ function updateRangeDisplay() {
   const { startSec, endSec } = computeSelectedExportRange();
   rangeReadout.textContent = `${fmtMMSS(startSec)} → ${fmtMMSS(endSec)}`;
   updateScrubRangeMarkers();
+  syncLayoutUI();
   updateFooterSummary();
 }
 
@@ -999,17 +1074,7 @@ function getLapBufferSec() {
 }
 
 function updateExportAdvSummary() {
-  if (!exportAdvSummary) return;
-  const d = t();
-  const hwId = hwBackendSelect?.value || 'auto';
-  const hwObj = serverHwEncoders.backends?.find((b) => b.id === hwId);
-  const hwTxt = hwId === 'auto' ? serverHwEncoders.defaultLabel || 'Auto' : hwObj?.shortLabel || hwId.toUpperCase();
-  const resVal = resolutionSelect?.value || 'source';
-  const resTxt = resVal === 'source' ? d.optResSource : resVal;
-  const qVal = qualitySelect?.value || 'balanced';
-  const qTxt = qVal === 'high' ? d.optQualHigh : qVal === 'compact' ? d.optQualCompact : d.optQualBalanced;
-  const muteTxt = audioModeSelect?.value === 'mute' ? ' · 🔇' : '';
-  exportAdvSummary.textContent = `${hwTxt} · ${resTxt} · ${qTxt}${muteTxt}`;
+  // Advanced export options are always visible in the Export tab
 }
 
 function populateHwBackends(hwInfo) {
@@ -1995,7 +2060,7 @@ speedBtn.addEventListener('click', () => {
 
 function toggleMute() {
   videoEl.muted = !videoEl.muted;
-  muteBtn.textContent = videoEl.muted ? '🔇' : '🔊';
+  muteBtn.setAttribute('aria-pressed', String(videoEl.muted));
   muteBtn.classList.toggle('active', videoEl.muted);
 }
 muteBtn.addEventListener('click', toggleMute);
@@ -2403,8 +2468,87 @@ bindToggle(chkReticle, 'showReticle');
 bindToggle(chkSpatialMap3d, 'spatialMap3d');
 bindToggle(chkSpatialDepthGhost, 'spatialDepthGhost');
 
+// Cockpit LHD / RHD & Per-Module Left/Right Placement
+function syncLayoutUI() {
+  const isVert = config.aspectRatio === '9:16';
+  const isLhd = config.posMagi === 'left' && config.posMap === 'right' && config.posTelemetry === 'right';
+  const isRhd = config.posMagi === 'right' && config.posMap === 'left' && config.posTelemetry === 'left';
+
+  drivePresetBtns.forEach((b) => {
+    const active = (b.dataset.drive === 'lhd' && isLhd) || (b.dataset.drive === 'rhd' && isRhd);
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+    b.disabled = isVert;
+  });
+
+  layoutSegGroups.forEach((group) => {
+    const mod = group.dataset.layoutModule;
+    const cur =
+      mod === 'magi' ? config.posMagi : mod === 'map' ? config.posMap : config.posTelemetry;
+    group.querySelectorAll('.seg-btn').forEach((btn) => {
+      const active = btn.dataset.pos === cur;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      btn.disabled = isVert;
+    });
+  });
+
+  if (cockpitSchematic) {
+    cockpitSchematic.classList.toggle('is-disabled', isVert);
+    const topRow = cockpitSchematic.querySelector('.schem-top');
+    const botRow = cockpitSchematic.querySelector('.schem-bot');
+    if (topRow) topRow.classList.toggle('is-swapped', config.posMagi === 'right');
+    if (botRow) botRow.dataset.tele = config.posTelemetry;
+  }
+  if (schemMagi) schemMagi.classList.toggle('is-hidden-mod', config.showMagi === false);
+  if (schemMap) schemMap.classList.toggle('is-hidden-mod', config.showMap === false);
+  if (schemTelemetry) schemTelemetry.classList.toggle('is-hidden-mod', config.showTelemetry === false);
+  if (layoutControlRows) layoutControlRows.classList.toggle('is-disabled', isVert);
+  if (layoutPortraitNote) layoutPortraitNote.hidden = !isVert;
+}
+
+function applyDrivePreset(side) {
+  if (side === 'rhd') {
+    config.posMagi = 'right';
+    config.posMap = 'left';
+    config.posTelemetry = 'left';
+  } else {
+    config.posMagi = 'left';
+    config.posMap = 'right';
+    config.posTelemetry = 'right';
+  }
+  syncLayoutUI();
+  savePrefs();
+  scheduleRender();
+}
+
+function setModulePosition(mod, pos) {
+  if (mod === 'magi') {
+    config.posMagi = pos === 'right' ? 'right' : 'left';
+    // Keep the two top-row modules from overlapping by auto-swapping Map to the opposite side
+    config.posMap = config.posMagi === 'right' ? 'left' : 'right';
+  } else if (mod === 'map') {
+    config.posMap = pos === 'left' ? 'left' : 'right';
+    config.posMagi = config.posMap === 'left' ? 'right' : 'left';
+  } else if (mod === 'telemetry') {
+    config.posTelemetry = pos === 'left' || pos === 'center' ? pos : 'right';
+  }
+  syncLayoutUI();
+  savePrefs();
+  scheduleRender();
+}
+
+drivePresetBtns.forEach((b) => b.addEventListener('click', () => applyDrivePreset(b.dataset.drive)));
+layoutSegGroups.forEach((group) => {
+  const mod = group.dataset.layoutModule;
+  group.querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setModulePosition(mod, btn.dataset.pos));
+  });
+});
+
 // Camera Mount Presets + Fine-Tune Layout Sliders
 function syncMountUI() {
+  syncLayoutUI();
   hudScaleSlider.value = String(config.hudScale);
   hudScaleVal.textContent = `${config.hudScale}%`;
   topOffsetSlider.value = String(config.topOffsetY);
@@ -3088,6 +3232,9 @@ confirmImportBtn.addEventListener('click', async () => {
 bindToggle(chkMagi, 'showMagi', false);
 bindToggle(chkMap, 'showMap', false);
 bindToggle(chkTelemetry, 'showTelemetry', false);
+chkMagi?.addEventListener('change', syncLayoutUI);
+chkMap?.addEventListener('change', syncLayoutUI);
+chkTelemetry?.addEventListener('change', syncLayoutUI);
 bindToggle(chkThermalMap, 'thermalMap');
 bindToggle(chkSectors, 'showSectors');
 bindToggle(chkAlerts, 'showAlerts', false);
@@ -3856,6 +4003,7 @@ function syncAspectRatioUI() {
     const v = Number(config.verticalPan) || 0;
     verticalPanVal.textContent = `${v > 0 ? '+' : ''}${v}%`;
   }
+  syncLayoutUI();
   updateFooterSummary();
 }
 

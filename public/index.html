@@ -13,7 +13,7 @@
         <img class="brand-nerv" src="/favicon.svg" alt="NERV" width="28" height="28" />
         <span class="unit-chip" id="topbarUnitChip">00</span>
         <div class="brand-lockup">
-          <h1 class="brand-title">EVA Telemetry Studio</h1>
+          <h1 class="brand-title"><span class="brand-eva">EVA</span><span class="brand-sep" aria-hidden="true">//</span><span class="brand-sub">TELEMETRY STUDIO</span></h1>
         </div>
       </div>
 
@@ -88,17 +88,41 @@
 
         <div class="transport-dock">
           <div class="transport-main">
-            <div class="transport-btns">
+            <div class="transport-btns" role="toolbar" aria-label="Playback Controls">
               <button type="button" class="btn btn-play" id="playBtn" data-i18n="play" data-i18n-title="playTitle">▶ 播放</button>
-              <button type="button" class="btn btn-icon" id="stepBackBtn" data-i18n-title="stepBackTitle">◀</button>
-              <button type="button" class="btn btn-icon" id="stepFwdBtn" data-i18n-title="stepFwdTitle">▶</button>
-              <button type="button" class="btn btn-mini" id="speedBtn" data-i18n-title="speedTitle">1×</button>
-              <button type="button" class="btn btn-icon" id="muteBtn" data-i18n-title="muteTitle">🔊</button>
-              <button type="button" class="btn btn-icon btn-snap" id="snapshotBtn" data-i18n-title="snapTitle" aria-label="Save Screenshot">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
-                  <circle cx="12" cy="13" r="4"></circle>
+              <button type="button" class="btn btn-icon" id="stepBackBtn" data-i18n-title="stepBackTitle" aria-label="Previous Frame">
+                <svg class="btn-svg" width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <rect x="2.5" y="3" width="2" height="10" />
+                  <path d="M13 3L6.5 8L13 13V3Z" />
                 </svg>
+              </button>
+              <button type="button" class="btn btn-icon" id="stepFwdBtn" data-i18n-title="stepFwdTitle" aria-label="Next Frame">
+                <svg class="btn-svg" width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M3 3L9.5 8L3 13V3Z" />
+                  <rect x="11.5" y="3" width="2" height="10" />
+                </svg>
+              </button>
+              <button type="button" class="btn btn-mini" id="speedBtn" data-i18n-title="speedTitle">1×</button>
+              <span class="transport-sep" role="separator" aria-orientation="vertical"></span>
+              <button type="button" class="btn btn-tool btn-mute" id="muteBtn" aria-pressed="false" data-i18n-title="muteTitle">
+                <svg class="btn-svg ico-sound-on" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                  <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                  <path d="M19 5a10 10 0 0 1 0 14" />
+                </svg>
+                <svg class="btn-svg ico-sound-off" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                  <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                  <line x1="22" y1="9" x2="16" y2="15" />
+                  <line x1="16" y1="9" x2="22" y2="15" />
+                </svg>
+                <span class="btn-tool-label" data-i18n="btnMute">靜音</span>
+              </button>
+              <button type="button" class="btn btn-tool btn-snap" id="snapshotBtn" data-i18n-title="snapTitle">
+                <svg class="btn-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                  <path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4" />
+                  <circle cx="12" cy="12" r="3.5" />
+                </svg>
+                <span class="btn-tool-label" data-i18n="btnSnap">截圖</span>
               </button>
             </div>
 
@@ -138,7 +162,7 @@
           <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="mount" data-i18n="tabMount">機位</button>
           <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="fx" data-i18n="tabFx">特效</button>
           <button type="button" class="dock-tab" role="tab" aria-selected="false" data-tab="queue">
-            <span data-i18n="tabQueue">隊列</span>
+            <span data-i18n="tabQueue">導出</span>
             <span class="tab-count" id="tabQueueCount">0</span>
           </button>
         </nav>
@@ -263,8 +287,54 @@
             </div>
           </div>
 
-          <!-- TAB 2: CAMERA MOUNT & VISOR OPTICS -->
+          <!-- TAB 2: CAMERA MOUNT, LHD/RHD LAYOUT & VISOR OPTICS -->
           <div class="tab-pane" role="tabpanel" data-pane="mount" hidden>
+            <div class="group" id="cockpitLayoutGroup">
+              <div class="group-head">
+                <h2 data-i18n="secLayout">駕駛位與模組擺位</h2>
+                <div class="drive-presets" role="group" aria-label="Drive Side Preset">
+                  <button type="button" class="drive-btn active" data-drive="lhd" aria-pressed="true" data-i18n="driveLhd">左舵 LHD</button>
+                  <button type="button" class="drive-btn" data-drive="rhd" aria-pressed="false" data-i18n="driveRhd">右舵 RHD</button>
+                </div>
+              </div>
+
+              <div class="cockpit-schematic" id="cockpitSchematic" aria-hidden="true">
+                <div class="schem-row schem-top">
+                  <span class="schem-block" id="schemMagi" data-pos="left" data-i18n="schemMagi">MAGI</span>
+                  <span class="schem-block" id="schemMap" data-pos="right" data-i18n="schemMap">MAP / LAP</span>
+                </div>
+                <div class="schem-row schem-bot">
+                  <span class="schem-block schem-tele" id="schemTelemetry" data-pos="right" data-i18n="schemTelemetry">RPM · SPEED · G</span>
+                </div>
+              </div>
+
+              <div class="layout-rows" id="layoutControlRows">
+                <div class="layout-row">
+                  <span class="layout-row-label" data-i18n="posLabelMagi">MAGI 機體狀態</span>
+                  <div class="seg-group" role="group" data-layout-module="magi">
+                    <button type="button" class="seg-btn active" data-pos="left" aria-pressed="true" data-i18n="posLeft">左</button>
+                    <button type="button" class="seg-btn" data-pos="right" aria-pressed="false" data-i18n="posRight">右</button>
+                  </div>
+                </div>
+                <div class="layout-row">
+                  <span class="layout-row-label" data-i18n="posLabelMap">地圖與圈速計時</span>
+                  <div class="seg-group" role="group" data-layout-module="map">
+                    <button type="button" class="seg-btn" data-pos="left" aria-pressed="false" data-i18n="posLeft">左</button>
+                    <button type="button" class="seg-btn active" data-pos="right" aria-pressed="true" data-i18n="posRight">右</button>
+                  </div>
+                </div>
+                <div class="layout-row">
+                  <span class="layout-row-label" data-i18n="posLabelTelemetry">主遙測與 G 雷達</span>
+                  <div class="seg-group seg-group-3" role="group" data-layout-module="telemetry">
+                    <button type="button" class="seg-btn" data-pos="left" aria-pressed="false" data-i18n="posLeft">左</button>
+                    <button type="button" class="seg-btn" data-pos="center" aria-pressed="false" data-i18n="posCenter">中</button>
+                    <button type="button" class="seg-btn active" data-pos="right" aria-pressed="true" data-i18n="posRight">右</button>
+                  </div>
+                </div>
+              </div>
+              <p class="hint layout-portrait-note" id="layoutPortraitNote" hidden data-i18n="layoutPortraitNote">9:16 豎屏採用專屬垂直排版，左右擺位僅套用於 16:9 橫屏。</p>
+            </div>
+
             <div class="group">
               <div class="group-head">
                 <h2 data-i18n="secMount">機位排版預設</h2>
@@ -476,67 +546,59 @@
                 </label>
               </div>
 
+              <div class="field-pair">
+                <label class="field">
+                  <span data-i18n="lblResolution">輸出解析度</span>
+                  <select id="resolutionSelect">
+                    <option value="source" data-i18n="optResSource">原生畫質</option>
+                    <option value="1080p">1080p Full HD</option>
+                    <option value="720p" data-i18n="optRes720">720p 輕量</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span data-i18n="lblQuality">畫質 / 體積</span>
+                  <select id="qualitySelect">
+                    <option value="high" data-i18n="optQualHigh">高畫質存檔</option>
+                    <option value="balanced" selected data-i18n="optQualBalanced">均衡推薦</option>
+                    <option value="compact" data-i18n="optQualCompact">緊湊分享</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="field">
+                <label for="hwBackendSelect" data-i18n="lblHwAccel">GPU 硬體加速</label>
+                <select id="hwBackendSelect">
+                  <option value="auto" data-i18n="optHwAuto">自動選擇最佳 GPU</option>
+                </select>
+              </div>
+
+              <div class="field-pair">
+                <label class="field">
+                  <span data-i18n="lblAudioMode">音軌</span>
+                  <select id="audioModeSelect">
+                    <option value="keep" data-i18n="optAudioKeep">保留原車聲浪</option>
+                    <option value="mute" data-i18n="optAudioMute">靜音（無音軌）</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span data-i18n="lblLapBuffer">單圈前後緩衝</span>
+                  <select id="lapBufferSelect">
+                    <option value="0" data-i18n="optBufNone">無緩衝 (0s)</option>
+                    <option value="standard" selected data-i18n="optBufStd">標準 (1.5s / 2s)</option>
+                    <option value="long" data-i18n="optBufLong">加長 (3s / 3s)</option>
+                  </select>
+                </label>
+              </div>
+
               <div class="field">
                 <label for="outputNameInput" data-i18n="lblOutputName">輸出檔名（存於 exports/）</label>
                 <input type="text" id="outputNameInput" value="EVA_HUD_BestLap.mp4" />
               </div>
 
-              <details class="export-advanced" id="exportAdvancedDetails">
-                <summary class="export-advanced-summary">
-                  <span data-i18n="exportAdvTitle">進階畫質、GPU 與音軌</span>
-                  <span class="adv-summary-pill" id="exportAdvSummary">Auto · 原生 · 均衡</span>
-                </summary>
-                <div class="export-advanced-body">
-                  <div class="field">
-                    <label for="hwBackendSelect" data-i18n="lblHwAccel">GPU 硬體加速</label>
-                    <select id="hwBackendSelect">
-                      <option value="auto" data-i18n="optHwAuto">自動選擇最佳 GPU</option>
-                    </select>
-                  </div>
-
-                  <div class="field-pair">
-                    <label class="field">
-                      <span data-i18n="lblResolution">輸出解析度</span>
-                      <select id="resolutionSelect">
-                        <option value="source" data-i18n="optResSource">原生畫質</option>
-                        <option value="1080p">1080p Full HD</option>
-                        <option value="720p" data-i18n="optRes720">720p 輕量</option>
-                      </select>
-                    </label>
-                    <label class="field">
-                      <span data-i18n="lblQuality">畫質 / 體積</span>
-                      <select id="qualitySelect">
-                        <option value="high" data-i18n="optQualHigh">高畫質存檔</option>
-                        <option value="balanced" selected data-i18n="optQualBalanced">均衡推薦</option>
-                        <option value="compact" data-i18n="optQualCompact">緊湊分享</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div class="field-pair">
-                    <label class="field">
-                      <span data-i18n="lblAudioMode">音軌</span>
-                      <select id="audioModeSelect">
-                        <option value="keep" data-i18n="optAudioKeep">保留原車聲浪</option>
-                        <option value="mute" data-i18n="optAudioMute">靜音（無音軌）</option>
-                      </select>
-                    </label>
-                    <label class="field">
-                      <span data-i18n="lblLapBuffer">單圈前後緩衝</span>
-                      <select id="lapBufferSelect">
-                        <option value="0" data-i18n="optBufNone">無緩衝 (0s)</option>
-                        <option value="standard" selected data-i18n="optBufStd">標準 (1.5s / 2s)</option>
-                        <option value="long" data-i18n="optBufLong">加長 (3s / 3s)</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <label class="check-row export-notify-row">
-                    <input type="checkbox" id="chkNotifyDone" checked />
-                    <span data-i18n="chkNotifyDone">渲染完成時播放提示音與通知</span>
-                  </label>
-                </div>
-              </details>
+              <label class="check-row export-notify-row">
+                <input type="checkbox" id="chkNotifyDone" checked />
+                <span data-i18n="chkNotifyDone">渲染完成時播放提示音與通知</span>
+              </label>
             </div>
 
             <div class="group">
