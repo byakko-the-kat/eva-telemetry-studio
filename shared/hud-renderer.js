@@ -893,6 +893,180 @@ export class EvaHudRenderer {
   }
 
   /**
+   * NEW RECORD (PB) OPTICAL LASER CELEBRATION — Parallax-coupled EVA canopy laser sweep +
+   * twin horizon lock-on rails (Purple PB + Emerald NERV harmonic core). Works 1:1 in 16:9 and 9:16!
+   */
+  renderNewRecordCelebrationFx(ctx, frame, theme, hold, motion, pDepth, isVertical = false) {
+    if (!hold || !hold.isNewBest) return;
+    const age = hold.ageSec;
+    if (age < 0 || age >= 3.95) return;
+
+    const W = isVertical ? 1080 : 1920;
+    const H = isVertical ? 1920 : 1080;
+    const cx = W * 0.5;
+    const gs = theme.chrome.glowStrength ?? 1.0;
+
+    this.withParallaxLayer(ctx, motion, pDepth.mid * 0.9, () => {
+      // 1. FULL-CANOPY DUAL OPTICAL LASER SWEEP (Pass 1: 0.00..1.35s, Echo Pass 2: 1.45..2.45s)
+      const sweeps = [
+        { start: 0.0, dur: 1.35, strength: 1.0 },
+        { start: 1.45, dur: 1.0, strength: 0.62 },
+      ];
+      for (const sw of sweeps) {
+        if (age < sw.start || age >= sw.start + sw.dur) continue;
+        const p = (age - sw.start) / sw.dur;
+        const ease = 1 - Math.pow(1 - p, 2.2);
+        const env = Math.sin(p * Math.PI) * sw.strength;
+
+        // Horizontal expanding laser scan across the upper windshield canopy
+        const beamY = isVertical ? 120 + ease * 420 : 48 + ease * 310;
+        const halfSpan = W * (0.18 + ease * 0.36);
+
+        ctx.save();
+        ctx.globalAlpha = env * 0.92;
+
+        // Translucent purple-emerald laser ribbon trail above the main beam
+        const trailH = isVertical ? 54 : 68;
+        const rib = ctx.createLinearGradient(0, beamY - trailH, 0, beamY + 12);
+        rib.addColorStop(0, 'rgba(212, 118, 255, 0)');
+        rib.addColorStop(0.62, 'rgba(212, 118, 255, 0.24)');
+        rib.addColorStop(0.92, 'rgba(62, 232, 150, 0.44)');
+        rib.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = rib;
+        ctx.fillRect(cx - halfSpan, beamY - trailH, halfSpan * 2, trailH + 12);
+
+        // Primary Purple PB outer laser beam
+        ctx.strokeStyle = '#D87CFF';
+        ctx.shadowColor = '#C864FF';
+        ctx.shadowBlur = 22 * gs;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - halfSpan, beamY);
+        ctx.lineTo(cx + halfSpan, beamY);
+        ctx.stroke();
+
+        // Secondary Emerald-White razor core
+        ctx.strokeStyle = '#E8FFF4';
+        ctx.shadowColor = '#3EE896';
+        ctx.shadowBlur = 12 * gs;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(cx - halfSpan * 0.92, beamY);
+        ctx.lineTo(cx + halfSpan * 0.92, beamY);
+        ctx.stroke();
+
+        // Symmetrical left/right optical flare nodes at beam tips
+        ctx.fillStyle = '#FFFFFF';
+        for (const dir of [-1, 1]) {
+          const tipX = cx + dir * halfSpan;
+          ctx.beginPath();
+          ctx.moveTo(tipX, beamY - 12);
+          ctx.lineTo(tipX + dir * 16, beamY);
+          ctx.lineTo(tipX, beamY + 12);
+          ctx.lineTo(tipX - dir * 8, beamY);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Symmetrical diagonal wing lasers sweeping outward from screen center along left & right visor arcs
+        const wingX = ease * (W * 0.46);
+        ctx.save();
+        ctx.globalAlpha = env * 0.82;
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = '#D87CFF';
+        ctx.shadowColor = '#C864FF';
+        ctx.shadowBlur = 18 * gs;
+        for (const dir of [-1, 1]) {
+          const xTop = cx + dir * (W * 0.08 + wingX);
+          const xBot = cx + dir * (W * 0.03 + wingX * 1.06);
+          ctx.beginPath();
+          ctx.moveTo(xTop, isVertical ? 90 : 32);
+          ctx.lineTo(xBot, isVertical ? 540 : 410);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 2. TWIN LASER LOCK-ON BANNER IN UPPER CENTER GAP (0.12s -> 3.85s, zero panel collision!)
+      const envIn = smoothstep(0.08, 0.36, age);
+      const envOut = age > 3.35 ? 1 - smoothstep(3.35, 3.9, age) : 1;
+      const bannerAlpha = envIn * envOut;
+      if (bannerAlpha > 0.01) {
+        const typ = theme.typography;
+        const vt = this._visorT || 0;
+        const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
+        const by = isVertical ? Math.round(522 + m.topY) : Math.max(76, Math.round(80 - vt * 6 + m.topY));
+        const gapLeft = this._topGap?.leftEdge ?? 696;
+        const gapRight = this._topGap?.rightEdge ?? 1176;
+        const gapCx = isVertical ? cx : (gapLeft + gapRight) * 0.5;
+        const maxW = isVertical ? 540 : Math.min(404, Math.max(300, Math.round(gapRight - gapLeft - 24)));
+        const railW = maxW * (0.25 + 0.75 * envIn);
+        const bh = 62;
+        const pulse = 0.85 + 0.15 * Math.sin(age * 9.0);
+
+        ctx.save();
+        ctx.globalAlpha = bannerAlpha;
+
+        // Translucent dark-violet tactical plate
+        const plateGrad = ctx.createLinearGradient(gapCx - railW / 2, by, gapCx + railW / 2, by);
+        plateGrad.addColorStop(0, 'rgba(18, 6, 34, 0.15)');
+        plateGrad.addColorStop(0.18, 'rgba(18, 6, 34, 0.84)');
+        plateGrad.addColorStop(0.82, 'rgba(8, 28, 24, 0.84)');
+        plateGrad.addColorStop(1, 'rgba(8, 28, 24, 0.15)');
+        ctx.fillStyle = plateGrad;
+        ctx.fillRect(gapCx - railW / 2, by, railW, bh);
+
+        // Top & bottom glowing purple-to-emerald laser rails
+        const railGrad = ctx.createLinearGradient(gapCx - railW / 2, by, gapCx + railW / 2, by);
+        railGrad.addColorStop(0, 'rgba(216, 124, 255, 0)');
+        railGrad.addColorStop(0.2, '#D87CFF');
+        railGrad.addColorStop(0.5, '#FFFFFF');
+        railGrad.addColorStop(0.8, '#3EE896');
+        railGrad.addColorStop(1, 'rgba(62, 232, 150, 0)');
+        ctx.strokeStyle = railGrad;
+        ctx.shadowColor = '#D87CFF';
+        ctx.shadowBlur = 14 * gs * pulse;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(gapCx - railW / 2, by);
+        ctx.lineTo(gapCx + railW / 2, by);
+        ctx.moveTo(gapCx - railW / 2, by + bh);
+        ctx.lineTo(gapCx + railW / 2, by + bh);
+        ctx.stroke();
+
+        // Crisp PB title + time delta readout
+        const deltaPart = frame.hasDelta && Number.isFinite(frame.deltaSec)
+          ? `  ${formatDeltaSeconds(frame.deltaSec)}`
+          : '';
+        this.drawHudText(ctx, `★ NEW RECORD // PB`, gapCx, by + 23, {
+          font: typ.numericFont,
+          size: 19,
+          scaleX: 1,
+          color: '#E9BDFF',
+          glow: '#C864FF',
+          glowBlur: 10,
+          align: 'center',
+          weight: '700',
+          glowStrength: gs,
+        });
+        this.drawHudText(ctx, `${formatLapTime(hold.durationSec)}${deltaPart}`, gapCx, by + 51, {
+          font: typ.numericFont,
+          size: 27,
+          scaleX: 1,
+          color: '#D8FFE9',
+          glow: '#3EE896',
+          glowBlur: 12,
+          align: 'center',
+          weight: '700',
+          glowStrength: gs,
+        });
+        ctx.restore();
+      }
+    });
+  }
+
+  /**
    * 1.2s ENTRY-PLUG BOOT-IN SEQUENCE (plays cleanly at start of exported clips!)
    */
   renderBootSequenceBanner(ctx, clipElapsedSec, theme) {
@@ -1495,6 +1669,10 @@ export class EvaHudRenderer {
     }
     if (brkEff16 > 0.01) {
       this.renderHardBrakingFx(ctx, frame, theme, brkEff16, flashOn, motion, pDepth, hl);
+    }
+    const showLapHold16 = config.lapHoldFx !== false;
+    if (showLapHold16 && frame.lapHold && frame.lapHold.isNewBest && frame.lapHold.ageSec < 3.95) {
+      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, false);
     }
     if (bootT < 1.25) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
@@ -2572,21 +2750,86 @@ export class EvaHudRenderer {
       isLightTiming ? 0 : gs
     );
 
-    // Laser Sweep Beam across timer during first 0.75s of Start/Finish crossing!
-    if (hold && hold.ageSec < 0.75) {
-      const sp = hold.ageSec / 0.75;
-      const beamX = tx + sp * (x + w - 18 - tx);
-      ctx.save();
-      ctx.strokeStyle = hold.isNewBest ? pal.magiOk : pal.primaryBright;
-      ctx.shadowColor = hold.isNewBest ? pal.magiOk : pal.primary;
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = 4;
-      ctx.globalAlpha = (1 - sp) * 0.95;
-      ctx.beginPath();
-      ctx.moveTo(beamX, ty + 24);
-      ctx.lineTo(beamX, ty + 94);
-      ctx.stroke();
-      ctx.restore();
+    // Diagonal Prism Laser Sweep + Corner Lock-On Brackets across timer during 4s Lap Hold!
+    if (hold && hold.ageSec < 3.95) {
+      const boxX = tx - 10;
+      const boxY = ty + 24;
+      const boxW = x + w - 12 - boxX;
+      const boxH = 72;
+      const sweepCol = hold.isNewBest ? '#D87CFF' : pal.accentYellow;
+      const coreCol = hold.isNewBest ? '#3EE896' : '#FFF8D6';
+
+      // Corner targeting brackets locking onto the frozen lap time
+      const lockIn = clamp01(hold.ageSec / 0.28);
+      const lockOut = hold.ageSec > 3.45 ? clamp01((3.95 - hold.ageSec) / 0.5) : 1;
+      const bAlpha = lockIn * lockOut * 0.92;
+      const spread = (1 - lockIn) * 18;
+      if (bAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = bAlpha;
+        ctx.strokeStyle = hold.isNewBest ? coreCol : sweepCol;
+        ctx.lineWidth = 2.4;
+        const bl = 14;
+        // Top-left & Bottom-right + Top-right & Bottom-left targeting corners
+        ctx.beginPath();
+        ctx.moveTo(boxX - spread, boxY + bl);
+        ctx.lineTo(boxX - spread, boxY - spread);
+        ctx.lineTo(boxX - spread + bl, boxY - spread);
+        ctx.moveTo(boxX + boxW + spread - bl, boxY - spread);
+        ctx.lineTo(boxX + boxW + spread, boxY - spread);
+        ctx.lineTo(boxX + boxW + spread, boxY + bl);
+        ctx.moveTo(boxX - spread, boxY + boxH - bl);
+        ctx.lineTo(boxX - spread, boxY + boxH + spread);
+        ctx.lineTo(boxX - spread + bl, boxY + boxH + spread);
+        ctx.moveTo(boxX + boxW + spread - bl, boxY + boxH + spread);
+        ctx.lineTo(boxX + boxW + spread, boxY + boxH + spread);
+        ctx.lineTo(boxX + boxW + spread, boxY + boxH - bl);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Two crisp diagonal prism laser wipes (0.0..0.95s and 1.55..2.45s for NEW BEST!)
+      const passes = hold.isNewBest
+        ? [
+            { s: 0.0, d: 0.95 },
+            { s: 1.55, d: 0.9 },
+          ]
+        : [{ s: 0.0, d: 0.85 }];
+      for (const pass of passes) {
+        if (hold.ageSec >= pass.s && hold.ageSec < pass.s + pass.d) {
+          const sp = (hold.ageSec - pass.s) / pass.d;
+          const beamX = boxX + sp * boxW;
+          const fade = Math.sin(sp * Math.PI);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(boxX, boxY - 4, boxW, boxH + 8);
+          ctx.clip();
+          const grad = ctx.createLinearGradient(beamX - 48, boxY, beamX + 26, boxY);
+          grad.addColorStop(0, 'rgba(216, 124, 255, 0)');
+          grad.addColorStop(0.55, hold.isNewBest ? 'rgba(216, 124, 255, 0.42)' : 'rgba(255, 232, 120, 0.34)');
+          grad.addColorStop(0.85, hold.isNewBest ? 'rgba(62, 232, 150, 0.72)' : 'rgba(255, 255, 255, 0.65)');
+          grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.globalAlpha = fade * 0.95;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(beamX - 48, boxY + boxH + 4);
+          ctx.lineTo(beamX - 24, boxY - 4);
+          ctx.lineTo(beamX + 26, boxY - 4);
+          ctx.lineTo(beamX + 2, boxY + boxH + 4);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.shadowColor = sweepCol;
+          ctx.shadowBlur = 16;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(beamX - 10, boxY + boxH + 4);
+          ctx.lineTo(beamX + 14, boxY - 4);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
     }
 
     // Best Lap & Delta (avoid repeating the exact same timestamp during NEW RECORD hold!)
@@ -4474,6 +4717,9 @@ export class EvaHudRenderer {
         hl,
         bootActive: bootT < 1.15,
       });
+    }
+    if (config.lapHoldFx !== false && frame.lapHold && frame.lapHold.isNewBest && frame.lapHold.ageSec < 3.95) {
+      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, true);
     }
 
     // Boot sequence banner adapted for 1080px width
