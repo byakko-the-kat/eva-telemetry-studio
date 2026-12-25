@@ -43,6 +43,12 @@ const stepBackBtn = document.getElementById('stepBackBtn');
 const stepFwdBtn = document.getElementById('stepFwdBtn');
 const speedBtn = document.getElementById('speedBtn');
 const muteBtn = document.getElementById('muteBtn');
+const timelineTrack = document.getElementById('timelineTrack');
+const timelineCanvas = document.getElementById('timelineCanvas');
+const timelineMarkers = document.getElementById('timelineMarkers');
+const timelinePlayhead = document.getElementById('timelinePlayhead');
+const timelineTooltip = document.getElementById('timelineTooltip');
+const toggleHighlightsBtn = document.getElementById('toggleHighlightsBtn');
 const scrubSlider = document.getElementById('scrubSlider');
 const scrubRangeLayer = document.getElementById('scrubRangeLayer');
 const scrubRangeBar = document.getElementById('scrubRangeBar');
@@ -535,6 +541,361 @@ function fmtMMSS(sec) {
   return `${String(m).padStart(2, '0')}:${rem.toFixed(2).padStart(5, '0')}`;
 }
 
+let showTimelineHighlights = true;
+let timelineHighlights = [];
+let timelineSnapPoints = [];
+let hoveredPin = null;
+
+function computeTimelineHighlights() {
+  timelineHighlights = [];
+  timelineSnapPoints = [];
+  if (!engine || !currentPayload) return;
+  const dur = currentPayload.video?.durationSec || 0;
+  if (dur <= 0) return;
+
+  timelineSnapPoints.push(0, dur);
+  for (const lap of currentPayload.laps || []) {
+    const s = Math.max(0, Math.min(dur, engine.utcToVideoTime(lap.startUtc, config.syncOffsetSec)));
+    const e = Math.max(0, Math.min(dur, engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec)));
+    timelineSnapPoints.push(s, e);
+  }
+
+  // 1. Purple / New Record S/F crossings
+  for (const c of engine.lapCompletions || []) {
+    if (!c.isNewBest) continue;
+    const vidSec = engine.utcToVideoTime(c.utcSec, config.syncOffsetSec);
+    if (vidSec >= 0 && vidSec <= dur) {
+      timelineHighlights.push({
+        type: 'pb',
+        vidSec,
+        lapNumber: c.lapNumber,
+        durationSec: c.durationSec,
+      });
+      timelineSnapPoints.push(vidSec);
+    }
+  }
+
+  // 2. Scan samples for Hard Brake peaks & High-G Apex / Grip Limit peaks (greedy NMS within 4.5s)
+  const samples = currentPayload.samples || [];
+  const gripLimit = engine.gripLimitG || 1.25;
+  const brakeCands = [];
+  const apexCands = [];
+
+  for (let i = 1; i < samples.length - 1; i++) {
+    const s = samples[i];
+    const vidSec = engine.utcToVideoTime(s.utcSec, config.syncOffsetSec);
+    if (vidSec < 0 || vidSec > dur || (s.speedKph || 0) < 20) continue;
+
+    const brakeG = -(s.gLon || 0);
+    if (
+      brakeG >= 0.82 &&
+      brakeG >= -(samples[i - 1].gLon || 0) &&
+      brakeG >= -(samples[i + 1].gLon || 0)
+    ) {
+      brakeCands.push({ type: 'brake', vidSec, val: brakeG });
+    }
+
+    const latG = Math.abs(s.gLat || 0);
+    const totG = Math.hypot(s.gLon || 0, s.gLat || 0);
+    const gripRatio = totG / gripLimit;
+    if (
+      (latG >= 0.92 || gripRatio >= 0.93) &&
+      latG >= Math.abs(samples[i - 1].gLat || 0) &&
+      latG >= Math.abs(samples[i + 1].gLat || 0)
+    ) {
+      apexCands.push({ type: 'apex', vidSec, val: Math.max(latG, totG), gripRatio });
+    }
+  }
+
+  const pickClusteredPeaks = (cands, maxCount, minGapSec) => {
+    cands.sort((a, b) => b.val - a.val);
+    const picked = [];
+    for (const c of cands) {
+      if (picked.length >= maxCount) break;
+      if (picked.every((p) => Math.abs(p.vidSec - c.vidSec) >= minGapSec)) {
+        picked.push(c);
+      }
+    }
+    return picked;
+  };
+
+  for (const p of pickClusteredPeaks(brakeCands, 6, 4.5)) {
+    timelineHighlights.push(p);
+    timelineSnapPoints.push(p.vidSec);
+  }
+  for (const p of pickClusteredPeaks(apexCands, 6, 4.5)) {
+    timelineHighlights.push(p);
+    timelineSnapPoints.push(p.vidSec);
+  }
+  timelineSnapPoints.sort((a, b) => a - b);
+}
+
+function renderTelemetryTimeline() {
+  if (!timelineCanvas || !timelineTrack) return;
+  const rect = timelineTrack.getBoundingClientRect();
+  const cssW = Math.max(100, Math.round(rect.width));
+  const cssH = Math.max(36, Math.round(rect.height));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+  if (timelineCanvas.width !== Math.round(cssW * dpr) || timelineCanvas.height !== Math.round(cssH * dpr)) {
+    timelineCanvas.width = Math.round(cssW * dpr);
+    timelineCanvas.height = Math.round(cssH * dpr);
+  }
+
+  const tctx = timelineCanvas.getContext('2d');
+  tctx.save();
+  tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  tctx.clearRect(0, 0, cssW, cssH);
+
+  if (!engine || !currentPayload) {
+    tctx.restore();
+    return;
+  }
+
+  const dur = currentPayload.video?.durationSec || 0;
+  if (dur <= 0) {
+    tctx.restore();
+    return;
+  }
+
+  const th = resolveTheme(getActiveTheme());
+  const brandCol = th.palette?.primary || '#68DCFF';
+  const samples = currentPayload.samples || [];
+  const toX = (vidSec) => Math.max(0, Math.min(cssW, (vidSec / dur) * cssW));
+
+  // STRATA 1 (y = 2..20): Subtle speed-terrain sparkline across session
+  const maxSpd = Math.max(80, currentPayload.meta?.maxSpeedKph || 180);
+  const sparkTop = 3;
+  const sparkBot = 20;
+  const sparkH = sparkBot - sparkTop;
+  if (samples.length > 4) {
+    const cols = Math.min(cssW, 240);
+    const pts = [];
+    for (let c = 0; c <= cols; c++) {
+      const vt = (c / cols) * dur;
+      const utc = engine.videoTimeToUtc(vt, config.syncOffsetSec);
+      const idx = engine.findIndexAtUtc(utc);
+      const s = samples[idx];
+      const inRange = s && Math.abs(s.utcSec - utc) < 2.0;
+      const spd = inRange ? Math.max(0, s.speedKph || 0) : 0;
+      const px = (c / cols) * cssW;
+      const py = sparkBot - Math.min(1, spd / maxSpd) * sparkH;
+      pts.push({ x: px, y: py });
+    }
+    tctx.beginPath();
+    tctx.moveTo(pts[0].x, sparkBot);
+    for (const p of pts) tctx.lineTo(p.x, p.y);
+    tctx.lineTo(pts[pts.length - 1].x, sparkBot);
+    tctx.closePath();
+    const grad = tctx.createLinearGradient(0, sparkTop, 0, sparkBot);
+    grad.addColorStop(0, 'rgba(104, 220, 255, 0.24)');
+    grad.addColorStop(1, 'rgba(104, 220, 255, 0.03)');
+    tctx.fillStyle = grad;
+    tctx.fill();
+
+    tctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      if (i === 0) tctx.moveTo(pts[i].x, pts[i].y);
+      else tctx.lineTo(pts[i].x, pts[i].y);
+    }
+    tctx.strokeStyle = brandCol;
+    tctx.globalAlpha = 0.48;
+    tctx.lineWidth = 1.1;
+    tctx.stroke();
+    tctx.globalAlpha = 1;
+  }
+
+  // STRATA 2 (y = 21..37): Lap Segment Track (Out/In muted slate, Timed Laps tactical cyan, Best Lap F1 Purple)
+  const lapY = 21;
+  const lapH = 16;
+  tctx.fillStyle = 'rgba(30, 44, 66, 0.50)';
+  tctx.fillRect(0, lapY, cssW, lapH);
+
+  const laps = currentPayload.laps || [];
+  const bestIdx = currentPayload.bestLapIndex;
+  tctx.font = '700 10px "DIN Alternate", "SF Mono", monospace';
+  tctx.textBaseline = 'middle';
+  tctx.textAlign = 'center';
+
+  laps.forEach((lap, idx) => {
+    const x0 = toX(engine.utcToVideoTime(lap.startUtc, config.syncOffsetSec));
+    const x1 = toX(engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec));
+    const segW = x1 - x0;
+    if (segW < 1) return;
+
+    const isBest = idx === bestIdx;
+    tctx.fillStyle = isBest ? 'rgba(192, 107, 255, 0.44)' : 'rgba(104, 220, 255, 0.22)';
+    tctx.fillRect(x0 + 1, lapY, Math.max(1, segW - 2), lapH);
+
+    // Top accent cap on each lap segment (always tactical cyan for regular laps, F1 purple for PB)
+    tctx.fillStyle = isBest ? '#D896FF' : 'rgba(126, 226, 255, 0.85)';
+    tctx.fillRect(x0 + 1, lapY, Math.max(1, segW - 2), isBest ? 2 : 1.2);
+
+    // Crisp 2px dark S/F boundary dividers
+    tctx.fillStyle = '#05070b';
+    tctx.fillRect(Math.max(0, x0 - 1), lapY, 2, lapH);
+    tctx.fillRect(Math.max(0, x1 - 1), lapY, 2, lapH);
+
+    if (segW >= 26) {
+      tctx.fillStyle = isBest ? '#F4E2FF' : 'rgba(232, 246, 255, 0.88)';
+      const lbl = isBest && segW >= 46 ? `★ L${lap.lapNumber}` : `L${lap.lapNumber}`;
+      tctx.fillText(lbl, x0 + segW / 2, lapY + lapH / 2 + 0.5);
+    }
+  });
+
+  // STRATA 3 (y = 38..42): Overheat Emergency Strip (live-coupled to coolantAlertC threshold!)
+  const hasCoolant = currentPayload.meta?.channels?.hasCoolant !== false;
+  const warnC = config.coolantWarnC ?? 98;
+  const alertC = Math.max(warnC + 1, config.coolantAlertC ?? 105);
+  if (hasCoolant && samples.length > 1) {
+    const heatY = cssH - 4;
+    const heatH = 4;
+    let segStart = null;
+    tctx.fillStyle = '#FF242E';
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      const hot = Math.round(s.coolantC || 0) >= alertC;
+      const vidSec = engine.utcToVideoTime(s.utcSec, config.syncOffsetSec);
+      if (hot && segStart === null) {
+        segStart = vidSec;
+      } else if ((!hot || i === samples.length - 1) && segStart !== null) {
+        const x0 = toX(segStart);
+        const x1 = toX(vidSec);
+        if (x1 > x0) tctx.fillRect(x0, heatY, Math.max(2, x1 - x0), heatH);
+        segStart = null;
+      }
+    }
+  }
+
+  // Subtle vertical violet line on PB crossings
+  if (showTimelineHighlights) {
+    for (const h of timelineHighlights) {
+      if (h.type === 'pb') {
+        const px = toX(h.vidSec);
+        tctx.fillStyle = 'rgba(216, 150, 255, 0.75)';
+        tctx.fillRect(px - 0.5, 0, 1.5, cssH);
+      }
+    }
+  }
+
+  tctx.restore();
+
+  // Render interactive highlight pins
+  if (timelineMarkers) {
+    timelineMarkers.innerHTML = '';
+    timelineMarkers.hidden = !showTimelineHighlights;
+    if (showTimelineHighlights) {
+      for (const h of timelineHighlights) {
+        const pct = Math.max(0.5, Math.min(99.5, (h.vidSec / dur) * 100));
+        const pin = document.createElement('button');
+        pin.type = 'button';
+        pin.className = `tl-pin ${h.type}`;
+        pin.style.left = `${pct}%`;
+        pin.setAttribute('aria-label', `${h.type} ${fmtMMSS(h.vidSec)}`);
+        pin.addEventListener('pointerenter', () => {
+          hoveredPin = h;
+          showTimelineTooltipAt(h.vidSec, pct, h);
+        });
+        pin.addEventListener('pointerleave', () => {
+          hoveredPin = null;
+        });
+        pin.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+        });
+        pin.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setCurrentMediaTime(h.vidSec);
+          scheduleRender(h.vidSec);
+        });
+        timelineMarkers.appendChild(pin);
+      }
+    }
+  }
+}
+
+function showTimelineTooltipAt(vidSec, pct, pinObj = null) {
+  if (!timelineTooltip || !engine || !currentPayload) return;
+  const sample = engine.sampleAtVideoTime(vidSec, config.syncOffsetSec);
+  if (!sample) {
+    timelineTooltip.hidden = true;
+    return;
+  }
+  const d = t();
+  timelineTooltip.innerHTML = '';
+
+  // Optional colored highlight / overheat badge row
+  let badgeText = '';
+  let badgeCls = '';
+  if (pinObj?.type === 'brake') {
+    badgeText = d.tlBrakeBadge(pinObj.val.toFixed(2));
+    badgeCls = 'brake';
+  } else if (pinObj?.type === 'apex') {
+    badgeText = d.tlApexBadge(pinObj.val.toFixed(2));
+    badgeCls = 'apex';
+  } else if (pinObj?.type === 'pb') {
+    badgeText = d.tlPbBadge(pinObj.lapNumber, formatLapTime(pinObj.durationSec));
+    badgeCls = 'pb';
+  } else {
+    const warnC = config.coolantWarnC ?? 98;
+    const alertC = Math.max(warnC + 1, config.coolantAlertC ?? 105);
+    const hasCoolant = sample.channels?.hasCoolant !== false;
+    if (hasCoolant && sample.coolantC >= alertC) {
+      const tVal =
+        config.tempUnit === 'f' ? `${Math.round((sample.coolantC * 9) / 5 + 32)}°F` : `${sample.coolantC}°C`;
+      badgeText = d.tlOverheatBadge(tVal);
+      badgeCls = 'overheat';
+    }
+  }
+
+  if (badgeText) {
+    const badge = document.createElement('span');
+    badge.className = `tt-badge ${badgeCls}`;
+    badge.textContent = badgeText;
+    timelineTooltip.appendChild(badge);
+  }
+
+  const spdVal = Math.round(config.speedUnit === 'mph' ? sample.speedKph * 0.621371 : sample.speedKph);
+  const spdUnit = config.speedUnit === 'mph' ? 'MPH' : 'KM/H';
+  const lapTxt = sample.lapNumber > 0 ? `Lap ${sample.lapNumber}` : d.tlOutLap;
+  const hasCoolant = sample.channels?.hasCoolant !== false;
+  const tempTxt = hasCoolant
+    ? config.tempUnit === 'f'
+      ? ` · ${Math.round((sample.coolantC * 9) / 5 + 32)}°F`
+      : ` · ${sample.coolantC}°C`
+    : '';
+
+  const line = document.createElement('span');
+  line.textContent = `${fmtMMSS(vidSec)} · ${lapTxt} · ${spdVal} ${spdUnit} · ${sample.gTotal.toFixed(2)}G${tempTxt}`;
+  timelineTooltip.appendChild(line);
+
+  const clampedPct = Math.max(12, Math.min(88, pct));
+  timelineTooltip.style.left = `${clampedPct}%`;
+  timelineTooltip.hidden = false;
+}
+
+function snapTimestamp(rawSec, dur) {
+  const thresh = Math.max(0.4, dur * 0.008);
+  let best = rawSec;
+  let bestDist = thresh;
+  for (const pt of timelineSnapPoints) {
+    const dist = Math.abs(pt - rawSec);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = pt;
+    }
+  }
+  return best;
+}
+
+function rebuildTelemetryTimeline() {
+  computeTimelineHighlights();
+  renderTelemetryTimeline();
+}
+
+if (timelineTrack && typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => renderTelemetryTimeline()).observe(timelineTrack);
+}
+
 function updateScrubRangeMarkers() {
   if (!scrubRangeLayer || !currentPayload) return;
   const dur = currentPayload.video?.durationSec || 0;
@@ -665,12 +1026,17 @@ function renderCurrentFrame(videoTime = getCurrentMediaTime()) {
     fallback2dCtx.drawImage(hudSourceCanvas, 0, 0);
   }
 
+  const dur = currentPayload.video.durationSec || videoEl.duration || 0;
   const nowMs = performance.now();
   const pausedNow = isMediaPaused();
   if (pausedNow || isScrubbing || nowMs - lastTimecodePaintMs >= 50) {
     lastTimecodePaintMs = nowMs;
-    const dur = currentPayload.video.durationSec || videoEl.duration || 0;
     timecodeOut.textContent = `${fmtMMSS(videoTime)} / ${fmtMMSS(dur)}`;
+  }
+
+  if (timelinePlayhead && dur > 0) {
+    const pct = Math.max(0, Math.min(100, (videoTime / dur) * 100));
+    timelinePlayhead.style.left = `${pct}%`;
   }
 
   if (!isScrubbing && (pausedNow || Math.abs(videoTime - lastScrubSyncSec) >= 0.06)) {
@@ -748,6 +1114,7 @@ function applyThemeSelection(themeId, updateDefaults = false) {
     }
   }
   savePrefs();
+  renderTelemetryTimeline();
   scheduleRender();
 }
 
@@ -1163,6 +1530,7 @@ async function loadProject(projectId) {
   }
   updateRangeDisplay();
   renderLapPills();
+  rebuildTelemetryTimeline();
 
   if (isDemoSession) {
     videoEl.hidden = true;
@@ -1292,6 +1660,127 @@ scrubSlider.addEventListener('input', () => {
   setCurrentMediaTime(t);
   scheduleRender(t);
 });
+
+// Direct Pointer Scrubbing + Hover Telemetry Tooltip + Double-Click Lap Select on Tactical Timeline
+let draggingHandle = null; // 'in' | 'out' | 'playhead' | null
+
+function clientXToTimeline(clientX) {
+  const rect = timelineTrack.getBoundingClientRect();
+  const frac = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+  const dur = currentPayload?.video?.durationSec || 0;
+  return { frac, pct: frac * 100, sec: frac * dur, dur };
+}
+
+function startHandleDrag(which, e) {
+  if (!currentPayload) return;
+  e.stopPropagation();
+  e.preventDefault();
+  if (exportRangeSelect.value !== 'custom') {
+    const cur = computeSelectedExportRange();
+    inPointSec = cur.startSec;
+    outPointSec = cur.endSec;
+    exportRangeSelect.value = 'custom';
+  }
+  draggingHandle = which;
+  isScrubbing = true;
+  const el = which === 'in' ? scrubTickIn : scrubTickOut;
+  el.classList.add('dragging');
+  try {
+    timelineTrack.setPointerCapture(e.pointerId);
+  } catch {
+    // ignore
+  }
+}
+
+scrubTickIn.addEventListener('pointerdown', (e) => startHandleDrag('in', e));
+scrubTickOut.addEventListener('pointerdown', (e) => startHandleDrag('out', e));
+
+timelineTrack.addEventListener('pointerdown', (e) => {
+  if (!currentPayload || draggingHandle) return;
+  draggingHandle = 'playhead';
+  isScrubbing = true;
+  try {
+    timelineTrack.setPointerCapture(e.pointerId);
+  } catch {
+    // ignore
+  }
+  const { sec, pct } = clientXToTimeline(e.clientX);
+  setCurrentMediaTime(sec);
+  scheduleRender(sec);
+  showTimelineTooltipAt(sec, pct);
+});
+
+timelineTrack.addEventListener('pointermove', (e) => {
+  if (!currentPayload) return;
+  const { sec, pct, dur } = clientXToTimeline(e.clientX);
+  if (draggingHandle === 'playhead') {
+    setCurrentMediaTime(sec);
+    scheduleRender(sec);
+    showTimelineTooltipAt(sec, pct);
+  } else if (draggingHandle === 'in') {
+    const snapped = snapTimestamp(sec, dur);
+    inPointSec = Math.max(0, Math.min(outPointSec - 0.1, snapped));
+    updateRangeDisplay();
+    setCurrentMediaTime(inPointSec);
+    scheduleRender(inPointSec);
+    showTimelineTooltipAt(inPointSec, (inPointSec / Math.max(0.01, dur)) * 100);
+  } else if (draggingHandle === 'out') {
+    const snapped = snapTimestamp(sec, dur);
+    outPointSec = Math.min(dur, Math.max(inPointSec + 0.1, snapped));
+    updateRangeDisplay();
+    setCurrentMediaTime(outPointSec);
+    scheduleRender(outPointSec);
+    showTimelineTooltipAt(outPointSec, (outPointSec / Math.max(0.01, dur)) * 100);
+  } else if (!hoveredPin) {
+    showTimelineTooltipAt(sec, pct);
+  }
+});
+
+const finishTimelineDrag = () => {
+  if (!draggingHandle) return;
+  scrubTickIn.classList.remove('dragging');
+  scrubTickOut.classList.remove('dragging');
+  draggingHandle = null;
+  isScrubbing = false;
+};
+
+timelineTrack.addEventListener('pointerup', finishTimelineDrag);
+timelineTrack.addEventListener('pointercancel', finishTimelineDrag);
+window.addEventListener('pointerup', finishTimelineDrag);
+window.addEventListener('pointercancel', finishTimelineDrag);
+
+timelineTrack.addEventListener('pointerleave', () => {
+  if (!draggingHandle && timelineTooltip) {
+    timelineTooltip.hidden = true;
+  }
+});
+
+// Double-click any lap segment on the timeline to snap IN/OUT directly to that lap!
+timelineTrack.addEventListener('dblclick', (e) => {
+  if (!engine || !currentPayload) return;
+  const { sec, dur } = clientXToTimeline(e.clientX);
+  const utc = engine.videoTimeToUtc(sec, config.syncOffsetSec);
+  const lap = (currentPayload.laps || []).find((l) => utc >= l.startUtc && utc <= l.endUtc);
+  if (!lap) return;
+  const startVid = Math.max(0, engine.utcToVideoTime(lap.startUtc, config.syncOffsetSec));
+  const endVid = Math.min(dur, engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec));
+  inPointSec = Math.max(0, startVid - 1.5);
+  outPointSec = Math.min(dur, endVid + 4.5);
+  exportRangeSelect.value = 'custom';
+  outputNameInput.value = `EVA_${config.themeId}_Lap${lap.lapNumber}.mp4`;
+  updateRangeDisplay();
+  const jumpVid = Math.min(dur, startVid + 0.02);
+  setCurrentMediaTime(jumpVid);
+  scheduleRender(jumpVid);
+});
+
+if (toggleHighlightsBtn) {
+  toggleHighlightsBtn.addEventListener('click', () => {
+    showTimelineHighlights = !showTimelineHighlights;
+    toggleHighlightsBtn.classList.toggle('active-pin', showTimelineHighlights);
+    renderTelemetryTimeline();
+  });
+}
 
 function markInAt(sec) {
   if (!currentPayload) return;
@@ -1772,6 +2261,7 @@ function applySyncOffset() {
   syncSlider.value = String(fineSyncSec);
   syncRangeCss(syncSlider);
   syncVal.textContent = `${total >= 0 ? '+' : ''}${total.toFixed(3)}s`;
+  rebuildTelemetryTimeline();
   updateRangeDisplay();
   scheduleRender();
 }
@@ -1837,7 +2327,8 @@ async function updateStartFinishGate(reset = false) {
       }
     }
     renderLapPills();
-    updateFooterSummary();
+    rebuildTelemetryTimeline();
+    updateRangeDisplay();
     scheduleRender();
     updateSyncStatusLabels();
     showFooterToast(reset ? t().toastSfReset : t().toastSfSet(updated.laps.length));
@@ -1879,8 +2370,14 @@ const bindNumberInput = (el, key, minVal, maxVal, fallback, onUserEdit = null) =
 bindNumberInput(redlineInput, 'redlineRpm', 3000, 12000, 6350, () => {
   redlineCustomized = true;
 });
-bindNumberInput(coolantWarnInput, 'coolantWarnC', 60, 130, 98, updateCoolantFHint);
-bindNumberInput(coolantAlertInput, 'coolantAlertC', 65, 140, 105, updateCoolantFHint);
+bindNumberInput(coolantWarnInput, 'coolantWarnC', 60, 130, 98, () => {
+  updateCoolantFHint();
+  renderTelemetryTimeline();
+});
+bindNumberInput(coolantAlertInput, 'coolantAlertC', 65, 140, 105, () => {
+  updateCoolantFHint();
+  renderTelemetryTimeline();
+});
 
 enqueueBtn.addEventListener('click', enqueueCurrentRender);
 clearQueueBtn.addEventListener('click', async () => {

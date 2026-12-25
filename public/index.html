@@ -69,14 +69,18 @@
               <button type="button" class="btn btn-icon" id="muteBtn" data-i18n-title="muteTitle">🔊</button>
             </div>
 
-            <div class="scrub-wrap">
-              <div class="scrub-range-layer" id="scrubRangeLayer" aria-hidden="true">
+            <div class="scrub-wrap" id="timelineTrack">
+              <canvas class="timeline-canvas" id="timelineCanvas" aria-hidden="true"></canvas>
+              <div class="timeline-markers" id="timelineMarkers"></div>
+              <div class="scrub-range-layer" id="scrubRangeLayer">
                 <div class="scrub-range-bar" id="scrubRangeBar"></div>
-                <span class="scrub-tick in" id="scrubTickIn"></span>
-                <span class="scrub-tick out" id="scrubTickOut"></span>
+                <button type="button" class="scrub-tick in" id="scrubTickIn" data-i18n-title="dragInTitle" aria-label="Drag IN"></button>
+                <button type="button" class="scrub-tick out" id="scrubTickOut" data-i18n-title="dragOutTitle" aria-label="Drag OUT"></button>
               </div>
+              <div class="timeline-playhead" id="timelinePlayhead" aria-hidden="true"></div>
+              <div class="timeline-tooltip" id="timelineTooltip" hidden></div>
               <label class="sr-only" for="scrubSlider">Timeline</label>
-              <input type="range" id="scrubSlider" min="0" max="100" step="0.01668" value="0" />
+              <input type="range" class="sr-only" id="scrubSlider" min="0" max="100" step="0.01668" value="0" />
             </div>
 
             <output class="timecode" id="timecodeOut">00:00.00 / 00:00.00</output>
@@ -85,6 +89,7 @@
           <div class="transport-sub">
             <div class="lap-pills" id="lapPills" aria-label="Lap Quick Jump"></div>
             <div class="range-tools">
+              <button type="button" class="btn btn-ghost active-pin" id="toggleHighlightsBtn" data-i18n="btnHighlights" data-i18n-title="btnHighlightsTitle">高能點</button>
               <button type="button" class="btn btn-ghost" id="markInBtn" data-i18n="markIn" data-i18n-title="markInTitle">設起點 IN</button>
               <button type="button" class="btn btn-ghost" id="markOutBtn" data-i18n="markOut" data-i18n-title="markOutTitle">設終點 OUT</button>
               <button type="button" class="range-readout" id="rangeReadout" data-i18n-title="rangeJumpTitle">00:00.00 → 00:00.00</button>
