@@ -23,7 +23,7 @@
   <code>76개 서킷</code>
 </p>
 
-https://github.com/user-attachments/assets/1d5a1655-7821-49fc-a023-e23d699c42f1
+https://github.com/user-attachments/assets/ef7fd208-c2b2-4140-90df-648074ba8ec4
 
 ---
 
