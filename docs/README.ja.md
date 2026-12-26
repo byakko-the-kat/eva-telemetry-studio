@@ -23,7 +23,7 @@
   <code>76 サーキット</code>
 </p>
 
-https://github.com/user-attachments/assets/a908bf07-5080-4181-ab9f-e55bdf884213
+https://github.com/user-attachments/assets/0143189e-6932-407b-8819-14c35fb6ecc8
 
 ---
 

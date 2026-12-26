@@ -23,7 +23,7 @@
   <code>76 條賽道</code>
 </p>
 
-https://github.com/user-attachments/assets/fd491a1c-98d9-42ac-bdd3-18427e5ce5b7
+https://github.com/user-attachments/assets/3dd35d4d-faf6-44ca-8387-2386f94302e9
 
 ---
 

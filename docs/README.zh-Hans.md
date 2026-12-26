@@ -23,7 +23,7 @@
   <code>76 条赛道</code>
 </p>
 
-https://github.com/user-attachments/assets/2bec8f21-337f-4cd0-956b-0830a2c38a1a
+https://github.com/user-attachments/assets/6a482b1b-a8bb-4055-b546-43cb625c0a45
 
 ---
 
