@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./banner-zh-Hans.svg" alt="EVA Telemetry Studio" width="100%" />
+  <img src="./banner-zh-Hans.jpg" alt="EVA Telemetry Studio" width="100%" />
 </p>
 
 <p align="center">
