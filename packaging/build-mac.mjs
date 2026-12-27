@@ -153,6 +153,7 @@ try {
     '-O',
     '-target', targetTriple,
     '-framework', 'Cocoa',
+    '-framework', 'WebKit',
     path.join(REPO_ROOT, 'packaging', 'mac', 'EvaStudioLauncher.swift'),
     '-o', path.join(MACOS_DIR, 'EVAStudioLauncher'),
   ]);

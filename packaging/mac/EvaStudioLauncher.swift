@@ -1,12 +1,19 @@
 import Cocoa
 import Foundation
 import Darwin
+import WebKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
     private static let runtimeApiVersion = 1
     private static let restartExitCode: Int32 = 42
+    private static let activateNotification = Notification.Name("com.byakko.eva.telemetry.studio.activateWindow")
 
     private var statusItem: NSStatusItem?
+    private var mainWindow: NSWindow?
+    private var webView: WKWebView?
+    private var activeDownloads: [ObjectIdentifier: WKDownload] = [:]
+    private var serverReady = false
+
     private var nodeProcess: Process?
     private var nodePgid: pid_t = 0
     private var serverPort: Int = 4000
@@ -50,10 +57,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try? fm.createDirectory(at: updatesDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: logsDir, withIntermediateDirectories: true)
 
-        // Atomic single-instance lock prevents duplicate servers during the 0-20s boot window
+        // Atomic single-instance lock prevents duplicate servers and duplicate windows
         if !acquireInstanceLock() {
-            // Wait briefly for primary instance to publish instance.json if it is mid-boot
+            // Bring the already-running native .app window to front (never spawns a duplicate tab!)
+            if activateRunningAppInstance() {
+                NSApp.terminate(nil)
+                return
+            }
+            // Fallback: wait briefly for primary instance to publish instance.json if mid-boot
             for _ in 0..<24 {
+                if activateRunningAppInstance() {
+                    NSApp.terminate(nil)
+                    return
+                }
                 if let existingUrl = findRunningInstance() {
                     openBrowser(existingUrl)
                     NSApp.terminate(nil)
@@ -61,15 +77,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 Thread.sleep(forTimeInterval: 0.25)
             }
-            openBrowser("http://127.0.0.1:4000")
             NSApp.terminate(nil)
             return
         }
 
-        // Even after acquiring lock, check if a healthy instance somehow survived without lock
+        // Even after acquiring lock, check if another bundled instance somehow survived without lock
         if let existingUrl = findRunningInstance() {
             releaseInstanceLock()
-            openBrowser(existingUrl)
+            if !activateRunningAppInstance() {
+                openBrowser(existingUrl)
+            }
             NSApp.terminate(nil)
             return
         }
@@ -77,6 +94,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isPrimaryInstance = true
         setupStatusBar()
         setupMainMenu()
+        setupMainWindow()
+
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(onActivateWindowNotification),
+            name: AppDelegate.activateNotification,
+            object: nil
+        )
 
         serverToken = makeRandomToken()
         serverPort = pickFreePort(start: 4000, end: 4020)
@@ -88,13 +113,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if isPrimaryInstance {
-            openBrowser(serverURL)
+            showMainWindow()
         }
         return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        DistributedNotificationCenter.default().removeObserver(self)
         shutdownServer()
+    }
+
+    private func activateRunningAppInstance() -> Bool {
+        guard let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty else { return false }
+        let myPid = ProcessInfo.processInfo.processIdentifier
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
+            .filter { $0.processIdentifier != myPid && !$0.isTerminated }
+        guard let target = others.first else { return false }
+        DistributedNotificationCenter.default().post(name: AppDelegate.activateNotification, object: nil)
+        target.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        return true
+    }
+
+    @objc private func onActivateWindowNotification() {
+        DispatchQueue.main.async { [weak self] in
+            self?.showMainWindow()
+        }
     }
 
     private func acquireInstanceLock() -> Bool {
@@ -186,7 +229,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             btn.toolTip = "EVA Telemetry Studio"
         }
         let menu = NSMenu()
-        menu.addItem(withTitle: "Open EVA Telemetry Studio", action: #selector(onOpenStudio), keyEquivalent: "o")
+        menu.addItem(withTitle: "Show EVA Telemetry Studio", action: #selector(onOpenStudio), keyEquivalent: "o")
+        menu.addItem(withTitle: "Open in Default Browser…", action: #selector(onOpenInBrowser), keyEquivalent: "")
+        menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "Open Exports Folder", action: #selector(onOpenExports), keyEquivalent: "e")
         menu.addItem(withTitle: "View Server Log", action: #selector(onOpenLog), keyEquivalent: "l")
         menu.addItem(NSMenuItem.separator())
@@ -197,19 +242,380 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupMainMenu() {
         let mainMenu = NSMenu()
+
+        // 1. App Menu
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Open EVA Telemetry Studio", action: #selector(onOpenStudio), keyEquivalent: "o")
+        appMenu.addItem(withTitle: "About EVA Telemetry Studio", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "Show EVA Telemetry Studio", action: #selector(onOpenStudio), keyEquivalent: "o")
+        let browserItem = NSMenuItem(title: "Open in Default Browser…", action: #selector(onOpenInBrowser), keyEquivalent: "O")
+        browserItem.keyEquivalentModifierMask = [.command, .shift]
+        appMenu.addItem(browserItem)
         appMenu.addItem(withTitle: "Open Exports Folder", action: #selector(onOpenExports), keyEquivalent: "e")
+        appMenu.addItem(NSMenuItem.separator())
+        appMenu.addItem(withTitle: "Hide EVA Telemetry Studio", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthers)
+        appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Quit EVA Telemetry Studio", action: #selector(onQuit), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
+
+        // 2. Edit Menu (required so Cmd+C / Cmd+V / Cmd+X / Cmd+A / Cmd+Z work inside WKWebView inputs)
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redoItem)
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+
+        // 3. View Menu
+        let viewMenuItem = NSMenuItem()
+        mainMenu.addItem(viewMenuItem)
+        let viewMenu = NSMenu(title: "View")
+        viewMenu.addItem(withTitle: "Reload Studio", action: #selector(onReloadStudio), keyEquivalent: "r")
+        viewMenu.addItem(NSMenuItem.separator())
+        viewMenu.addItem(withTitle: "Actual Size", action: #selector(onZoomReset), keyEquivalent: "0")
+        viewMenu.addItem(withTitle: "Zoom In", action: #selector(onZoomIn), keyEquivalent: "+")
+        viewMenu.addItem(withTitle: "Zoom Out", action: #selector(onZoomOut), keyEquivalent: "-")
+        viewMenu.addItem(NSMenuItem.separator())
+        let fullScreenItem = NSMenuItem(title: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        fullScreenItem.keyEquivalentModifierMask = [.command, .control]
+        viewMenu.addItem(fullScreenItem)
+        viewMenuItem.submenu = viewMenu
+
+        // 4. Window Menu
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(NSMenuItem.separator())
+        windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        windowMenuItem.submenu = windowMenu
+
         NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
+    }
+
+    private func setupMainWindow() {
+        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let initW = min(max(1280, visible.width * 0.90), visible.width)
+        let initH = min(max(820, visible.height * 0.90), visible.height)
+        let rect = NSRect(
+            x: visible.midX - initW / 2.0,
+            y: visible.midY - initH / 2.0,
+            width: initW,
+            height: initH
+        )
+
+        let bgColor = NSColor(srgbRed: 0.043, green: 0.059, blue: 0.098, alpha: 1.0)
+        let win = NSWindow(
+            contentRect: rect,
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "EVA Telemetry Studio"
+        win.appearance = NSAppearance(named: .darkAqua)
+        win.titlebarAppearsTransparent = true
+        win.backgroundColor = bgColor
+        win.minSize = NSSize(width: 1024, height: 660)
+        win.collectionBehavior = [.fullScreenPrimary]
+        win.isReleasedWhenClosed = false
+        win.delegate = self
+        win.setFrameAutosaveName("EVAStudioMainWindow")
+
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = .default()
+        cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.preferences.javaScriptCanOpenWindowsAutomatically = true
+        if #available(macOS 12.3, *) {
+            cfg.preferences.isElementFullscreenEnabled = true
+        }
+
+        let wv = WKWebView(frame: win.contentView?.bounds ?? rect, configuration: cfg)
+        wv.autoresizingMask = [.width, .height]
+        wv.uiDelegate = self
+        wv.navigationDelegate = self
+        wv.setValue(false, forKey: "drawsBackground")
+        if #available(macOS 13.3, *) {
+            wv.isInspectable = true
+        }
+
+        win.contentView?.wantsLayer = true
+        win.contentView?.layer?.backgroundColor = bgColor.cgColor
+        win.contentView?.addSubview(wv)
+
+        mainWindow = win
+        webView = wv
+
+        showBootSplash(message: "INITIALIZING NERV TELEMETRY ENGINE...")
+        showMainWindow()
+    }
+
+    private func showBootSplash(message: String) {
+        let safeMsg = message
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let html = """
+        <!doctype html>
+        <html>
+        <head>
+        <meta charset="utf-8">
+        <style>
+          html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background: #0b0f19; color: #e2e8f0;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+            display: flex; align-items: center; justify-content: center;
+            user-select: none; -webkit-user-select: none;
+          }
+          .box { text-align: center; letter-spacing: 0.14em; }
+          .badge {
+            display: inline-block; padding: 4px 10px; border: 1px solid #ff7a18;
+            color: #ff9c3b; font-size: 11px; font-weight: 700; margin-bottom: 14px;
+            border-radius: 3px;
+          }
+          .title { font-size: 20px; font-weight: 700; color: #f8fafc; margin-bottom: 10px; }
+          .sub { font-size: 12px; color: #94a3b8; letter-spacing: 0.18em; }
+          .bar {
+            width: 220px; height: 2px; background: rgba(255,255,255,0.1);
+            margin: 18px auto 0; overflow: hidden; border-radius: 2px;
+          }
+          .bar::after {
+            content: ""; display: block; width: 42%; height: 100%;
+            background: #ff7a18; animation: slide 1.1s ease-in-out infinite;
+          }
+          @keyframes slide {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(260%); }
+          }
+        </style>
+        </head>
+        <body>
+          <div class="box">
+            <div class="badge">NERV // MAGI SYSTEM</div>
+            <div class="title">EVA TELEMETRY STUDIO</div>
+            <div class="sub">\(safeMsg)</div>
+            <div class="bar"></div>
+          </div>
+        </body>
+        </html>
+        """
+        webView?.loadHTMLString(html, baseURL: nil)
+    }
+
+    private func showMainWindow() {
+        guard let win = mainWindow else { return }
+        if win.isMiniaturized {
+            win.deminiaturize(nil)
+        }
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func loadStudioURL(_ urlStr: String, focusWindow: Bool) {
+        serverReady = true
+        if let url = URL(string: urlStr) {
+            webView?.load(URLRequest(url: url))
+        }
+        if focusWindow {
+            showMainWindow()
+        }
+    }
+
+    // Keep background renders running when user clicks the red close button; Dock / Menu Bar brings it back
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if !isQuitting {
+            sender.orderOut(nil)
+            return false
+        }
+        return true
+    }
+
+    // MARK: - WKNavigationDelegate
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.shouldPerformDownload {
+            decisionHandler(.download)
+            return
+        }
+        if let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() {
+            if scheme == "http" || scheme == "https" {
+                let host = (url.host ?? "").lowercased()
+                if host != "127.0.0.1" && host != "localhost" {
+                    NSWorkspace.shared.open(url)
+                    decisionHandler(.cancel)
+                    return
+                }
+            }
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if !navigationResponse.canShowMIMEType {
+            decisionHandler(.download)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+        activeDownloads[ObjectIdentifier(download)] = download
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+        activeDownloads[ObjectIdentifier(download)] = download
+    }
+
+    // MARK: - WKDownloadDelegate
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = suggestedFilename.isEmpty ? "download" : suggestedFilename
+            panel.canCreateDirectories = true
+            if let downloadsDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
+                panel.directoryURL = downloadsDir
+            }
+            if let win = self?.mainWindow, win.isVisible {
+                panel.beginSheetModal(for: win) { resp in
+                    completionHandler(resp == .OK ? panel.url : nil)
+                }
+            } else {
+                let resp = panel.runModal()
+                completionHandler(resp == .OK ? panel.url : nil)
+            }
+        }
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        activeDownloads.removeValue(forKey: ObjectIdentifier(download))
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        activeDownloads.removeValue(forKey: ObjectIdentifier(download))
+        appendLauncherLog("[Launcher] Download failed: \(error.localizedDescription)")
+    }
+
+    // MARK: - WKUIDelegate
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            NSWorkspace.shared.open(url)
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.canChooseFiles = true
+        if let win = mainWindow, win.isVisible {
+            panel.beginSheetModal(for: win) { resp in
+                completionHandler(resp == .OK ? panel.urls : nil)
+            }
+        } else {
+            let resp = panel.runModal()
+            completionHandler(resp == .OK ? panel.urls : nil)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "EVA Telemetry Studio"
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        if let win = mainWindow, win.isVisible {
+            alert.beginSheetModal(for: win) { _ in completionHandler() }
+        } else {
+            alert.runModal()
+            completionHandler()
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "EVA Telemetry Studio"
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        if let win = mainWindow, win.isVisible {
+            alert.beginSheetModal(for: win) { resp in completionHandler(resp == .alertFirstButtonReturn) }
+        } else {
+            let resp = alert.runModal()
+            completionHandler(resp == .alertFirstButtonReturn)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "EVA Telemetry Studio"
+        alert.informativeText = prompt
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        input.stringValue = defaultText ?? ""
+        alert.accessoryView = input
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        if let win = mainWindow, win.isVisible {
+            alert.beginSheetModal(for: win) { resp in
+                completionHandler(resp == .alertFirstButtonReturn ? input.stringValue : nil)
+            }
+        } else {
+            let resp = alert.runModal()
+            completionHandler(resp == .alertFirstButtonReturn ? input.stringValue : nil)
+        }
     }
 
     @objc private func onOpenStudio() {
+        showMainWindow()
+        if serverReady, webView?.url == nil {
+            loadStudioURL(serverURL, focusWindow: true)
+        }
+    }
+
+    @objc private func onOpenInBrowser() {
         openBrowser(serverURL)
+    }
+
+    @objc private func onReloadStudio() {
+        if serverReady {
+            if webView?.url != nil {
+                webView?.reload()
+            } else {
+                loadStudioURL(serverURL, focusWindow: false)
+            }
+        }
+    }
+
+    @objc private func onZoomIn() {
+        guard let wv = webView else { return }
+        wv.pageZoom = min(2.0, wv.pageZoom + 0.1)
+    }
+
+    @objc private func onZoomOut() {
+        guard let wv = webView else { return }
+        wv.pageZoom = max(0.6, wv.pageZoom - 0.1)
+    }
+
+    @objc private func onZoomReset() {
+        webView?.pageZoom = 1.0
     }
 
     @objc private func onOpenExports() {
@@ -660,7 +1066,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 if openBrowserWhenReady {
                     DispatchQueue.main.async {
-                        self.openBrowser(expectedUrl)
+                        self.loadStudioURL(expectedUrl, focusWindow: true)
+                    }
+                } else {
+                    // Hot-update in-place restart completed: reload native WebView cleanly
+                    DispatchQueue.main.async {
+                        self.loadStudioURL(expectedUrl, focusWindow: false)
                     }
                 }
             } else {

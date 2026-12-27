@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("EVA Telemetry Studio")]
 [assembly: AssemblyProduct("EVA Telemetry Studio")]
 [assembly: AssemblyCopyright("MIT License - byakko-the-kat")]
-[assembly: AssemblyVersion("1.2.5.0")]
-[assembly: AssemblyFileVersion("1.2.5.0")]
+[assembly: AssemblyVersion("1.2.6.0")]
+[assembly: AssemblyFileVersion("1.2.6.0")]
 
 namespace EvaStudioLauncher
 {
@@ -104,6 +104,63 @@ namespace EvaStudioLauncher
                 Marshal.FreeHGlobal(ptr);
             }
             return job;
+        }
+
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        private static extern int GetWindowTextLength(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        private const int SW_RESTORE = 9;
+
+        public static bool TryFocusWindowByTitle(string titleSubstring)
+        {
+            IntPtr found = IntPtr.Zero;
+            try
+            {
+                EnumWindows((hWnd, lParam) =>
+                {
+                    if (!IsWindowVisible(hWnd)) return true;
+                    int len = GetWindowTextLength(hWnd);
+                    if (len <= 0) return true;
+                    var sb = new StringBuilder(len + 1);
+                    GetWindowText(hWnd, sb, sb.Capacity);
+                    string title = sb.ToString();
+                    if (title.IndexOf(titleSubstring, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        found = hWnd;
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+
+                if (found != IntPtr.Zero)
+                {
+                    if (IsIconic(found)) ShowWindow(found, SW_RESTORE);
+                    SetForegroundWindow(found);
+                    return true;
+                }
+            }
+            catch { }
+            return false;
         }
     }
 
@@ -200,7 +257,8 @@ namespace EvaStudioLauncher
             _jobHandle = NativeJob.CreateKillOnCloseJob();
 
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Open EVA Telemetry Studio", null, (s, e) => OpenUrl(_url));
+            menu.Items.Add("Open EVA Telemetry Studio", null, (s, e) => OpenOrFocusUrl(_url));
+            menu.Items.Add("Open New Browser Tab", null, (s, e) => OpenUrl(_url));
             menu.Items.Add("Open Exports Folder", null, (s, e) => OpenFolder(ResolveCurrentExportsDir()));
             menu.Items.Add("View Server Log", null, (s, e) => OpenLogFile(_logFile));
             menu.Items.Add(new ToolStripSeparator());
@@ -214,7 +272,7 @@ namespace EvaStudioLauncher
                 ContextMenuStrip = menu,
                 Visible = true
             };
-            _tray.DoubleClick += (s, e) => OpenUrl(_url);
+            _tray.DoubleClick += (s, e) => OpenOrFocusUrl(_url);
 
             if (!File.Exists(_nodeExe) || !File.Exists(Path.Combine(_bundledAppDir, "server.js")))
             {
@@ -307,7 +365,7 @@ namespace EvaStudioLauncher
                 }
             }
             catch { }
-            return "1.2.5";
+            return "1.2.6";
         }
 
         private static bool TryParseSemver(string ver, out int major, out int minor, out int patch, out string pre)
@@ -736,6 +794,42 @@ namespace EvaStudioLauncher
             }
         }
 
+        public static bool HasActiveClients(string baseUrl)
+        {
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(baseUrl + "/api/health");
+                req.Proxy = null;
+                req.Timeout = 800;
+                req.ReadWriteTimeout = 800;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream(), Utf8NoBom))
+                {
+                    if (resp.StatusCode != HttpStatusCode.OK) return false;
+                    var js = new JavaScriptSerializer();
+                    var dict = js.Deserialize<Dictionary<string, object>>(sr.ReadToEnd());
+                    object cObj;
+                    int count;
+                    if (dict != null && dict.TryGetValue("activeClients", out cObj) && cObj != null && int.TryParse(cObj.ToString(), out count))
+                    {
+                        return count > 0;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static void OpenOrFocusUrl(string url)
+        {
+            // If a Studio tab is already open and visible in a browser window, bring it to front instead of spawning a duplicate tab
+            if (HasActiveClients(url) && NativeJob.TryFocusWindowByTitle("EVA Telemetry Studio"))
+            {
+                return;
+            }
+            OpenUrl(url);
+        }
+
         public static void OpenUrl(string url)
         {
             try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
@@ -887,7 +981,7 @@ namespace EvaStudioLauncher
                                     string url = "http://127.0.0.1:" + port;
                                     if (StudioAppContext.CheckHealth(url, tok))
                                     {
-                                        StudioAppContext.OpenUrl(url);
+                                        StudioAppContext.OpenOrFocusUrl(url);
                                         return;
                                     }
                                 }

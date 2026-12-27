@@ -1852,7 +1852,7 @@ function captureHighResSnapshot() {
     a.href = url;
     a.download = fileName;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
     showFooterToast(t().toastSnapSaved(fileName));
   }, 'image/png');
 }
@@ -2320,7 +2320,7 @@ exportThemeBtn.addEventListener('click', () => {
   a.href = blobUrl;
   a.download = `${theme.id}.theme.json`;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
 });
 
 backdropSelect.addEventListener('change', () => {
@@ -4105,7 +4105,7 @@ function renderUpdateUI() {
   if (!updateBadgeBtn || !updateDialog) return;
   const dict = I18N[uiLang] || I18N.en;
   const info = updateInfo;
-  const curVer = info?.currentVersion || '1.2.5';
+  const curVer = info?.currentVersion || '1.2.6';
   if (updateDialog) {
     updateDialog.setAttribute('closedby', updateBusy ? 'none' : 'any');
   }
