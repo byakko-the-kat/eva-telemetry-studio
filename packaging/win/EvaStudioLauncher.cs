@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("EVA Telemetry Studio")]
 [assembly: AssemblyProduct("EVA Telemetry Studio")]
 [assembly: AssemblyCopyright("MIT License - byakko-the-kat")]
-[assembly: AssemblyVersion("1.2.6.0")]
-[assembly: AssemblyFileVersion("1.2.6.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace EvaStudioLauncher
 {
@@ -365,7 +365,7 @@ namespace EvaStudioLauncher
                 }
             }
             catch { }
-            return "1.2.6";
+            return "1.3.0";
         }
 
         private static bool TryParseSemver(string ver, out int major, out int minor, out int patch, out string pre)

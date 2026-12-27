@@ -212,15 +212,30 @@ const HUD_LOCALE = {
   'zh-Hant': {
     magiHeader: 'MAGI SYSTEM // 機體狀態監控',
     coolant: '冷卻水溫',
+    oilTemp: '機油溫度',
+    boost: '渦輪壓力',
     intake: '進氣溫度',
     load: '引擎負載',
+    oilPress: '機油壓力',
+    transTemp: '變速箱溫',
+    brakePress: '煞車油壓',
+    steer: '方向盤角',
+    afr: '空燃比',
+    egt: '排氣溫度',
+    voltage: '電瓶電壓',
+    combinedG: '綜合G值',
+    altitude: '海拔高度',
+    speedPeak: '最高速度',
     ok: '承認',
     warn: '警戒',
     high: '偏高',
     overheat: '過熱',
     tooHigh: '過高',
     highLoad: '高載',
-    noObd: '無OBD',
+    highBoost: '高壓',
+    lowPress: '偏低',
+    gpsLive: '正常',
+    noObd: '無數據',
     unanimousTop: '全會',
     unanimousBot: '一致',
     warnTop: '注意',
@@ -248,6 +263,7 @@ const HUD_LOCALE = {
     decelBanner: (g) => `<< 緊急制動 // DECEL ${g}G >>`,
     emergPreview: 'EMERGENCY // 模擬警報',
     emergSub: '冷卻液溫度異常 OVERHEAT',
+    oilEmergSub: '機油溫度異常 OIL OVERHEAT',
     outroTitle: '作戰結果報告 // MAGI SESSION REPORT',
     outroClip: 'CLIP SUMMARY // 片段紀錄',
     outroPeakRpm: 'PEAK RPM // 最高轉速',
@@ -259,14 +275,29 @@ const HUD_LOCALE = {
   ja: {
     magiHeader: 'MAGI SYSTEM // 機体状態監視',
     coolant: '冷却水温',
+    oilTemp: 'オイル温度',
+    boost: 'ブースト圧',
     intake: '吸気温度',
     load: 'エンジン負荷',
+    oilPress: 'オイル圧',
+    transTemp: 'ミッション温',
+    brakePress: 'ブレーキ圧',
+    steer: '操舵角',
+    afr: '空燃比 AFR',
+    egt: '排気温度',
+    voltage: 'バッテリー',
+    combinedG: '合成G値',
+    altitude: '標高 ALT',
+    speedPeak: '最高速度',
     ok: '承認',
     warn: '警戒',
     high: '高め',
     overheat: '過熱',
     tooHigh: '異常',
     highLoad: '高負荷',
+    highBoost: '高圧',
+    lowPress: '低下',
+    gpsLive: '正常',
     noObd: '未接続',
     unanimousTop: '全会',
     unanimousBot: '一致',
@@ -295,6 +326,7 @@ const HUD_LOCALE = {
     decelBanner: (g) => `<< 緊急制動 // DECEL ${g}G >>`,
     emergPreview: 'EMERGENCY // 模擬警報',
     emergSub: '冷却液温度異常 OVERHEAT',
+    oilEmergSub: 'オイル温度異常 OIL OVERHEAT',
     outroTitle: '作戦結果報告 // MAGI SESSION REPORT',
     outroClip: 'CLIP SUMMARY // 記録抜粋',
     outroPeakRpm: 'PEAK RPM // 最高回転数',
@@ -304,6 +336,66 @@ const HUD_LOCALE = {
     outroPeakTemp: '最高水温 PEAK TEMP',
   },
 };
+
+export const MAGI_CHANNEL_PRIORITY = [
+  'coolantC',
+  'oilTempC',
+  'boostBar',
+  'intakeC',
+  'engineLoad',
+  'oilPressBar',
+  'transTempC',
+  'brakePressBar',
+  'egtC',
+  'afr',
+  'voltageV',
+  'steerDeg',
+  'combinedG',
+  'altitudeM',
+  'speedPeak',
+];
+
+export const MAGI_GPS_CHANNELS = new Set(['combinedG', 'altitudeM', 'speedPeak']);
+
+/**
+ * Resolve the 3 active MAGI channel IDs for a session.
+ * Each slot may be 'auto' (smart priority from available channels without duplicates) or an explicit channel ID.
+ */
+export function resolveMagiSlots(availableChannels = [], requestedSlots = null) {
+  const availSet = new Set(Array.isArray(availableChannels) ? availableChannels : []);
+  availSet.add('combinedG');
+  availSet.add('altitudeM');
+  availSet.add('speedPeak');
+
+  const req = Array.isArray(requestedSlots) ? requestedSlots : ['auto', 'auto', 'auto'];
+  const out = [null, null, null];
+  const used = new Set();
+
+  // First pass: lock explicit user selections
+  for (let i = 0; i < 3; i++) {
+    const ch = req[i];
+    if (ch && ch !== 'auto' && MAGI_CHANNEL_PRIORITY.includes(ch)) {
+      out[i] = ch;
+      used.add(ch);
+    }
+  }
+
+  // Second pass: fill 'auto' slots with the highest-value live channels available in this file
+  for (let i = 0; i < 3; i++) {
+    if (out[i]) continue;
+    let pick = null;
+    for (const cand of MAGI_CHANNEL_PRIORITY) {
+      if (used.has(cand)) continue;
+      if (availSet.has(cand)) {
+        pick = cand;
+        break;
+      }
+    }
+    out[i] = pick || MAGI_CHANNEL_PRIORITY[i];
+    used.add(out[i]);
+  }
+  return out;
+}
 
 function getHudLocale(config) {
   return config?.hudLang === 'ja' ? HUD_LOCALE.ja : HUD_LOCALE['zh-Hant'];
@@ -362,6 +454,23 @@ function fmtTempVal(tempC, tempUnit) {
   const c = Number(tempC) || 0;
   if (tempUnit === 'f') return `${Math.round((c * 9) / 5 + 32)}°F`;
   return `${Math.round(c)}°C`;
+}
+
+function fmtPressureVal(bar, pressureUnit, { signed = false, decimalsBar = 1, decimalsPsi = 0 } = {}) {
+  const b = Number(bar) || 0;
+  if (pressureUnit === 'psi') {
+    const p = b * 14.5038;
+    const sign = signed && p >= 0 ? '+' : '';
+    return `${sign}${p.toFixed(decimalsPsi)}psi`;
+  }
+  const sign = signed && b >= 0 ? '+' : '';
+  return `${sign}${b.toFixed(decimalsBar)}bar`;
+}
+
+function fmtAltVal(meters, speedUnit) {
+  const m = Number(meters) || 0;
+  if (speedUnit === 'mph') return `${Math.round(m * 3.28084)}ft`;
+  return `${Math.round(m)}m`;
 }
 
 /**
@@ -1702,16 +1811,20 @@ export class EvaHudRenderer {
     const redlineRpm = config.redlineRpm ?? 6350;
     const coolantWarnC = config.coolantWarnC ?? 98;
     const coolantAlertC = Math.max(coolantWarnC + 1, config.coolantAlertC ?? 105);
+    const oilWarnC = config.oilWarnC ?? 118;
+    const oilAlertC = Math.max(oilWarnC + 1, config.oilAlertC ?? 128);
 
     const ch = frame.channels || {};
-    const hasCoolant = ch.hasCoolant !== false;
+    const hasCoolant = ch.hasCoolant !== false && Number.isFinite(frame.coolantC);
+    const hasOilTemp = Boolean(ch.hasOilTemp) && Number.isFinite(frame.oilTempC);
     const hasRpm = ch.hasRpm !== false;
     const isOverRev = hasRpm && frame.rpm >= redlineRpm;
     const isFullThrottle = (ch.hasThrottle !== false) && frame.throttlePct >= 88;
     const isHardBraking = frame.brakePct >= 35 || frame.gLon <= -0.52;
-    const emergencyEnv = this.computeEmergencyEnvelope(frame, coolantAlertC, config);
+    const emergencyInfo = this.computeEmergencyState(frame, coolantAlertC, oilAlertC, config);
+    const emergencyEnv = emergencyInfo.envelope;
     const isPreviewEmergency =
-      (!hasCoolant || frame.coolantC < coolantAlertC) &&
+      !emergencyInfo.isRealHot &&
       (Boolean(config.previewAlert) || (config.previewAlertProgress ?? 0) > 0.005);
     const flashOn = Math.floor(frame.videoTimeSec * 4.8) % 2 === 0;
 
@@ -1810,6 +1923,8 @@ export class EvaHudRenderer {
             statusColor,
             coolantWarnC,
             coolantAlertC,
+            oilWarnC,
+            oilAlertC,
           });
         }
         if (config.showMap !== false) {
@@ -1820,11 +1935,12 @@ export class EvaHudRenderer {
             ctx,
             frame,
             theme,
-            coolantAlertC,
+            emergencyInfo.alertTemp,
             flashOn,
             isPreviewEmergency,
             emergencyEnv,
-            config.tempUnit || 'c'
+            config.tempUnit || 'c',
+            emergencyInfo
           );
         }
       });
@@ -2024,6 +2140,248 @@ export class EvaHudRenderer {
     return { x, y, w, h, pos };
   }
 
+  /**
+   * Single-source-of-truth dynamic 3-slot MAGI sensor evaluator used by both 16:9 and 9:16 layouts.
+   * Supports automatic smart channel selection (`['auto','auto','auto']`) + per-slot customization
+   * + Metric/Imperial formatting + zero fake `0°C` fallbacks.
+   */
+  buildMagiNodes(frame, theme, config, st) {
+    const pal = theme.palette;
+    const hl = getHudLocale(config);
+    const ch = frame.channels || {};
+    const tempUnit = config.tempUnit || 'c';
+    const speedUnit = config.speedUnit || 'kph';
+    const pressureUnit = config.pressureUnit || (tempUnit === 'f' || speedUnit === 'mph' ? 'psi' : 'bar');
+
+    const avail = Array.isArray(frame.availableChannels)
+      ? frame.availableChannels
+      : [
+          ...(ch.hasCoolant !== false ? ['coolantC'] : []),
+          ...(ch.hasOilTemp ? ['oilTempC'] : []),
+          ...(ch.hasBoost ? ['boostBar'] : []),
+          ...(ch.hasIntake !== false ? ['intakeC'] : []),
+          ...(ch.hasEngineLoad !== false ? ['engineLoad'] : []),
+          ...(ch.hasOilPress ? ['oilPressBar'] : []),
+          ...(ch.hasTransTemp ? ['transTempC'] : []),
+          ...(ch.hasBrakePress ? ['brakePressBar'] : []),
+          ...(ch.hasSteer ? ['steerDeg'] : []),
+          ...(ch.hasAfr ? ['afr'] : []),
+          ...(ch.hasEgt ? ['egtC'] : []),
+          ...(ch.hasVoltage ? ['voltageV'] : []),
+          'combinedG',
+          'altitudeM',
+          'speedPeak',
+        ];
+    const slotKeys = resolveMagiSlots(avail, config.magiSlots);
+
+    const customNodes = Array.isArray(theme.copy.magiNodes) && theme.copy.magiNodes.length >= 3
+      ? theme.copy.magiNodes
+      : ['MELCHIOR·1', 'BALTHASAR·2', 'CASPER·3'];
+
+    const coolWarnC = st.coolantWarnC ?? (config.coolantWarnC ?? 98);
+    const coolAlertC = Math.max(coolWarnC + 1, st.coolantAlertC ?? (config.coolantAlertC ?? 105));
+    const oilWarnC = st.oilWarnC ?? (config.oilWarnC ?? 118);
+    const oilAlertC = Math.max(oilWarnC + 1, st.oilAlertC ?? (config.oilAlertC ?? 128));
+
+    const evalSlot = (slotKey, idx) => {
+      const id = customNodes[idx];
+      let label = hl.coolant;
+      let val = '--';
+      let state = 'ok';
+      let customCol = null;
+      let warnBlend = 0;
+      let alertBlend = 0;
+      let verdict = hl.ok;
+      let hasData = false;
+      let isGps = false;
+
+      if (slotKey === 'coolantC') {
+        label = hl.coolant;
+        const ok = ch.hasCoolant !== false && Number.isFinite(frame.coolantC);
+        hasData = ok;
+        if (ok) {
+          const v = frame.coolantC;
+          val = fmtTempVal(v, tempUnit);
+          state = v >= coolAlertC ? 'danger' : v >= coolWarnC ? 'warn' : 'ok';
+          warnBlend = clamp01((v - (coolWarnC - 2.5)) / 3.0);
+          alertBlend = clamp01((v - Math.max(coolWarnC + 0.5, coolAlertC - 2.5)) / 2.5);
+          customCol = alertBlend > 0
+            ? lerpHex(pal.magiWarn, pal.danger, alertBlend)
+            : warnBlend > 0
+              ? lerpHex(pal.magiOk, pal.magiWarn, warnBlend)
+              : pal.magiOk;
+          verdict = state === 'danger' ? hl.overheat : state === 'warn' ? hl.warn : hl.ok;
+        }
+      } else if (slotKey === 'oilTempC') {
+        label = hl.oilTemp;
+        const ok = Number.isFinite(frame.oilTempC);
+        hasData = ok;
+        if (ok) {
+          const v = frame.oilTempC;
+          val = fmtTempVal(v, tempUnit);
+          state = v >= oilAlertC ? 'danger' : v >= oilWarnC ? 'warn' : 'ok';
+          warnBlend = clamp01((v - (oilWarnC - 3.5)) / 4.0);
+          alertBlend = clamp01((v - Math.max(oilWarnC + 1, oilAlertC - 3.5)) / 3.5);
+          customCol = alertBlend > 0
+            ? lerpHex(pal.magiWarn, pal.danger, alertBlend)
+            : warnBlend > 0
+              ? lerpHex(pal.magiOk, pal.magiWarn, warnBlend)
+              : pal.magiOk;
+          verdict = state === 'danger' ? hl.overheat : state === 'warn' ? hl.warn : hl.ok;
+        }
+      } else if (slotKey === 'boostBar') {
+        label = hl.boost;
+        const ok = Number.isFinite(frame.boostBar);
+        hasData = ok;
+        if (ok) {
+          const v = frame.boostBar;
+          val = fmtPressureVal(v, pressureUnit, { signed: true, decimalsBar: 2, decimalsPsi: 1 });
+          state = v >= 2.3 ? 'danger' : v >= 1.85 ? 'warn' : 'ok';
+          verdict = state === 'danger' ? hl.tooHigh : state === 'warn' ? hl.highBoost : hl.ok;
+        }
+      } else if (slotKey === 'intakeC') {
+        label = hl.intake;
+        const ok = ch.hasIntake !== false && Number.isFinite(frame.intakeC);
+        hasData = ok;
+        if (ok) {
+          const v = frame.intakeC;
+          val = fmtTempVal(v, tempUnit);
+          state = v >= 55 ? 'danger' : v >= 46 ? 'warn' : 'ok';
+          verdict = state === 'danger' ? hl.tooHigh : state === 'warn' ? hl.high : hl.ok;
+        }
+      } else if (slotKey === 'engineLoad') {
+        label = hl.load;
+        const ok = ch.hasEngineLoad !== false && Number.isFinite(frame.engineLoad);
+        hasData = ok;
+        if (ok) {
+          const v = frame.engineLoad;
+          val = `${Math.round(v)}%`;
+          state = v >= 98 ? 'warn' : 'ok';
+          verdict = state === 'warn' ? hl.highLoad : hl.ok;
+        }
+      } else if (slotKey === 'oilPressBar') {
+        label = hl.oilPress;
+        const ok = Number.isFinite(frame.oilPressBar);
+        hasData = ok;
+        if (ok) {
+          const v = frame.oilPressBar;
+          val = fmtPressureVal(v, pressureUnit, { signed: false, decimalsBar: 1, decimalsPsi: 0 });
+          const lowWarn = frame.rpm > 3500 && v < 1.8;
+          const lowDanger = frame.rpm > 3500 && v < 1.1;
+          state = lowDanger ? 'danger' : lowWarn ? 'warn' : 'ok';
+          verdict = state !== 'ok' ? hl.lowPress : hl.ok;
+        }
+      } else if (slotKey === 'transTempC') {
+        label = hl.transTemp;
+        const ok = Number.isFinite(frame.transTempC);
+        hasData = ok;
+        if (ok) {
+          const v = frame.transTempC;
+          val = fmtTempVal(v, tempUnit);
+          state = v >= 130 ? 'danger' : v >= 115 ? 'warn' : 'ok';
+          verdict = state === 'danger' ? hl.overheat : state === 'warn' ? hl.warn : hl.ok;
+        }
+      } else if (slotKey === 'brakePressBar') {
+        label = hl.brakePress;
+        const ok = Number.isFinite(frame.brakePressBar);
+        hasData = ok;
+        if (ok) {
+          const v = frame.brakePressBar;
+          val = fmtPressureVal(v, pressureUnit, { signed: false, decimalsBar: 0, decimalsPsi: 0 });
+          state = v >= 60 ? 'warn' : 'ok';
+          verdict = state === 'warn' ? hl.high : hl.ok;
+        }
+      } else if (slotKey === 'steerDeg') {
+        label = hl.steer;
+        const ok = Number.isFinite(frame.steerDeg);
+        hasData = ok;
+        if (ok) {
+          const v = Math.round(frame.steerDeg);
+          val = `${v > 0 ? '+' : ''}${v}°`;
+          state = 'ok';
+          verdict = hl.ok;
+        }
+      } else if (slotKey === 'afr') {
+        label = hl.afr;
+        const ok = Number.isFinite(frame.afr);
+        hasData = ok;
+        if (ok) {
+          val = frame.afr.toFixed(1);
+          state = frame.afr > 15.2 && frame.throttlePct > 70 ? 'warn' : 'ok';
+          verdict = state === 'warn' ? hl.warn : hl.ok;
+        }
+      } else if (slotKey === 'egtC') {
+        label = hl.egt;
+        const ok = Number.isFinite(frame.egtC);
+        hasData = ok;
+        if (ok) {
+          const v = frame.egtC;
+          val = fmtTempVal(v, tempUnit);
+          state = v >= 920 ? 'danger' : v >= 850 ? 'warn' : 'ok';
+          verdict = state === 'danger' ? hl.overheat : state === 'warn' ? hl.high : hl.ok;
+        }
+      } else if (slotKey === 'voltageV') {
+        label = hl.voltage;
+        const ok = Number.isFinite(frame.voltageV);
+        hasData = ok;
+        if (ok) {
+          const v = frame.voltageV;
+          val = `${v.toFixed(1)}V`;
+          state = v < 11.8 || v > 15.2 ? 'warn' : 'ok';
+          verdict = state === 'warn' ? hl.warn : hl.ok;
+        }
+      } else if (slotKey === 'combinedG') {
+        label = hl.combinedG;
+        isGps = true;
+        hasData = true;
+        const g = Number.isFinite(frame.gTotal) ? frame.gTotal : Math.hypot(frame.gLon || 0, frame.gLat || 0);
+        val = `${g.toFixed(2)}G`;
+        state = g >= (frame.gripLimitG || 1.25) * 0.95 ? 'warn' : 'ok';
+        verdict = state === 'warn' ? hl.high : hl.gpsLive;
+      } else if (slotKey === 'altitudeM') {
+        label = hl.altitude;
+        isGps = true;
+        hasData = true;
+        val = fmtAltVal(frame.heightM ?? 0, speedUnit);
+        state = 'ok';
+        verdict = hl.gpsLive;
+      } else if (slotKey === 'speedPeak') {
+        label = hl.speedPeak;
+        isGps = true;
+        hasData = true;
+        const pk = frame.lapPeakSpeedKph ?? frame.speedKph ?? 0;
+        val = `${fmtSpeedVal(pk, speedUnit)}${speedUnit === 'mph' ? 'mph' : 'kph'}`;
+        state = 'ok';
+        verdict = hl.gpsLive;
+      }
+
+      if (!hasData) {
+        val = '--';
+        state = 'ok';
+        customCol = pal.textDim;
+        verdict = hl.noObd;
+      }
+      const col = customCol || (state === 'danger' ? pal.danger : state === 'warn' ? pal.magiWarn : pal.magiOk);
+      return {
+        slotKey,
+        id,
+        label,
+        val,
+        state,
+        customCol: customCol || col,
+        col,
+        warnBlend,
+        alertBlend,
+        verdict,
+        hasData,
+        isGps,
+        cacheToken: `${slotKey}:${val}:${state}:${Math.round(warnBlend * 10)}:${Math.round(alertBlend * 10)}`,
+      };
+    };
+
+    return slotKeys.map((k, idx) => evalSlot(k, idx));
+  }
+
   renderTopLeftMagiComposited(ctx, frame, theme, config, st) {
     const { x, y, w, h } = this.getModuleRect16x9('magi', config);
     const pad = 32;
@@ -2031,10 +2389,13 @@ export class EvaHudRenderer {
 
     const gqx = this._depthGhost?.enabled ? Math.round(this._depthGhost.x * 2) : 0;
     const gqy = this._depthGhost?.enabled ? Math.round(this._depthGhost.y * 2) : 0;
-    const ch = frame.channels || {};
     const tempUnit = config.tempUnit || 'c';
+    const speedUnit = config.speedUnit || 'kph';
+    const pressureUnit = config.pressureUnit || (tempUnit === 'f' || speedUnit === 'mph' ? 'psi' : 'bar');
     const hudLang = config.hudLang || 'zh-Hant';
-    const key = `${theme.id}|${theme.unitNumber}|${theme.defaultPilotLabel}|${theme.copy.magiHeader}|${theme.palette.primary}|${theme.palette.secondary}|${theme.palette.magiOk}|${theme.palette.magiWarn}|${theme.palette.danger}|${theme.typography.kanjiFont}|${theme.chrome.glowStrength}|${theme.chrome.showNervMark}|${st.backdropMode}|${config.unitNumber || ''}|${config.pilotLabel || ''}|${hudLang}|${tempUnit}|${ch.hasCoolant !== false}|${ch.hasIntake !== false}|${ch.hasEngineLoad !== false}|${frame.coolantC}|${frame.intakeC}|${frame.engineLoad}|${st.statusEn}|${st.statusZh}|${st.statusColor}|${st.coolantWarnC}|${st.coolantAlertC}|${gqx}|${gqy}`;
+    const nodes = this.buildMagiNodes(frame, theme, config, st);
+    const nodesKey = nodes.map((n) => n.cacheToken).join('|');
+    const key = `${theme.id}|${theme.unitNumber}|${theme.defaultPilotLabel}|${theme.copy.magiHeader}|${theme.palette.primary}|${theme.palette.secondary}|${theme.palette.magiOk}|${theme.palette.magiWarn}|${theme.palette.danger}|${theme.typography.kanjiFont}|${theme.chrome.glowStrength}|${theme.chrome.showNervMark}|${st.backdropMode}|${config.unitNumber || ''}|${config.pilotLabel || ''}|${hudLang}|${tempUnit}|${speedUnit}|${pressureUnit}|${nodesKey}|${st.statusEn}|${st.statusZh}|${st.statusColor}|${st.coolantWarnC}|${st.coolantAlertC}|${st.oilWarnC ?? ''}|${st.oilAlertC ?? ''}|${gqx}|${gqy}`;
 
     if (layer.cacheKey !== key) {
       layer.cacheKey = key;
@@ -2042,7 +2403,7 @@ export class EvaHudRenderer {
       pctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
       pctx.save();
       pctx.translate(pad - x, pad - y);
-      this.renderTopLeftMagi(pctx, frame, theme, config, { ...st, opacity: 1 });
+      this.renderTopLeftMagi(pctx, frame, theme, config, { ...st, opacity: 1, _nodes: nodes });
       pctx.restore();
     }
 
@@ -2136,66 +2497,7 @@ export class EvaHudRenderer {
       glowStrength: gs,
     });
 
-    const ch = frame.channels || {};
-    const hasCoolant = ch.hasCoolant !== false;
-    const hasIntake = ch.hasIntake !== false;
-    const hasLoad = ch.hasEngineLoad !== false;
-    const tempUnit = config.tempUnit || 'c';
-
-    const warnC = st.coolantWarnC;
-    const alertC = Math.max(warnC + 1, st.coolantAlertC);
-    const coolState = !hasCoolant
-      ? 'ok'
-      : frame.coolantC >= alertC
-        ? 'danger'
-        : frame.coolantC >= warnC
-          ? 'warn'
-          : 'ok';
-    // Smooth green -> yellow/amber -> crimson color ramp around configurable thresholds
-    const warnBlend = hasCoolant ? clamp01((frame.coolantC - (warnC - 2.5)) / 3.0) : 0;
-    const alertBlend = hasCoolant ? clamp01((frame.coolantC - Math.max(warnC + 0.5, alertC - 2.5)) / 2.5) : 0;
-    const coolColor = !hasCoolant
-      ? pal.textDim
-      : alertBlend > 0
-        ? lerpHex(pal.magiWarn, pal.danger, alertBlend)
-        : warnBlend > 0
-          ? lerpHex(pal.magiOk, pal.magiWarn, warnBlend)
-          : pal.magiOk;
-
-    const intakeState = !hasIntake ? 'ok' : frame.intakeC >= 55 ? 'danger' : frame.intakeC >= 46 ? 'warn' : 'ok';
-    const loadState = !hasLoad ? 'ok' : frame.engineLoad >= 98 ? 'warn' : 'ok';
-
-    const customNodes = Array.isArray(theme.copy.magiNodes) && theme.copy.magiNodes.length >= 3
-      ? theme.copy.magiNodes
-      : ['MELCHIOR·1', 'BALTHASAR·2', 'CASPER·3'];
-    const nodes = [
-      {
-        id: customNodes[0],
-        label: hl.coolant,
-        val: hasCoolant ? fmtTempVal(frame.coolantC, tempUnit) : '--',
-        state: coolState,
-        customCol: coolColor,
-        warnBlend,
-        alertBlend,
-        verdict: !hasCoolant ? hl.noObd : coolState === 'danger' ? hl.overheat : coolState === 'warn' ? hl.warn : hl.ok,
-      },
-      {
-        id: customNodes[1],
-        label: hl.intake,
-        val: hasIntake ? fmtTempVal(frame.intakeC, tempUnit) : '--',
-        state: intakeState,
-        customCol: hasIntake ? null : pal.textDim,
-        verdict: !hasIntake ? hl.noObd : intakeState === 'danger' ? hl.tooHigh : intakeState === 'warn' ? hl.high : hl.ok,
-      },
-      {
-        id: customNodes[2],
-        label: hl.load,
-        val: hasLoad ? `${frame.engineLoad}%` : '--',
-        state: loadState,
-        customCol: hasLoad ? null : pal.textDim,
-        verdict: !hasLoad ? hl.noObd : loadState === 'warn' ? hl.highLoad : hl.ok,
-      },
-    ];
+    const nodes = st._nodes || this.buildMagiNodes(frame, theme, config, st);
 
     const nodeW = 140;
     const nodeH = 118;
@@ -2318,10 +2620,20 @@ export class EvaHudRenderer {
         ? (n.state === 'danger' ? '#FFFFFF' : '#1248E8')
         : (n.state === 'danger' ? '#FFE6E8' : col);
 
-      this.drawHudText(ctx, n.val, nx + nodeW / 2, nodeY + 65, {
+      const hasLeftStripe = isLightPlate || magiShape === 'card-clean';
+      const maxValW = nodeW - (hasLeftStripe ? 22 : 18);
+      ctx.font = `700 42px ${typ.numericFont}`;
+      const rawValW = ctx.measureText(n.val).width || 1;
+      const valFit = rawValW > maxValW ? maxValW / rawValW : 1;
+      const valSize = Math.max(24, Math.round(42 * Math.min(1, valFit * 1.06)));
+      ctx.font = `700 ${valSize}px ${typ.numericFont}`;
+      const valScaleX = Math.max(0.62, Math.min(0.96, maxValW / Math.max(1, ctx.measureText(n.val).width)));
+      const valCenterX = nx + nodeW / 2 + (hasLeftStripe ? 2 : 0);
+
+      this.drawHudText(ctx, n.val, valCenterX, nodeY + (valSize < 34 ? 62 : 65), {
         font: typ.numericFont,
-        size: 42,
-        scaleX: 0.96,
+        size: valSize,
+        scaleX: valScaleX,
         color: valCol,
         glow: isLightPlate ? null : col,
         glowBlur: 10,
@@ -2334,7 +2646,6 @@ export class EvaHudRenderer {
       const subStr = `${n.label}・${n.verdict}`;
       const subFont = typ.labelFont || typ.kanjiFont;
       const baseSubScale = typ.labelFont ? 0.94 : 0.84;
-      const hasLeftStripe = isLightPlate || magiShape === 'card-clean';
       const maxSubW = nodeW - (hasLeftStripe ? 20 : 16);
       ctx.font = `800 15px ${subFont}`;
       const rawSubW = ctx.measureText(subStr).width || 1;
@@ -2357,18 +2668,18 @@ export class EvaHudRenderer {
     });
 
     const vx = x + 474;
-    const hasAnyObd = hasCoolant || hasIntake || hasLoad;
-    const allOk = coolState === 'ok' && intakeState === 'ok' && loadState === 'ok';
-    const anyDanger = coolState === 'danger' || intakeState === 'danger';
+    const hasAnyActiveData = nodes.some((n) => n.hasData);
+    const allOk = nodes.every((n) => n.state === 'ok');
+    const anyDanger = nodes.some((n) => n.state === 'danger');
     let vCol;
     let vTop;
     let vBot;
     let vEn;
-    if (!hasAnyObd) {
+    if (!hasAnyActiveData) {
       vCol = pal.textDim;
       vTop = hl.offlineTop;
       vBot = hl.offlineBot;
-      vEn = 'NO OBD';
+      vEn = 'NO DATA';
     } else if (anyDanger) {
       vCol = pal.danger;
       const custom = Array.isArray(theme.copy.verdictCaution) ? theme.copy.verdictCaution : null;
@@ -2439,7 +2750,7 @@ export class EvaHudRenderer {
       size: vFontSize,
       scaleX: vIsLatin ? 0.92 : 0.82,
       color: vTextCol,
-      glow: hasAnyObd && !isLightPlate ? vCol : null,
+      glow: hasAnyActiveData && !isLightPlate ? vCol : null,
       glowBlur: 8,
       align: 'center',
       halo: !isLightPlate,
@@ -2451,7 +2762,7 @@ export class EvaHudRenderer {
       size: vFontSize,
       scaleX: vIsLatin ? 0.92 : 0.82,
       color: vTextCol,
-      glow: hasAnyObd && !isLightPlate ? vCol : null,
+      glow: hasAnyActiveData && !isLightPlate ? vCol : null,
       glowBlur: 8,
       align: 'center',
       halo: !isLightPlate,
@@ -4264,40 +4575,50 @@ export class EvaHudRenderer {
 
   /**
    * Deterministic holographic enter (0.45s) & exit (0.55s) envelope for EMERGENCY banner.
+   * Monitors BOTH Coolant Temp (>= coolantAlertC) AND Oil Temp (>= oilAlertC).
    * Safe for parallel out-of-order Skia worker threads AND smooth live preview toggles!
    */
-  computeEmergencyEnvelope(frame, alertC, config) {
-    let realEnv = 0;
-    const hasCoolant = frame.channels?.hasCoolant !== false;
+  computeEmergencyState(frame, coolantAlertC, oilAlertC, config) {
+    const hasCoolant = frame.channels?.hasCoolant !== false && Number.isFinite(frame.coolantC);
+    const hasOil = Boolean(frame.channels?.hasOilTemp) && Number.isFinite(frame.oilTempC);
     const win = frame.coolantWindow;
-    if (hasCoolant && win && win.length > 0) {
-      const isHotNow = frame.coolantC >= alertC;
-      if (isHotNow) {
-        let lastCoolAge = null;
-        for (let i = win.length - 1; i >= 0; i--) {
-          if (Math.round(win[i].coolantC) < alertC) {
-            lastCoolAge = win[i].ageSec;
-            break;
+
+    const evalChannelEnv = (isAvail, curVal, alertLim, fieldKey) => {
+      if (!isAvail || !Number.isFinite(curVal)) return 0;
+      if (win && win.length > 0) {
+        const hotNow = curVal >= alertLim;
+        if (hotNow) {
+          let lastCoolAge = null;
+          for (let i = win.length - 1; i >= 0; i--) {
+            const v = win[i][fieldKey];
+            if (!Number.isFinite(v) || Math.round(v) < alertLim) {
+              lastCoolAge = win[i].ageSec;
+              break;
+            }
           }
+          const activeDur = lastCoolAge === null ? 1.0 : lastCoolAge;
+          return clamp01(activeDur / 0.45);
         }
-        const activeDur = lastCoolAge === null ? 1.0 : lastCoolAge;
-        realEnv = clamp01(activeDur / 0.45);
-      } else {
         let lastHotAge = null;
         for (let i = win.length - 1; i >= 0; i--) {
-          if (Math.round(win[i].coolantC) >= alertC) {
+          const v = win[i][fieldKey];
+          if (Number.isFinite(v) && Math.round(v) >= alertLim) {
             lastHotAge = win[i].ageSec;
             break;
           }
         }
         if (lastHotAge !== null && lastHotAge < 0.55) {
-          realEnv = clamp01(1 - lastHotAge / 0.55);
+          return clamp01(1 - lastHotAge / 0.55);
         }
+        return 0;
       }
-    } else if (hasCoolant && frame.coolantC >= alertC) {
-      realEnv = 1;
-    }
+      return curVal >= alertLim ? 1 : 0;
+    };
 
+    const coolEnv = evalChannelEnv(hasCoolant, frame.coolantC, coolantAlertC, 'coolantC');
+    const oilEnv = evalChannelEnv(hasOil, frame.oilTempC, oilAlertC, 'oilTempC');
+    const isOilTrigger = oilEnv > coolEnv && oilEnv > 0.005;
+    const realEnv = Math.max(coolEnv, oilEnv);
     const previewEnv =
       typeof config.previewAlertProgress === 'number'
         ? clamp01(config.previewAlertProgress)
@@ -4305,10 +4626,20 @@ export class EvaHudRenderer {
           ? 1
           : 0;
 
-    return Math.max(realEnv, previewEnv);
+    return {
+      envelope: Math.max(realEnv, previewEnv),
+      isRealHot: realEnv > 0.005,
+      source: isOilTrigger ? 'oil' : 'coolant',
+      alertTemp: isOilTrigger ? oilAlertC : coolantAlertC,
+      currentTemp: isOilTrigger ? frame.oilTempC : frame.coolantC,
+    };
   }
 
-  renderEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview, envelope = 1, tempUnit = 'c') {
+  computeEmergencyEnvelope(frame, alertC, config) {
+    return this.computeEmergencyState(frame, alertC, config?.oilAlertC ?? 128, config).envelope;
+  }
+
+  renderEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview, envelope = 1, tempUnit = 'c', emergencyInfo = null) {
     const env = clamp01(envelope);
     if (env <= 0.005) return;
 
@@ -4428,7 +4759,12 @@ export class EvaHudRenderer {
     const titleX = bx + Math.round(12 * fitRatio);
 
     const hl = this._hl || HUD_LOCALE['zh-Hant'];
-    const displayTemp = isPreview ? Math.max(frame.coolantC, alertTemp + 3) : frame.coolantC;
+    const rawHotTemp = Number.isFinite(emergencyInfo?.currentTemp)
+      ? emergencyInfo.currentTemp
+      : Number.isFinite(frame.coolantC)
+        ? frame.coolantC
+        : alertTemp;
+    const displayTemp = isPreview ? Math.max(rawHotTemp, alertTemp + 3) : rawHotTemp;
     const tempStr = fmtTempVal(displayTemp, tempUnit);
     const tempSize = Math.round(33 * fitRatio);
 
@@ -4458,7 +4794,10 @@ export class EvaHudRenderer {
       const kickerStr = isPreview
         ? hl.emergPreview
         : (theme.copy.emergencyKicker || 'MAGI WARNING // EMERGENCY');
-      const emergSub = localizeThemeCopy(theme.copy.emergencySub, { hudLang: hl === HUD_LOCALE.ja ? 'ja' : 'zh-Hant' });
+      const isOilAlert = !isPreview && emergencyInfo?.source === 'oil';
+      const emergSub = isOilAlert
+        ? hl.oilEmergSub
+        : localizeThemeCopy(theme.copy.emergencySub, { hudLang: hl === HUD_LOCALE.ja ? 'ja' : 'zh-Hant' });
       const baseKickerSz = Math.max(10, Math.round(12.5 * fitRatio));
       const baseSubSz = Math.max(10, Math.round(13 * fitRatio));
       ctx.save();
@@ -4927,16 +5266,19 @@ export class EvaHudRenderer {
     const redlineRpm = config.redlineRpm ?? 6350;
     const coolantWarnC = config.coolantWarnC ?? 98;
     const coolantAlertC = Math.max(coolantWarnC + 1, config.coolantAlertC ?? 105);
+    const oilWarnC = config.oilWarnC ?? 118;
+    const oilAlertC = Math.max(oilWarnC + 1, config.oilAlertC ?? 128);
 
     const ch = frame.channels || {};
-    const hasCoolant = ch.hasCoolant !== false;
+    const hasCoolant = ch.hasCoolant !== false && Number.isFinite(frame.coolantC);
     const hasRpm = ch.hasRpm !== false;
     const isOverRev = hasRpm && frame.rpm >= redlineRpm;
     const isFullThrottle = ch.hasThrottle !== false && frame.throttlePct >= 88;
     const isHardBraking = frame.brakePct >= 35 || frame.gLon <= -0.52;
-    const emergencyEnv = this.computeEmergencyEnvelope(frame, coolantAlertC, config);
+    const emergencyInfo = this.computeEmergencyState(frame, coolantAlertC, oilAlertC, config);
+    const emergencyEnv = emergencyInfo.envelope;
     const isPreviewEmergency =
-      (!hasCoolant || frame.coolantC < coolantAlertC) &&
+      !emergencyInfo.isRealHot &&
       (Boolean(config.previewAlert) || (config.previewAlertProgress ?? 0) > 0.005);
     const flashOn = Math.floor(frame.videoTimeSec * 4.8) % 2 === 0;
 
@@ -5046,6 +5388,8 @@ export class EvaHudRenderer {
           statusColor,
           coolantWarnC,
           coolantAlertC,
+          oilWarnC,
+          oilAlertC,
           vLayout,
           hl,
         });
@@ -5056,12 +5400,13 @@ export class EvaHudRenderer {
             ctx,
             frame,
             theme,
-            coolantAlertC,
+            emergencyInfo.alertTemp,
             flashOn,
             isPreviewEmergency,
             emergencyEnv,
             config.tempUnit || 'c',
-            vTopLay.emergencyY
+            vTopLay.emergencyY,
+            emergencyInfo
           );
         }
       });
@@ -5498,36 +5843,7 @@ export class EvaHudRenderer {
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
-    const hl = st.hl;
-    const ch = frame.channels || {};
-    const hasCoolant = ch.hasCoolant !== false;
-    const hasIntake = ch.hasIntake !== false;
-    const hasLoad = ch.hasEngineLoad !== false;
-    const tempUnit = config.tempUnit || 'c';
-
-    const warnC = st.coolantWarnC;
-    const alertC = Math.max(warnC + 1, st.coolantAlertC);
-    const coolState = !hasCoolant ? 'ok' : frame.coolantC >= alertC ? 'danger' : frame.coolantC >= warnC ? 'warn' : 'ok';
-    const warnBlend = hasCoolant ? clamp01((frame.coolantC - (warnC - 2.5)) / 3.0) : 0;
-    const alertBlend = hasCoolant ? clamp01((frame.coolantC - Math.max(warnC + 0.5, alertC - 2.5)) / 2.5) : 0;
-    const coolColor = !hasCoolant
-      ? pal.textDim
-      : alertBlend > 0
-        ? lerpHex(pal.magiWarn, pal.danger, alertBlend)
-        : warnBlend > 0
-          ? lerpHex(pal.magiOk, pal.magiWarn, warnBlend)
-          : pal.magiOk;
-    const intakeState = !hasIntake ? 'ok' : frame.intakeC >= 55 ? 'danger' : frame.intakeC >= 46 ? 'warn' : 'ok';
-    const loadState = !hasLoad ? 'ok' : frame.engineLoad >= 98 ? 'warn' : 'ok';
-
-    const customNodes = Array.isArray(theme.copy.magiNodes) && theme.copy.magiNodes.length >= 3
-      ? theme.copy.magiNodes
-      : ['MELCHIOR·1', 'BALTHASAR·2', 'CASPER·3'];
-    const nodes = [
-      { id: customNodes[0], label: hl.coolant, val: hasCoolant ? fmtTempVal(frame.coolantC, tempUnit) : '--', state: coolState, col: coolColor, warnBlend },
-      { id: customNodes[1], label: hl.intake, val: hasIntake ? fmtTempVal(frame.intakeC, tempUnit) : '--', state: intakeState, col: !hasIntake ? pal.textDim : intakeState === 'danger' ? pal.danger : intakeState === 'warn' ? pal.magiWarn : pal.magiOk },
-      { id: customNodes[2], label: hl.load, val: hasLoad ? `${frame.engineLoad}%` : '--', state: loadState, col: !hasLoad ? pal.textDim : loadState === 'warn' ? pal.magiWarn : pal.magiOk },
-    ];
+    const nodes = this.buildMagiNodes(frame, theme, config, st);
 
     const gap = 12;
     const cardW = (w - gap * 2) / 3;
@@ -5606,10 +5922,16 @@ export class EvaHudRenderer {
           halo: !isLightPlate,
           weight: '700',
         });
-        this.drawHudText(ctx, n.val, nx + cardW / 2, y + 62, {
+        const maxTallValW = cardW - 24;
+        ctx.font = `700 40px ${typ.numericFont}`;
+        const rawTallW = ctx.measureText(n.val).width || 1;
+        const tallSize = Math.max(24, Math.round(40 * Math.min(1, (maxTallValW / rawTallW) * 1.05)));
+        ctx.font = `700 ${tallSize}px ${typ.numericFont}`;
+        const tallScaleX = Math.max(0.65, Math.min(0.96, maxTallValW / Math.max(1, ctx.measureText(n.val).width)));
+        this.drawHudText(ctx, n.val, nx + cardW / 2, y + (tallSize < 34 ? 59 : 62), {
           font: typ.numericFont,
-          size: 40,
-          scaleX: 0.96,
+          size: tallSize,
+          scaleX: tallScaleX,
           color: valCol,
           glow: isLightPlate ? null : n.col,
           glowBlur: 8,
@@ -5628,7 +5950,7 @@ export class EvaHudRenderer {
           weight: '700',
         });
       } else {
-        // Sleek horizontal compact pill: Left node ID + label, Right bold telemetry value
+        // Sleek horizontal compact pill: Left node ID + label, Right bold telemetry value (auto-fitted!)
         this.drawHudText(ctx, n.id, nx + 14, y + 20, {
           font: typ.labelFont || typ.numericFont,
           size: 13,
@@ -5645,10 +5967,16 @@ export class EvaHudRenderer {
           halo: !isLightPlate,
           weight: '700',
         });
-        this.drawHudText(ctx, n.val, nx + cardW - 14, y + 35, {
+        const maxPillValW = Math.max(82, cardW * 0.50);
+        ctx.font = `700 32px ${typ.numericFont}`;
+        const rawPillW = ctx.measureText(n.val).width || 1;
+        const pillSize = Math.max(20, Math.round(32 * Math.min(1, (maxPillValW / rawPillW) * 1.06)));
+        ctx.font = `700 ${pillSize}px ${typ.numericFont}`;
+        const pillScaleX = Math.max(0.64, Math.min(0.96, maxPillValW / Math.max(1, ctx.measureText(n.val).width)));
+        this.drawHudText(ctx, n.val, nx + cardW - 14, y + (pillSize < 26 ? 33 : 35), {
           font: typ.numericFont,
-          size: 32,
-          scaleX: 0.96,
+          size: pillSize,
+          scaleX: pillScaleX,
           color: valCol,
           glow: isLightPlate ? null : n.col,
           glowBlur: 8,
@@ -6106,7 +6434,7 @@ export class EvaHudRenderer {
     }
   }
 
-  renderVerticalEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview, envelope, tempUnit, by) {
+  renderVerticalEmergencyBanner(ctx, frame, theme, alertTemp, flashOn, isPreview, envelope, tempUnit, by, emergencyInfo = null) {
     const env = clamp01(envelope);
     if (env <= 0.005) return;
     const bw = 540;
@@ -6163,11 +6491,19 @@ export class EvaHudRenderer {
 
     const titleStr = String(theme.copy.emergencyTitle || '非常事態');
     const isLatinTitle = /^[\x20-\x7E]+$/.test(titleStr);
-    const displayTemp = isPreview ? Math.max(frame.coolantC, alertTemp + 3) : frame.coolantC;
+    const rawHotTemp = Number.isFinite(emergencyInfo?.currentTemp)
+      ? emergencyInfo.currentTemp
+      : Number.isFinite(frame.coolantC)
+        ? frame.coolantC
+        : alertTemp;
+    const displayTemp = isPreview ? Math.max(rawHotTemp, alertTemp + 3) : rawHotTemp;
     const tempStr = fmtTempVal(displayTemp, tempUnit);
     const hl = this._hl || HUD_LOCALE['zh-Hant'];
     const kickerStr = isPreview ? hl.emergPreview : (theme.copy.emergencyKicker || 'MAGI WARNING // EMERGENCY');
-    const emergSub = localizeThemeCopy(theme.copy.emergencySub, { hudLang: hl === HUD_LOCALE.ja ? 'ja' : 'zh-Hant' });
+    const isOilAlert = !isPreview && emergencyInfo?.source === 'oil';
+    const emergSub = isOilAlert
+      ? hl.oilEmergSub
+      : localizeThemeCopy(theme.copy.emergencySub, { hudLang: hl === HUD_LOCALE.ja ? 'ja' : 'zh-Hant' });
 
     this.drawHudText(ctx, titleStr, bx + 16, by + 37, {
       font: typ.kanjiFont,

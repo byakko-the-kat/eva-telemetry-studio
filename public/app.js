@@ -1,5 +1,12 @@
 import { TelemetryEngine, formatLapTime } from '/shared/telemetry-engine.js';
-import { EvaHudRenderer, BASE_THEME, resolveTheme } from '/shared/hud-renderer.js';
+import {
+  EvaHudRenderer,
+  BASE_THEME,
+  resolveTheme,
+  MAGI_CHANNEL_PRIORITY,
+  MAGI_GPS_CHANNELS,
+  resolveMagiSlots,
+} from '/shared/hud-renderer.js';
 import { VisorWarpGL } from '/visor-warp.js';
 import { I18N, detectDefaultLang } from '/i18n.js';
 
@@ -87,6 +94,14 @@ const trackInput = document.getElementById('trackInput');
 const hudLangSelect = document.getElementById('hudLangSelect');
 const speedUnitSelect = document.getElementById('speedUnitSelect');
 const tempUnitSelect = document.getElementById('tempUnitSelect');
+const pressureUnitSelect = document.getElementById('pressureUnitSelect');
+const magiSlotSelects = [
+  document.getElementById('magiSlot0Select'),
+  document.getElementById('magiSlot1Select'),
+  document.getElementById('magiSlot2Select'),
+];
+const resetMagiSlotsBtn = document.getElementById('resetMagiSlotsBtn');
+const magiDetectedHint = document.getElementById('magiDetectedHint');
 const opacitySlider = document.getElementById('opacitySlider');
 const opacityVal = document.getElementById('opacityVal');
 
@@ -164,6 +179,8 @@ const chkPreviewPb = document.getElementById('chkPreviewPb');
 const redlineInput = document.getElementById('redlineInput');
 const coolantWarnInput = document.getElementById('coolantWarnInput');
 const coolantAlertInput = document.getElementById('coolantAlertInput');
+const oilWarnInput = document.getElementById('oilWarnInput');
+const oilAlertInput = document.getElementById('oilAlertInput');
 const coolantFHint = document.getElementById('coolantFHint');
 
 const exportRangeSelect = document.getElementById('exportRangeSelect');
@@ -512,6 +529,7 @@ function applyUiLanguage(langCode) {
 
   playBtn.textContent = isMediaPaused() ? dict.play : dict.pause;
   updateSyncStatusLabels();
+  syncMagiSlotsUI();
   updateCoolantFHint();
   populateHwBackends();
   updateSessionTrigger(activeProjectId);
@@ -522,6 +540,7 @@ function applyUiLanguage(langCode) {
   renderQueueUI(lastJobsSnapshot);
   if (typeof renderUpdateUI === 'function') renderUpdateUI();
   if (typeof syncExportsDirUI === 'function') syncExportsDirUI();
+  if (typeof syncMagiSlotsUI === 'function') syncMagiSlotsUI();
   if (isTourOpen()) renderTourStep();
   if (isDemoSession) scheduleRender();
 }
@@ -552,6 +571,11 @@ const config = {
       : (uiLang === 'ja' ? 'ja' : 'zh-Hant'),
   speedUnit: savedPrefs.speedUnit === 'mph' ? 'mph' : 'kph',
   tempUnit: savedPrefs.tempUnit === 'f' ? 'f' : 'c',
+  pressureUnit: savedPrefs.pressureUnit === 'psi' ? 'psi' : 'bar',
+  magiSlots:
+    Array.isArray(savedPrefs.magiSlots) && savedPrefs.magiSlots.length === 3
+      ? savedPrefs.magiSlots.map((s) => (s === 'auto' || MAGI_CHANNEL_PRIORITY.includes(s) ? s : 'auto'))
+      : ['auto', 'auto', 'auto'],
   opacity: savedPrefs.opacity ?? 0.95,
   mountPreset: savedPrefs.mountPreset || 'helmet',
   aspectRatio: savedPrefs.aspectRatio === '9:16' ? '9:16' : '16:9',
@@ -596,6 +620,8 @@ const config = {
   redlineRpm: savedPrefs.redlineRpm ?? 6350,
   coolantWarnC: savedPrefs.coolantWarnC ?? 98,
   coolantAlertC: savedPrefs.coolantAlertC ?? 105,
+  oilWarnC: savedPrefs.oilWarnC ?? 118,
+  oilAlertC: savedPrefs.oilAlertC ?? 128,
 };
 
 let savePrefsTimer = null;
@@ -619,6 +645,8 @@ function flushSavePrefs() {
         pilotCustomized,
         speedUnit: config.speedUnit,
         tempUnit: config.tempUnit,
+        pressureUnit: config.pressureUnit,
+        magiSlots: config.magiSlots,
         opacity: config.opacity,
         mountPreset: config.mountPreset,
         aspectRatio: config.aspectRatio,
@@ -651,6 +679,8 @@ function flushSavePrefs() {
         redlineCustomized,
         coolantWarnC: config.coolantWarnC,
         coolantAlertC: config.coolantAlertC,
+        oilWarnC: config.oilWarnC,
+        oilAlertC: config.oilAlertC,
         hwBackend: hwBackendSelect?.value || 'auto',
         resolution: resolutionSelect?.value || 'source',
         quality: qualitySelect?.value || 'balanced',
@@ -888,18 +918,23 @@ function renderTelemetryTimeline() {
     }
   });
 
-  // STRATA 3 (y = 38..42): Overheat Emergency Strip (live-coupled to coolantAlertC threshold!)
+  // STRATA 3 (y = 38..42): Overheat Emergency Strip (live-coupled to coolantAlertC & oilAlertC!)
   const hasCoolant = currentPayload.meta?.channels?.hasCoolant !== false;
+  const hasOilTemp = Boolean(currentPayload.meta?.channels?.hasOilTemp);
   const warnC = config.coolantWarnC ?? 98;
   const alertC = Math.max(warnC + 1, config.coolantAlertC ?? 105);
-  if (hasCoolant && samples.length > 1) {
+  const oilWarnC = config.oilWarnC ?? 118;
+  const oilAlertC = Math.max(oilWarnC + 1, config.oilAlertC ?? 128);
+  if ((hasCoolant || hasOilTemp) && samples.length > 1) {
     const heatY = cssH - 4;
     const heatH = 4;
     let segStart = null;
     tctx.fillStyle = '#FF242E';
     for (let i = 0; i < samples.length; i++) {
       const s = samples[i];
-      const hot = Math.round(s.coolantC || 0) >= alertC;
+      const hotCool = hasCoolant && Number.isFinite(s.coolantC) && Math.round(s.coolantC) >= alertC;
+      const hotOil = hasOilTemp && Number.isFinite(s.oilTempC) && Math.round(s.oilTempC) >= oilAlertC;
+      const hot = hotCool || hotOil;
       const vidSec = engine.utcToVideoTime(s.utcSec, config.syncOffsetSec);
       if (hot && segStart === null) {
         segStart = vidSec;
@@ -983,7 +1018,7 @@ function showTimelineTooltipAt(vidSec, pct, pinObj = null) {
   } else {
     const warnC = config.coolantWarnC ?? 98;
     const alertC = Math.max(warnC + 1, config.coolantAlertC ?? 105);
-    const hasCoolant = sample.channels?.hasCoolant !== false;
+    const hasCoolant = sample.channels?.hasCoolant !== false && Number.isFinite(sample.coolantC);
     if (hasCoolant && sample.coolantC >= alertC) {
       const tVal =
         config.tempUnit === 'f' ? `${Math.round((sample.coolantC * 9) / 5 + 32)}°F` : `${sample.coolantC}°C`;
@@ -1002,7 +1037,7 @@ function showTimelineTooltipAt(vidSec, pct, pinObj = null) {
   const spdVal = Math.round(config.speedUnit === 'mph' ? sample.speedKph * 0.621371 : sample.speedKph);
   const spdUnit = config.speedUnit === 'mph' ? 'MPH' : 'KM/H';
   const lapTxt = sample.lapNumber > 0 ? `Lap ${sample.lapNumber}` : d.tlOutLap;
-  const hasCoolant = sample.channels?.hasCoolant !== false;
+  const hasCoolant = sample.channels?.hasCoolant !== false && Number.isFinite(sample.coolantC);
   const tempTxt = hasCoolant
     ? config.tempUnit === 'f'
       ? ` · ${Math.round((sample.coolantC * 9) / 5 + 32)}°F`
@@ -1114,9 +1149,27 @@ function computeSelectedExportRange() {
   let startSec = 0;
   let endSec = dur;
   if ((rangeMode === 'best-lap' || rangeMode === 'all-laps') && currentPayload.bestLapIndex >= 0) {
-    const best = currentPayload.laps[currentPayload.bestLapIndex];
-    startSec = Math.max(0, engine.utcToVideoTime(best.startUtc, config.syncOffsetSec) - buf.pre);
-    endSec = Math.min(dur, engine.utcToVideoTime(best.endUtc, config.syncOffsetSec) + buf.post);
+    const pickValidRange = (lap) => {
+      const s = Math.max(0, engine.utcToVideoTime(lap.startUtc, config.syncOffsetSec) - buf.pre);
+      const e = Math.min(dur, engine.utcToVideoTime(lap.endUtc, config.syncOffsetSec) + buf.post);
+      return e - s >= 2 && s < dur - 1 ? { s, e } : null;
+    };
+    let chosen = pickValidRange(currentPayload.laps[currentPayload.bestLapIndex]);
+    if (!chosen && Array.isArray(currentPayload.laps)) {
+      // Best lap falls outside this video clip — pick the fastest lap that overlaps [0, dur]
+      const sorted = [...currentPayload.laps].sort((a, b) => a.durationSec - b.durationSec);
+      for (const lap of sorted) {
+        chosen = pickValidRange(lap);
+        if (chosen) break;
+      }
+    }
+    if (chosen) {
+      startSec = chosen.s;
+      endSec = chosen.e;
+    } else {
+      startSec = 0;
+      endSec = dur;
+    }
   } else if (rangeMode === 'custom') {
     startSec = Math.max(0, Math.min(dur, inPointSec));
     endSec = Math.max(startSec, Math.min(dur, outPointSec));
@@ -1933,6 +1986,7 @@ async function loadProject(projectId) {
   trackInput.value = config.trackLabel;
 
   updateSyncStatusLabels();
+  syncMagiSlotsUI();
 
   setSfBtn.disabled = isDemoSession;
   resetSfBtn.disabled = isDemoSession || !data.track?.customSf;
@@ -1954,8 +2008,15 @@ async function loadProject(projectId) {
 
   if (data.bestLapIndex >= 0) {
     const best = data.laps[data.bestLapIndex];
-    inPointSec = Math.max(0, engine.utcToVideoTime(best.startUtc, 0) - 1.5);
-    outPointSec = Math.min(data.video.durationSec, engine.utcToVideoTime(best.endUtc, 0) + 4.5);
+    const candIn = Math.max(0, engine.utcToVideoTime(best.startUtc, 0) - 1.5);
+    const candOut = Math.min(data.video.durationSec, engine.utcToVideoTime(best.endUtc, 0) + 4.5);
+    if (candOut - candIn >= 2 && candIn < data.video.durationSec - 1) {
+      inPointSec = candIn;
+      outPointSec = candOut;
+    } else {
+      inPointSec = 0;
+      outPointSec = data.video.durationSec;
+    }
   } else {
     inPointSec = 0;
     outPointSec = data.video.durationSec;
@@ -2399,6 +2460,95 @@ tempUnitSelect.addEventListener('change', () => {
   savePrefs();
   scheduleRender();
 });
+
+if (pressureUnitSelect) {
+  pressureUnitSelect.addEventListener('change', () => {
+    config.pressureUnit = pressureUnitSelect.value === 'psi' ? 'psi' : 'bar';
+    savePrefs();
+    scheduleRender();
+  });
+}
+
+function getAvailableChannelsForUI() {
+  if (engine && Array.isArray(engine.availableChannels)) return engine.availableChannels;
+  if (Array.isArray(currentPayload?.meta?.availableChannels)) return currentPayload.meta.availableChannels;
+  return ['coolantC', 'oilTempC', 'boostBar', 'intakeC', 'engineLoad', 'combinedG', 'altitudeM', 'speedPeak'];
+}
+
+function syncMagiSlotsUI() {
+  const dict = t();
+  const chLabels = dict.magiChannels || {};
+  const labelOf = (key) => chLabels[key] || key;
+  const avail = getAvailableChannelsForUI();
+  const availSet = new Set(avail);
+  const resolved = resolveMagiSlots(avail, config.magiSlots);
+
+  const liveObd = MAGI_CHANNEL_PRIORITY.filter((k) => !MAGI_GPS_CHANNELS.has(k) && availSet.has(k));
+  const gpsList = MAGI_CHANNEL_PRIORITY.filter((k) => MAGI_GPS_CHANNELS.has(k));
+  const missingObd = MAGI_CHANNEL_PRIORITY.filter((k) => !MAGI_GPS_CHANNELS.has(k) && !availSet.has(k));
+
+  magiSlotSelects.forEach((sel, idx) => {
+    if (!sel) return;
+    sel.innerHTML = '';
+    const autoOpt = document.createElement('option');
+    autoOpt.value = 'auto';
+    autoOpt.textContent = typeof dict.magiAutoLabel === 'function' ? dict.magiAutoLabel(labelOf(resolved[idx])) : `AUTO (${labelOf(resolved[idx])})`;
+    sel.appendChild(autoOpt);
+
+    const addGroup = (title, keys, prefix = '') => {
+      if (!keys.length) return;
+      const og = document.createElement('optgroup');
+      og.label = title;
+      for (const k of keys) {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = `${prefix}${labelOf(k)}`;
+        og.appendChild(opt);
+      }
+      sel.appendChild(og);
+    };
+
+    addGroup(dict.magiGroupLive || 'Detected in File', liveObd, '● ');
+    addGroup(dict.magiGroupGps || 'GPS Universal', gpsList);
+    addGroup(dict.magiGroupMissing || 'Not in File', missingObd);
+
+    sel.value = config.magiSlots[idx] || 'auto';
+  });
+
+  if (magiDetectedHint) {
+    if (liveObd.length > 0) {
+      const names = liveObd.map(labelOf).join(' · ');
+      magiDetectedHint.textContent =
+        typeof dict.magiDetectedChannels === 'function' ? dict.magiDetectedChannels(names) : names;
+    } else {
+      magiDetectedHint.textContent = dict.magiDetectedGpsOnly || '';
+    }
+  }
+  if (resetMagiSlotsBtn) {
+    const isAllAuto = config.magiSlots.every((s) => !s || s === 'auto');
+    resetMagiSlotsBtn.disabled = isAllAuto;
+  }
+}
+
+magiSlotSelects.forEach((sel, idx) => {
+  if (!sel) return;
+  sel.addEventListener('change', () => {
+    config.magiSlots = [...config.magiSlots];
+    config.magiSlots[idx] = sel.value || 'auto';
+    syncMagiSlotsUI();
+    savePrefs();
+    scheduleRender();
+  });
+});
+
+if (resetMagiSlotsBtn) {
+  resetMagiSlotsBtn.addEventListener('click', () => {
+    config.magiSlots = ['auto', 'auto', 'auto'];
+    syncMagiSlotsUI();
+    savePrefs();
+    scheduleRender();
+  });
+}
 
 opacitySlider.addEventListener('input', () => {
   syncRangeCss(opacitySlider);
@@ -3382,6 +3532,7 @@ async function updateStartFinishGate(reset = false) {
     updateRangeDisplay();
     scheduleRender();
     updateSyncStatusLabels();
+  syncMagiSlotsUI();
     showFooterToast(reset ? t().toastSfReset : t().toastSfSet(updated.laps.length));
   } catch (err) {
     if (reqProjectId === activeProjectId && reqSeq === loadSeq) {
@@ -3429,6 +3580,16 @@ bindNumberInput(coolantAlertInput, 'coolantAlertC', 65, 140, 105, () => {
   updateCoolantFHint();
   renderTelemetryTimeline();
 });
+if (oilWarnInput) {
+  bindNumberInput(oilWarnInput, 'oilWarnC', 70, 150, 118, () => {
+    renderTelemetryTimeline();
+  });
+}
+if (oilAlertInput) {
+  bindNumberInput(oilAlertInput, 'oilAlertC', 80, 165, 128, () => {
+    renderTelemetryTimeline();
+  });
+}
 
 enqueueBtn.addEventListener('click', enqueueCurrentRender);
 clearQueueBtn.addEventListener('click', async () => {
@@ -3544,6 +3705,7 @@ async function init() {
   hudLangSelect.value = config.hudLang;
   speedUnitSelect.value = config.speedUnit;
   tempUnitSelect.value = config.tempUnit;
+  if (pressureUnitSelect) pressureUnitSelect.value = config.pressureUnit;
   opacitySlider.value = String(Math.round(config.opacity * 100));
   opacityVal.textContent = `${opacitySlider.value}%`;
   chkGSway.checked = config.gSwayEnabled;
@@ -3570,6 +3732,9 @@ async function init() {
   redlineInput.value = String(config.redlineRpm);
   coolantWarnInput.value = String(config.coolantWarnC);
   coolantAlertInput.value = String(config.coolantAlertC);
+  if (oilWarnInput) oilWarnInput.value = String(config.oilWarnC);
+  if (oilAlertInput) oilAlertInput.value = String(config.oilAlertC);
+  syncMagiSlotsUI();
   if (resolutionSelect && ['source', '1080p', '720p'].includes(savedPrefs.resolution)) {
     resolutionSelect.value = savedPrefs.resolution;
   }
@@ -4105,7 +4270,7 @@ function renderUpdateUI() {
   if (!updateBadgeBtn || !updateDialog) return;
   const dict = I18N[uiLang] || I18N.en;
   const info = updateInfo;
-  const curVer = info?.currentVersion || '1.2.6';
+  const curVer = info?.currentVersion || '1.3.0';
   if (updateDialog) {
     updateDialog.setAttribute('closedby', updateBusy ? 'none' : 'any');
   }

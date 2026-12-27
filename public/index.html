@@ -69,7 +69,7 @@
 
         <button type="button" class="status-pill update-pill" id="updateBadgeBtn" data-i18n-title="updateBtnTitle" aria-label="Check for updates">
           <span class="update-dot" id="updateDot" aria-hidden="true"></span>
-          <span id="updateBadgeText">v1.2.6</span>
+          <span id="updateBadgeText">v1.3.0</span>
         </button>
 
         <button type="button" class="btn-guide" id="openGuideBtn" data-i18n-title="guideBtnTitle" aria-label="Quick Guide">?</button>
@@ -259,7 +259,7 @@
                   </select>
                 </label>
               </div>
-              <div class="field-pair">
+              <div class="field-trio">
                 <label class="field">
                   <span data-i18n="lblSpeedUnit">速度單位</span>
                   <select id="speedUnitSelect">
@@ -274,7 +274,36 @@
                     <option value="f" data-i18n="optTempF">°F（華氏）</option>
                   </select>
                 </label>
+                <label class="field">
+                  <span data-i18n="lblPressureUnit">壓力單位</span>
+                  <select id="pressureUnitSelect">
+                    <option value="bar">BAR</option>
+                    <option value="psi">PSI</option>
+                  </select>
+                </label>
               </div>
+            </div>
+
+            <div class="group">
+              <div class="group-head">
+                <h2 data-i18n="secMagiSlots">MAGI 感測器槽位</h2>
+                <button type="button" class="btn-link" id="resetMagiSlotsBtn" data-i18n="resetMagiAuto">恢復自動</button>
+              </div>
+              <div class="field-trio">
+                <label class="field">
+                  <span data-i18n="lblMagiSlot1">槽位 1</span>
+                  <select id="magiSlot0Select"></select>
+                </label>
+                <label class="field">
+                  <span data-i18n="lblMagiSlot2">槽位 2</span>
+                  <select id="magiSlot1Select"></select>
+                </label>
+                <label class="field">
+                  <span data-i18n="lblMagiSlot3">槽位 3</span>
+                  <select id="magiSlot2Select"></select>
+                </label>
+              </div>
+              <p class="hint" id="magiDetectedHint"></p>
             </div>
 
             <div class="group">
@@ -513,6 +542,16 @@
                   <input type="number" id="coolantAlertInput" min="65" max="140" step="1" value="105" />
                 </label>
               </div>
+              <div class="field-pair">
+                <label class="field">
+                  <span data-i18n="lblOilWarn">油溫黃警 °C</span>
+                  <input type="number" id="oilWarnInput" min="70" max="150" step="1" value="118" />
+                </label>
+                <label class="field">
+                  <span data-i18n="lblOilAlert">油溫紅警 °C</span>
+                  <input type="number" id="oilAlertInput" min="80" max="165" step="1" value="128" />
+                </label>
+              </div>
               <p class="hint" id="coolantFHint" hidden></p>
             </div>
           </div>
@@ -737,7 +776,7 @@
       <div class="dialog-body update-body">
         <div class="update-version-card">
           <div class="update-ver-row">
-            <span class="update-ver-label" id="updateCurrentLabel">v1.2.6</span>
+            <span class="update-ver-label" id="updateCurrentLabel">v1.3.0</span>
             <span class="update-ver-arrow" id="updateVerArrow" hidden aria-hidden="true">→</span>
             <span class="update-ver-target" id="updateTargetLabel" hidden></span>
           </div>

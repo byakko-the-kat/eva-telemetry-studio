@@ -7,6 +7,15 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
+function lerpOptional(a, b, t) {
+  const aOk = Number.isFinite(a);
+  const bOk = Number.isFinite(b);
+  if (aOk && bOk) return lerp(a, b, t);
+  if (aOk) return a;
+  if (bOk) return b;
+  return null;
+}
+
 function lerpAngleDeg(a, b, t) {
   let diff = ((b - a + 540) % 360) - 180;
   return (a + diff * t + 360) % 360;
@@ -25,6 +34,25 @@ export class TelemetryEngine {
       hasGear: true,
       ...(payload.meta?.channels || {}),
     };
+    this.availableChannels = Array.isArray(payload.meta?.availableChannels)
+      ? payload.meta.availableChannels
+      : [
+          ...(this.channels.hasCoolant !== false ? ['coolantC'] : []),
+          ...(this.channels.hasOilTemp ? ['oilTempC'] : []),
+          ...(this.channels.hasBoost ? ['boostBar'] : []),
+          ...(this.channels.hasIntake !== false ? ['intakeC'] : []),
+          ...(this.channels.hasEngineLoad !== false ? ['engineLoad'] : []),
+          ...(this.channels.hasOilPress ? ['oilPressBar'] : []),
+          ...(this.channels.hasTransTemp ? ['transTempC'] : []),
+          ...(this.channels.hasBrakePress ? ['brakePressBar'] : []),
+          ...(this.channels.hasSteer ? ['steerDeg'] : []),
+          ...(this.channels.hasAfr ? ['afr'] : []),
+          ...(this.channels.hasEgt ? ['egtC'] : []),
+          ...(this.channels.hasVoltage ? ['voltageV'] : []),
+          'combinedG',
+          'altitudeM',
+          'speedPeak',
+        ];
     this.track = payload.track;
     this.laps = payload.laps || [];
     this.bestLapIndex = payload.bestLapIndex ?? -1;
@@ -58,7 +86,8 @@ export class TelemetryEngine {
     this.lapCompletions = [];
     let runningBest = Infinity;
     for (const lap of this.laps) {
-      const isNewBest = lap.durationSec < runningBest;
+      const isPitOrSlow = Boolean(lap.isPitOrSlow);
+      const isNewBest = !isPitOrSlow && lap.durationSec < runningBest;
       if (isNewBest) runningBest = lap.durationSec;
       this.lapCompletions.push({
         utcSec: lap.endUtc,
@@ -66,7 +95,24 @@ export class TelemetryEngine {
         durationSec: lap.durationSec,
         deltaVsPrevBest: lap.deltaVsPrevBest ?? null,
         isNewBest,
+        isPitOrSlow,
       });
+    }
+
+    // Precompute running session/lap peak speed for each sample (for GPS-only speedPeak MAGI slot!)
+    this.runningPeakSpeedKph = new Float32Array(this.samples.length);
+    let curLapNum = -1;
+    let curPeak = 0;
+    for (let i = 0; i < this.samples.length; i++) {
+      const s = this.samples[i];
+      const ln = s.lapNumber || 0;
+      if (ln !== curLapNum && ln > 0) {
+        curLapNum = ln;
+        curPeak = 0;
+      }
+      const spd = s.speedKph || 0;
+      if (spd > curPeak) curPeak = spd;
+      this.runningPeakSpeedKph[i] = curPeak;
     }
 
     // 3. Auto-calibrate tire grip limit (99th percentile combined G across moving samples, e.g. ~1.25G for 200TW)
@@ -302,19 +348,20 @@ export class TelemetryEngine {
     const gLon = lerp(s0.gLon ?? 0, s1.gLon ?? 0, f);
     const gLat = lerp(s0.gLat ?? 0, s1.gLat ?? 0, f);
     const gTotal = Math.hypot(gLon, gLat);
-    const engineLoad = lerp(s0.engineLoad ?? 0, s1.engineLoad ?? 0, f);
+    const engineLoadRaw = lerpOptional(s0.engineLoad, s1.engineLoad, f);
+    const engineLoadNum = engineLoadRaw ?? 0;
     const gripRatio = this.gripLimitG > 0 ? gTotal / this.gripLimitG : 0;
 
     // SYNC % blends engine output with tire grip saturation: cruises ~70-82%, bursts past 100% at tire limit!
     const hasEngineSync = this.channels.hasRpm !== false || this.channels.hasEngineLoad !== false;
     const baseSync = hasEngineSync
-      ? 42.0 + Math.min(1.05, rpm / 6800) * 30.0 + (engineLoad / 100) * 12.0
+      ? 42.0 + Math.min(1.05, rpm / 6800) * 30.0 + (engineLoadNum / 100) * 12.0
       : 56.0 + Math.min(1.0, speedKph / 180) * 18.0;
     const gripSyncBoost = Math.min(1.2, gripRatio) * 26.5;
     const syncPct = Math.max(40.0, Math.min(105.0, baseSync + gripSyncBoost));
     const syncOverdrive = syncPct >= 100.0;
 
-    // Collect rolling 5.0s trace history, 2.4s G-tail (covers combat envelope release), 4.0s GPS comet trail, 2.5s Peak-G, and 0.9s coolant window
+    // Collect rolling 5.0s trace history, 2.4s G-tail (covers combat envelope release), 4.0s GPS comet trail, 2.5s Peak-G, and 0.9s thermal window
     const traceHistory = [];
     const gTail = [];
     const mapTrail = [];
@@ -354,16 +401,36 @@ export class TelemetryEngine {
         gTail.push({ ageSec, gLat: ptGLat, gLon: ptGLon, throttlePct: ptThr, brakePct: ptBrk });
       }
       if (pt.utcSec >= coolantWinStartUtc) {
-        coolantWindow.push({ ageSec, coolantC: pt.coolantC ?? 0 });
+        coolantWindow.push({
+          ageSec,
+          coolantC: Number.isFinite(pt.coolantC) ? pt.coolantC : null,
+          oilTempC: Number.isFinite(pt.oilTempC) ? pt.oilTempC : null,
+        });
       }
     }
     const curLat = lerp(s0.lat ?? 0, s1.lat ?? 0, f);
     const curLon = lerp(s0.lon ?? 0, s1.lon ?? 0, f);
-    const curCoolantC = Math.round(lerp(s0.coolantC ?? 0, s1.coolantC ?? 0, f));
+    const curCoolantRaw = lerpOptional(s0.coolantC, s1.coolantC, f);
+    const curCoolantC = curCoolantRaw !== null ? Math.round(curCoolantRaw) : null;
+    const curIntakeRaw = lerpOptional(s0.intakeC, s1.intakeC, f);
+    const curIntakeC = curIntakeRaw !== null ? Math.round(curIntakeRaw) : null;
+    const curOilTempRaw = lerpOptional(s0.oilTempC, s1.oilTempC, f);
+    const curOilTempC = curOilTempRaw !== null ? Math.round(curOilTempRaw) : null;
+    const curBoostRaw = lerpOptional(s0.boostBar, s1.boostBar, f);
+    const curOilPressRaw = lerpOptional(s0.oilPressBar, s1.oilPressBar, f);
+    const curTransTempRaw = lerpOptional(s0.transTempC, s1.transTempC, f);
+    const curBrakePressRaw = lerpOptional(s0.brakePressBar, s1.brakePressBar, f);
+    const curSteerRaw = lerpOptional(s0.steerDeg, s1.steerDeg, f);
+    const curAfrRaw = lerpOptional(s0.afr, s1.afr, f);
+    const curEgtRaw = lerpOptional(s0.egtC, s1.egtC, f);
+    const curVoltRaw = lerpOptional(s0.voltageV, s1.voltageV, f);
+    const curHeightM = Math.round(lerp(s0.heightM ?? 0, s1.heightM ?? 0, f));
+    const curPeakSpd = Math.max(speedKph, this.runningPeakSpeedKph[loIdx] || 0);
+
     traceHistory.push({ ageSec: 0, throttlePct, brakePct });
     mapTrail.push({ ageSec: 0, lat: curLat, lon: curLon });
     gTail.push({ ageSec: 0, gLat, gLon, throttlePct, brakePct });
-    coolantWindow.push({ ageSec: 0, coolantC: curCoolantC });
+    coolantWindow.push({ ageSec: 0, coolantC: curCoolantC, oilTempC: curOilTempC });
 
     // Separate live delta from lapHold so disabling lapHoldFx in HUD still shows accurate live delta!
     // Never interpolate deltaSec across a lap boundary (s0 and s1 must belong to activeLap).
@@ -400,12 +467,15 @@ export class TelemetryEngine {
       clipElapsedSec,
       utcSec,
       channels: this.channels,
+      availableChannels: this.availableChannels,
       inBounds: utcSec >= arr[0].utcSec - 0.5 && utcSec <= arr[arr.length - 1].utcSec + 0.5,
       sats: s1.sats ?? 0,
       lat: curLat,
       lon: curLon,
+      heightM: curHeightM,
       heading: lerpAngleDeg(s0.heading ?? 0, s1.heading ?? 0, f),
       speedKph,
+      lapPeakSpeedKph: curPeakSpd,
       rpm,
       gear: (f < 0.5 ? s0.gear : s1.gear) ?? 0,
       sinceShiftSec,
@@ -421,8 +491,17 @@ export class TelemetryEngine {
       gripRatio,
       peakG,
       coolantC: curCoolantC,
-      intakeC: Math.round(lerp(s0.intakeC ?? 0, s1.intakeC ?? 0, f)),
-      engineLoad: Math.round(engineLoad),
+      intakeC: curIntakeC,
+      engineLoad: engineLoadRaw !== null ? Math.round(engineLoadRaw) : null,
+      oilTempC: curOilTempC,
+      boostBar: curBoostRaw !== null ? Math.round(curBoostRaw * 100) / 100 : null,
+      oilPressBar: curOilPressRaw !== null ? Math.round(curOilPressRaw * 10) / 10 : null,
+      transTempC: curTransTempRaw !== null ? Math.round(curTransTempRaw) : null,
+      brakePressBar: curBrakePressRaw !== null ? Math.round(curBrakePressRaw) : null,
+      steerDeg: curSteerRaw !== null ? Math.round(curSteerRaw) : null,
+      afr: curAfrRaw !== null ? Math.round(curAfrRaw * 10) / 10 : null,
+      egtC: curEgtRaw !== null ? Math.round(curEgtRaw) : null,
+      voltageV: curVoltRaw !== null ? Math.round(curVoltRaw * 10) / 10 : null,
       syncPct,
       syncOverdrive,
       lapNumber: activeLap ? activeLap.lapNumber : 0,
