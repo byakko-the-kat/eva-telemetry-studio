@@ -3072,7 +3072,8 @@ input[type="range"]:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 10px 12px;
   background: var(--void);
   border: 1px solid var(--line-strong);
@@ -3208,13 +3209,19 @@ input[type="range"]:focus-visible {
 .update-foot-left {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+.update-foot .dialog-foot-actions {
+  flex-wrap: wrap;
 }
 
 .update-cta-btn {
   width: auto;
-  height: 32px;
-  padding: 0 15px;
+  min-height: 32px;
+  height: auto;
+  padding: 5px 15px;
   font-size: 12px;
 }
 
@@ -3229,17 +3236,21 @@ input[type="range"]:focus-visible {
 .export-dir-links {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 10px;
+  white-space: nowrap;
 }
 
 .export-dir-link {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 5px;
   font-size: 11px;
   color: var(--text-dim);
   padding: 0;
   line-height: 1.2;
+  white-space: nowrap;
 }
 
 .export-dir-link:hover:not(:disabled) {

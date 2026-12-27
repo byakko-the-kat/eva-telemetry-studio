@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("EVA Telemetry Studio")]
 [assembly: AssemblyProduct("EVA Telemetry Studio")]
 [assembly: AssemblyCopyright("MIT License - byakko-the-kat")]
-[assembly: AssemblyVersion("1.2.4.0")]
-[assembly: AssemblyFileVersion("1.2.4.0")]
+[assembly: AssemblyVersion("1.2.5.0")]
+[assembly: AssemblyFileVersion("1.2.5.0")]
 
 namespace EvaStudioLauncher
 {
@@ -62,7 +62,6 @@ namespace EvaStudioLauncher
         }
 
         public const int JobObjectExtendedLimitInformation = 9;
-        public const uint JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800;
         public const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -87,15 +86,18 @@ namespace EvaStudioLauncher
             if (job == IntPtr.Zero) return IntPtr.Zero;
 
             var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-            info.BasicLimitInformation.LimitFlags =
-                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 
             int length = Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION));
             IntPtr ptr = Marshal.AllocHGlobal(length);
             try
             {
                 Marshal.StructureToPtr(info, ptr, false);
-                SetInformationJobObject(job, JobObjectExtendedLimitInformation, ptr, (uint)length);
+                if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ptr, (uint)length))
+                {
+                    CloseHandle(job);
+                    return IntPtr.Zero;
+                }
             }
             finally
             {
@@ -109,6 +111,8 @@ namespace EvaStudioLauncher
     {
         private const int RuntimeApiVersion = 1;
         private const int RestartExitCode = 42;
+        // CRITICAL: .NET 4.8 Encoding.UTF8 emits a 3-byte BOM that breaks Node's JSON.parse()!
+        private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
 
         private readonly string _baseDir;
         private readonly string _bundledAppDir;
@@ -126,14 +130,20 @@ namespace EvaStudioLauncher
         private readonly string _token;
         private readonly int _port;
         private readonly string _url;
+        private readonly Control _uiInvoker;
         private readonly NotifyIcon _tray;
-        private readonly IntPtr _jobHandle;
         private readonly object _lifecycleLock = new object();
 
+        private IntPtr _jobHandle;
         private Process _nodeProc;
         private StreamWriter _logWriter;
         private int _launchGeneration;
-        private volatile bool _exiting;
+        private int _exitingFlag; // 0 = running, 1 = shutting down (Interlocked)
+
+        private bool IsExiting
+        {
+            get { return Interlocked.CompareExchange(ref _exitingFlag, 0, 0) != 0; }
+        }
 
         public StudioAppContext(string baseDir)
         {
@@ -142,6 +152,10 @@ namespace EvaStudioLauncher
             _nodeExe = Path.Combine(baseDir, "runtime", "node.exe");
             _binDir = Path.Combine(baseDir, "bin");
             _bundledVersion = ReadBundledVersion(_bundledAppDir);
+
+            // Hidden control bound to main STA UI thread so all MessageBox/Tray/ExitThread calls marshal safely
+            _uiInvoker = new Control();
+            var _forceHandle = _uiInvoker.Handle;
 
             string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -161,11 +175,24 @@ namespace EvaStudioLauncher
             _logFile = Path.Combine(logsDir, "server.log");
             _instanceFile = Path.Combine(_cacheDir, "instance.json");
 
-            Directory.CreateDirectory(_dataDir);
-            Directory.CreateDirectory(_cacheDir);
-            Directory.CreateDirectory(_exportsDir);
-            Directory.CreateDirectory(_updatesDir);
-            Directory.CreateDirectory(logsDir);
+            try
+            {
+                Directory.CreateDirectory(_dataDir);
+                Directory.CreateDirectory(_cacheDir);
+                Directory.CreateDirectory(_exportsDir);
+                Directory.CreateDirectory(_updatesDir);
+                Directory.CreateDirectory(logsDir);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    "EVA Telemetry Studio could not create its data folders:\n" + ex.Message,
+                    "EVA Telemetry Studio",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                Environment.Exit(1);
+                return;
+            }
 
             _token = GenerateToken();
             _port = PickFreePort(4000, 4020);
@@ -174,8 +201,8 @@ namespace EvaStudioLauncher
 
             var menu = new ContextMenuStrip();
             menu.Items.Add("Open EVA Telemetry Studio", null, (s, e) => OpenUrl(_url));
-            menu.Items.Add("Open Exports Folder", null, (s, e) => OpenPath(ResolveCurrentExportsDir()));
-            menu.Items.Add("View Server Log", null, (s, e) => OpenPath(_logFile));
+            menu.Items.Add("Open Exports Folder", null, (s, e) => OpenFolder(ResolveCurrentExportsDir()));
+            menu.Items.Add("View Server Log", null, (s, e) => OpenLogFile(_logFile));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Quit EVA Telemetry Studio", null, (s, e) => ShutdownAndExit());
 
@@ -201,8 +228,66 @@ namespace EvaStudioLauncher
                 return;
             }
 
-            _logWriter = new StreamWriter(_logFile, false, Encoding.UTF8) { AutoFlush = true };
+            try
+            {
+                _logWriter = new StreamWriter(_logFile, false, Utf8NoBom) { AutoFlush = true };
+            }
+            catch { }
+
             ThreadPool.QueueUserWorkItem(_ => BootServer(true, true));
+        }
+
+        private void RunOnUi(Action action)
+        {
+            try
+            {
+                if (_uiInvoker != null && !_uiInvoker.IsDisposed && _uiInvoker.IsHandleCreated)
+                {
+                    if (_uiInvoker.InvokeRequired)
+                    {
+                        _uiInvoker.Invoke(action);
+                    }
+                    else
+                    {
+                        action();
+                    }
+                    return;
+                }
+            }
+            catch { }
+            action();
+        }
+
+        private static void WriteTextAtomic(string filePath, string content)
+        {
+            string dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = filePath + "." + Process.GetCurrentProcess().Id + "." + DateTime.UtcNow.Ticks + ".tmp";
+            File.WriteAllText(tmp, content, Utf8NoBom);
+            try
+            {
+                if (File.Exists(filePath))
+                {
+                    File.Replace(tmp, filePath, null);
+                }
+                else
+                {
+                    File.Move(tmp, filePath);
+                }
+            }
+            catch
+            {
+                try
+                {
+                    if (File.Exists(filePath)) File.Delete(filePath);
+                    File.Move(tmp, filePath);
+                }
+                catch
+                {
+                    try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                    throw;
+                }
+            }
         }
 
         private static string ReadBundledVersion(string appDir)
@@ -213,7 +298,7 @@ namespace EvaStudioLauncher
                 if (File.Exists(pkgPath))
                 {
                     var js = new JavaScriptSerializer();
-                    var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(pkgPath, Encoding.UTF8));
+                    var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(pkgPath, Utf8NoBom));
                     object val;
                     if (dict != null && dict.TryGetValue("version", out val) && val != null)
                     {
@@ -222,34 +307,43 @@ namespace EvaStudioLauncher
                 }
             }
             catch { }
-            return "1.2.2";
+            return "1.2.5";
         }
 
-        private static int[] ParseSemver(string ver)
+        private static bool TryParseSemver(string ver, out int major, out int minor, out int patch, out string pre)
         {
+            major = minor = patch = 0;
+            pre = "";
             string s = (ver ?? "").Trim();
             if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase)) s = s.Substring(1);
             int dash = s.IndexOf('-');
-            if (dash >= 0) s = s.Substring(0, dash);
-            string[] parts = s.Split('.');
-            int[] nums = new int[3];
-            for (int i = 0; i < 3 && i < parts.Length; i++)
+            if (dash >= 0)
             {
-                int parsed;
-                if (int.TryParse(parts[i], out parsed)) nums[i] = parsed;
+                pre = s.Substring(dash + 1);
+                s = s.Substring(0, dash);
             }
-            return nums;
+            string[] parts = s.Split('.');
+            if (parts.Length < 2) return false;
+            if (!int.TryParse(parts[0], out major) || major < 0) return false;
+            if (!int.TryParse(parts[1], out minor) || minor < 0) return false;
+            if (parts.Length > 2 && (!int.TryParse(parts[2], out patch) || patch < 0)) return false;
+            return true;
         }
 
         private static int CompareSemver(string a, string b)
         {
-            int[] pa = ParseSemver(a);
-            int[] pb = ParseSemver(b);
-            for (int i = 0; i < 3; i++)
-            {
-                if (pa[i] != pb[i]) return pa[i] > pb[i] ? 1 : -1;
-            }
-            return 0;
+            int aMaj, aMin, aPat, bMaj, bMin, bPat;
+            string aPre, bPre;
+            if (!TryParseSemver(a, out aMaj, out aMin, out aPat, out aPre)) return 0;
+            if (!TryParseSemver(b, out bMaj, out bMin, out bPat, out bPre)) return 0;
+            if (aMaj != bMaj) return aMaj > bMaj ? 1 : -1;
+            if (aMin != bMin) return aMin > bMin ? 1 : -1;
+            if (aPat != bPat) return aPat > bPat ? 1 : -1;
+            bool aHasPre = !string.IsNullOrEmpty(aPre);
+            bool bHasPre = !string.IsNullOrEmpty(bPre);
+            if (!aHasPre && bHasPre) return 1;
+            if (aHasPre && !bHasPre) return -1;
+            return string.Compare(aPre, bPre, StringComparison.Ordinal);
         }
 
         private static string GenerateToken()
@@ -291,7 +385,7 @@ namespace EvaStudioLauncher
                 payload["failedVersion"] = failedVersion ?? "unknown";
                 payload["reason"] = reason ?? "Unknown error";
                 payload["rolledBackAt"] = DateTime.UtcNow.ToString("o");
-                File.WriteAllText(_rollbackFile, js.Serialize(payload), Encoding.UTF8);
+                WriteTextAtomic(_rollbackFile, js.Serialize(payload));
             }
             catch { }
             WriteLog("[Launcher] Rolled back hot-patch v" + (failedVersion ?? "unknown") + ": " + reason);
@@ -308,19 +402,21 @@ namespace EvaStudioLauncher
             try
             {
                 var js = new JavaScriptSerializer();
-                var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(_activeUpdateFile, Encoding.UTF8));
+                var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(_activeUpdateFile, Utf8NoBom));
                 if (dict == null) return;
 
-                object vObj, dObj, apiObj, pvObj, attObj;
+                object vObj, dObj, apiObj, pvObj, attObj, bundledObj;
                 if (!dict.TryGetValue("version", out vObj) || !dict.TryGetValue("dir", out dObj)) return;
-                string ver = vObj != null ? vObj.ToString() : "";
-                string dir = dObj != null ? dObj.ToString() : "";
+                string ver = vObj != null ? vObj.ToString().Trim() : "";
+                string dir = dObj != null ? dObj.ToString().Trim() : "";
                 if (string.IsNullOrEmpty(ver) || string.IsNullOrEmpty(dir)) return;
 
-                int runtimeApi = RuntimeApiVersion;
-                if (dict.TryGetValue("runtimeApi", out apiObj) && apiObj != null)
+                // Fail closed if runtimeApi is missing or unparseable
+                int runtimeApi;
+                if (!dict.TryGetValue("runtimeApi", out apiObj) || apiObj == null || !int.TryParse(apiObj.ToString(), out runtimeApi))
                 {
-                    int.TryParse(apiObj.ToString(), out runtimeApi);
+                    WriteLog("[Launcher] Ignoring hot-patch v" + ver + ": missing/invalid runtimeApi");
+                    return;
                 }
                 if (runtimeApi != RuntimeApiVersion)
                 {
@@ -336,6 +432,19 @@ namespace EvaStudioLauncher
                     return;
                 }
 
+                // If portable folder moved on disk since patch install, discard stale junction pointer cleanly without false error rollback
+                if (dict.TryGetValue("bundledAppDir", out bundledObj) && bundledObj != null)
+                {
+                    string recordedBundled = bundledObj.ToString().Trim();
+                    if (!string.IsNullOrEmpty(recordedBundled) &&
+                        !string.Equals(Path.GetFullPath(recordedBundled), Path.GetFullPath(_bundledAppDir), StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { File.Delete(_activeUpdateFile); } catch { }
+                        WriteLog("[Launcher] Portable folder moved; cleared stale hot-patch links cleanly.");
+                        return;
+                    }
+                }
+
                 if (!File.Exists(Path.Combine(dir, "server.js")))
                 {
                     RecordRollback(ver, "Missing server.js in hot-patch directory");
@@ -347,10 +456,14 @@ namespace EvaStudioLauncher
                 {
                     pendingVerify = (bool)pvObj;
                 }
-                int attempts = 0;
+                int attempts = pendingVerify ? 1 : 0; // Fail closed if corrupt while pendingVerify
                 if (dict.TryGetValue("attempts", out attObj) && attObj != null)
                 {
-                    int.TryParse(attObj.ToString(), out attempts);
+                    int parsedAtt;
+                    if (int.TryParse(attObj.ToString(), out parsedAtt))
+                    {
+                        attempts = parsedAtt;
+                    }
                 }
 
                 if (pendingVerify && attempts >= 1)
@@ -364,7 +477,7 @@ namespace EvaStudioLauncher
                     dict["attempts"] = attempts + 1;
                     try
                     {
-                        File.WriteAllText(_activeUpdateFile, js.Serialize(dict), Encoding.UTF8);
+                        WriteTextAtomic(_activeUpdateFile, js.Serialize(dict));
                     }
                     catch { }
                 }
@@ -381,7 +494,7 @@ namespace EvaStudioLauncher
 
         private void BootServer(bool openBrowserWhenReady, bool allowHotPatch)
         {
-            if (_exiting) return;
+            if (IsExiting) return;
 
             string appDir;
             bool isHotPatch;
@@ -391,7 +504,12 @@ namespace EvaStudioLauncher
 
             lock (_lifecycleLock)
             {
-                if (_exiting) return;
+                if (IsExiting) return;
+                if (_nodeProc != null)
+                {
+                    try { _nodeProc.Dispose(); } catch { }
+                    _nodeProc = null;
+                }
                 ResolveAppDir(allowHotPatch, out appDir, out isHotPatch, out hotVersion);
                 _launchGeneration++;
                 myGen = _launchGeneration;
@@ -408,8 +526,8 @@ namespace EvaStudioLauncher
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     RedirectStandardInput = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8
+                    StandardOutputEncoding = Utf8NoBom,
+                    StandardErrorEncoding = Utf8NoBom
                 };
 
                 string origPath = Environment.GetEnvironmentVariable("PATH") ?? "";
@@ -434,7 +552,7 @@ namespace EvaStudioLauncher
                 proc.ErrorDataReceived += (s, e) => { if (e.Data != null) WriteLog("[ERR] " + e.Data); };
                 proc.Exited += (s, e) =>
                 {
-                    if (_exiting) return;
+                    if (IsExiting) return;
                     int exitCode = -1;
                     try { exitCode = proc.ExitCode; } catch { }
                     if (exitCode == RestartExitCode)
@@ -443,7 +561,12 @@ namespace EvaStudioLauncher
                         ThreadPool.QueueUserWorkItem(_ =>
                         {
                             Thread.Sleep(250);
-                            if (!_exiting && myGen == _launchGeneration)
+                            bool shouldRestart;
+                            lock (_lifecycleLock)
+                            {
+                                shouldRestart = !IsExiting && myGen == _launchGeneration;
+                            }
+                            if (shouldRestart)
                             {
                                 BootServer(false, true);
                             }
@@ -460,7 +583,10 @@ namespace EvaStudioLauncher
                     proc.Start();
                     if (_jobHandle != IntPtr.Zero)
                     {
-                        NativeJob.AssignProcessToJobObject(_jobHandle, proc.Handle);
+                        if (!NativeJob.AssignProcessToJobObject(_jobHandle, proc.Handle))
+                        {
+                            WriteLog("[Launcher] Warning: AssignProcessToJobObject returned false (err=" + Marshal.GetLastWin32Error() + ")");
+                        }
                     }
                     proc.BeginOutputReadLine();
                     proc.BeginErrorReadLine();
@@ -475,12 +601,15 @@ namespace EvaStudioLauncher
                         ThreadPool.QueueUserWorkItem(_ => BootServer(openBrowserWhenReady, false));
                         return;
                     }
-                    MessageBox.Show(
-                        "EVA Telemetry Studio failed to start.\nCheck log: " + _logFile,
-                        "EVA Telemetry Studio",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Error);
-                    ShutdownAndExit();
+                    RunOnUi(() =>
+                    {
+                        MessageBox.Show(
+                            "EVA Telemetry Studio failed to start.\nCheck log: " + _logFile,
+                            "EVA Telemetry Studio",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Error);
+                        ShutdownAndExit();
+                    });
                     return;
                 }
             }
@@ -490,7 +619,9 @@ namespace EvaStudioLauncher
             bool ready = false;
             for (int i = 0; i < maxChecks; i++)
             {
-                if (_exiting || myGen != _launchGeneration) return;
+                bool stale;
+                lock (_lifecycleLock) { stale = IsExiting || myGen != _launchGeneration; }
+                if (stale) return;
                 bool hasExited = false;
                 try { hasExited = proc.HasExited; } catch { hasExited = true; }
                 if (hasExited) break;
@@ -506,21 +637,39 @@ namespace EvaStudioLauncher
             {
                 try
                 {
-                    File.WriteAllText(_instanceFile, "{\"port\":" + _port + ",\"token\":\"" + _token + "\"}", Encoding.UTF8);
+                    var js = new JavaScriptSerializer();
+                    var inst = new Dictionary<string, object>();
+                    inst["port"] = _port;
+                    inst["token"] = _token;
+                    WriteTextAtomic(_instanceFile, js.Serialize(inst));
                 }
                 catch { }
                 if (openBrowserWhenReady)
                 {
                     OpenUrl(_url);
-                    try
+                    RunOnUi(() =>
                     {
-                        _tray.ShowBalloonTip(2500, "EVA Telemetry Studio", "Running at " + _url + " — right-click tray icon to quit.", ToolTipIcon.Info);
-                    }
-                    catch { }
+                        try
+                        {
+                            _tray.ShowBalloonTip(2500, "EVA Telemetry Studio", "Running at " + _url + " - right-click tray icon to quit.", ToolTipIcon.Info);
+                        }
+                        catch { }
+                    });
                 }
             }
-            else if (!_exiting && myGen == _launchGeneration)
+            else
             {
+                bool stillCurrent;
+                lock (_lifecycleLock) { stillCurrent = !IsExiting && myGen == _launchGeneration; }
+                if (!stillCurrent) return;
+
+                // Do not roll back if the server intentionally exited with code 42 for restart
+                try
+                {
+                    if (proc.HasExited && proc.ExitCode == RestartExitCode) return;
+                }
+                catch { }
+
                 if (isHotPatch)
                 {
                     try { if (!proc.HasExited) proc.Kill(); } catch { }
@@ -530,12 +679,15 @@ namespace EvaStudioLauncher
                 }
                 else
                 {
-                    MessageBox.Show(
-                        "EVA Telemetry Studio failed to start.\nCheck log: " + _logFile,
-                        "EVA Telemetry Studio",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Error);
-                    ShutdownAndExit();
+                    RunOnUi(() =>
+                    {
+                        MessageBox.Show(
+                            "EVA Telemetry Studio failed to start.\nCheck log: " + _logFile,
+                            "EVA Telemetry Studio",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Error);
+                        ShutdownAndExit();
+                    });
                 }
             }
         }
@@ -561,12 +713,21 @@ namespace EvaStudioLauncher
                 req.Timeout = 1000;
                 req.ReadWriteTimeout = 1000;
                 using (var resp = (HttpWebResponse)req.GetResponse())
-                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                using (var sr = new StreamReader(resp.GetResponseStream(), Utf8NoBom))
                 {
+                    if (resp.StatusCode != HttpStatusCode.OK) return false;
                     string body = sr.ReadToEnd();
-                    if (!body.Contains("eva-telemetry-studio")) return false;
-                    if (!string.IsNullOrEmpty(expectedToken) && !body.Contains(expectedToken)) return false;
-                    return resp.StatusCode == HttpStatusCode.OK;
+                    var js = new JavaScriptSerializer();
+                    var dict = js.Deserialize<Dictionary<string, object>>(body);
+                    if (dict == null) return false;
+                    object okObj, appObj, tokObj;
+                    if (!dict.TryGetValue("ok", out okObj) || !(okObj is bool) || !(bool)okObj) return false;
+                    if (!dict.TryGetValue("app", out appObj) || !string.Equals(appObj != null ? appObj.ToString() : "", "eva-telemetry-studio", StringComparison.Ordinal)) return false;
+                    if (!string.IsNullOrEmpty(expectedToken))
+                    {
+                        if (!dict.TryGetValue("token", out tokObj) || !string.Equals(tokObj != null ? tokObj.ToString() : "", expectedToken, StringComparison.Ordinal)) return false;
+                    }
+                    return true;
                 }
             }
             catch
@@ -589,11 +750,11 @@ namespace EvaStudioLauncher
                 if (File.Exists(stateFile))
                 {
                     var js = new JavaScriptSerializer();
-                    var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(stateFile, Encoding.UTF8));
+                    var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(stateFile, Utf8NoBom));
                     object val;
                     if (dict != null && dict.TryGetValue("customExportsDir", out val) && val != null)
                     {
-                        string custom = val.ToString();
+                        string custom = val.ToString().Trim();
                         if (!string.IsNullOrEmpty(custom) && Directory.Exists(custom)) return custom;
                     }
                 }
@@ -602,16 +763,32 @@ namespace EvaStudioLauncher
             return _exportsDir;
         }
 
-        private static void OpenPath(string target)
+        private static void OpenFolder(string dirPath)
         {
-            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
+            try { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + dirPath + "\"") { UseShellExecute = false }); }
             catch { }
+        }
+
+        private static void OpenLogFile(string logPath)
+        {
+            try { Process.Start(new ProcessStartInfo("notepad.exe", "\"" + logPath + "\"") { UseShellExecute = false }); }
+            catch
+            {
+                try { Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + logPath + "\"") { UseShellExecute = false }); }
+                catch { }
+            }
         }
 
         private void ShutdownAndExit()
         {
-            if (_exiting) return;
-            _exiting = true;
+            if (Interlocked.Exchange(ref _exitingFlag, 1) != 0) return;
+
+            Process procToStop;
+            lock (_lifecycleLock)
+            {
+                _launchGeneration++;
+                procToStop = _nodeProc;
+            }
 
             try
             {
@@ -627,31 +804,46 @@ namespace EvaStudioLauncher
 
             try
             {
-                if (_nodeProc != null && !_nodeProc.HasExited)
+                if (procToStop != null && !procToStop.HasExited)
                 {
-                    try { _nodeProc.StandardInput.WriteLine("QUIT"); } catch { }
-                    _nodeProc.WaitForExit(2500);
+                    try { procToStop.StandardInput.WriteLine("QUIT"); } catch { }
+                    procToStop.WaitForExit(2500);
                 }
             }
             catch { }
 
             Cleanup();
-            ExitThread();
+            RunOnUi(() => ExitThread());
         }
 
         private void Cleanup()
         {
             try { if (File.Exists(_instanceFile)) File.Delete(_instanceFile); } catch { }
-            try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
-            try
+
+            RunOnUi(() =>
             {
-                if (_nodeProc != null && !_nodeProc.HasExited) _nodeProc.Kill();
-            }
-            catch { }
-            if (_jobHandle != IntPtr.Zero)
+                try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
+            });
+
+            lock (_lifecycleLock)
             {
-                NativeJob.CloseHandle(_jobHandle);
+                try
+                {
+                    if (_nodeProc != null)
+                    {
+                        if (!_nodeProc.HasExited) _nodeProc.Kill();
+                        _nodeProc.Dispose();
+                        _nodeProc = null;
+                    }
+                }
+                catch { }
+                if (_jobHandle != IntPtr.Zero)
+                {
+                    NativeJob.CloseHandle(_jobHandle);
+                    _jobHandle = IntPtr.Zero;
+                }
             }
+
             try
             {
                 lock (this)
@@ -678,30 +870,31 @@ namespace EvaStudioLauncher
                 {
                     string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                     string instFile = Path.Combine(local, "EVA Telemetry Studio", "instance.json");
-                    if (File.Exists(instFile))
+                    var utf8NoBom = new UTF8Encoding(false);
+                    for (int wait = 0; wait < 12; wait++)
                     {
-                        try
+                        if (File.Exists(instFile))
                         {
-                            string txt = File.ReadAllText(instFile, Encoding.UTF8);
-                            int idx = txt.IndexOf("\"port\":", StringComparison.Ordinal);
-                            if (idx >= 0)
+                            try
                             {
-                                int start = idx + 7;
-                                int end = start;
-                                while (end < txt.Length && char.IsDigit(txt[end])) end++;
+                                var js = new JavaScriptSerializer();
+                                var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(instFile, utf8NoBom));
+                                object pObj, tObj;
                                 int port;
-                                if (int.TryParse(txt.Substring(start, end - start), out port) && port > 0)
+                                if (dict != null && dict.TryGetValue("port", out pObj) && pObj != null && int.TryParse(pObj.ToString(), out port) && port > 0)
                                 {
+                                    string tok = dict.TryGetValue("token", out tObj) && tObj != null ? tObj.ToString() : null;
                                     string url = "http://127.0.0.1:" + port;
-                                    if (StudioAppContext.CheckHealth(url, null))
+                                    if (StudioAppContext.CheckHealth(url, tok))
                                     {
                                         StudioAppContext.OpenUrl(url);
                                         return;
                                     }
                                 }
                             }
+                            catch { }
                         }
-                        catch { }
+                        Thread.Sleep(250);
                     }
                     StudioAppContext.OpenUrl("http://127.0.0.1:4000");
                     return;

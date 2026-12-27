@@ -213,7 +213,7 @@ try {
       .split('\n').slice(1).map((l) => l.trim()).filter(Boolean)[0] || '';
     const otoolOut = execFileSync('otool', ['-L', bin], { encoding: 'utf8' });
     const deps = otoolOut.split('\n').slice(1).map((l) => l.trim().split(' ')[0]).filter((d) => d && d !== selfId);
-    const bad = deps.filter((d) => /^\/(opt\/homebrew|usr\/local|Users\/)/.test(d));
+    const bad = deps.filter((d) => /^\/(opt\/homebrew|opt\/local|usr\/local|Users\/)|^@(rpath|loader_path)\//.test(d));
     if (bad.length) {
       throw new Error(`Non-portable dylib links in ${bin}: ${bad.join(', ')}`);
     }
@@ -267,8 +267,8 @@ try {
       '  - Or run this one-liner in Terminal:',
       '    xattr -dr com.apple.quarantine "/Applications/EVA Telemetry Studio.app"',
       '',
-      'Exported videos are saved to: ~/Movies/EVA Telemetry Studio',
-      'Quit cleanly anytime via the "EVA" menu bar icon -> Quit (or Cmd+Q).',
+      'Exported videos are saved to: ~/Movies/EVA Telemetry Studio (customizable in Studio)',
+      'Quit cleanly anytime via the NERV menu bar icon -> Quit (or Cmd+Q).',
       '',
     ].join('\n'),
     'utf8'
@@ -276,14 +276,28 @@ try {
 
   const dmgOut = path.join(OUT_DIR, DMG_NAME);
   if (fs.existsSync(dmgOut)) fs.unlinkSync(dmgOut);
-  run('hdiutil', [
-    'create',
-    '-volname', 'EVA Telemetry Studio',
-    '-srcfolder', dmgStage,
-    '-ov',
-    '-format', 'UDZO',
-    dmgOut,
-  ]);
+  // Retry hdiutil up to 3 times to ride out transient macOS CI "Resource busy" / 49153 errors
+  let hdiErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      if (fs.existsSync(dmgOut)) fs.unlinkSync(dmgOut);
+      run('hdiutil', [
+        'create',
+        '-volname', 'EVA Telemetry Studio',
+        '-srcfolder', dmgStage,
+        '-ov',
+        '-format', 'UDZO',
+        dmgOut,
+      ]);
+      hdiErr = null;
+      break;
+    } catch (err) {
+      hdiErr = err;
+      console.warn(`[hdiutil] Attempt ${attempt}/3 failed, retrying...`);
+      execFileSync('sleep', [String(attempt * 2)]);
+    }
+  }
+  if (hdiErr) throw hdiErr;
   const mb = (fs.statSync(dmgOut).size / 1048576).toFixed(1);
   console.log(`=== SUCCESS: ${dmgOut} (${mb} MB) ===`);
 } finally {

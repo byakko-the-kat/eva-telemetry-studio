@@ -31,6 +31,13 @@ const OUT_DIR = path.resolve(getArg('--out-dir', path.join(REPO_ROOT, 'dist')));
 const RELEASE_DIR = getArg('--release-dir') ? path.resolve(getArg('--release-dir')) : OUT_DIR;
 const TAG = getArg('--tag', `v${VERSION}`);
 const NOTES_ARG = getArg('--notes', '');
+const REQUIRE_INSTALLERS = args.includes('--require-installers');
+const OVERRIDE_VERSION = getArg('--override-version', null);
+const EFFECTIVE_VERSION = OVERRIDE_VERSION ? String(OVERRIDE_VERSION).replace(/^v/i, '') : VERSION;
+
+if (!OVERRIDE_VERSION && TAG.replace(/^v/i, '') !== VERSION) {
+  throw new Error(`Release tag (${TAG}) does not match package.json version (v${VERSION})!`);
+}
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -50,7 +57,7 @@ const entries = [];
 function addDirRecursive(absDir, relPrefix) {
   const items = fs.readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
   for (const item of items) {
-    if (item.name === '.DS_Store' || item.name.startsWith('._')) continue;
+    if (item.name.startsWith('.')) continue;
     const absPath = path.join(absDir, item.name);
     const relPath = `${relPrefix}/${item.name}`;
     if (item.isDirectory()) {
@@ -64,7 +71,13 @@ function addDirRecursive(absDir, relPrefix) {
 for (const file of PATCH_FILES) {
   const abs = path.join(REPO_ROOT, file);
   if (fs.existsSync(abs)) {
-    entries.push({ name: file, data: fs.readFileSync(abs) });
+    if (file === 'package.json' && OVERRIDE_VERSION) {
+      const cloned = JSON.parse(fs.readFileSync(abs, 'utf8'));
+      cloned.version = EFFECTIVE_VERSION;
+      entries.push({ name: file, data: Buffer.from(JSON.stringify(cloned, null, 2) + '\n', 'utf8') });
+    } else {
+      entries.push({ name: file, data: fs.readFileSync(abs) });
+    }
   }
 }
 for (const dir of PATCH_DIRS) {
@@ -74,7 +87,7 @@ for (const dir of PATCH_DIRS) {
   }
 }
 
-const patchFilename = `EVA-Telemetry-Studio-v${VERSION}-AppPatch.zip`;
+const patchFilename = `EVA-Telemetry-Studio-v${EFFECTIVE_VERSION}-AppPatch.zip`;
 const patchPath = path.join(OUT_DIR, patchFilename);
 const zipBuf = createZipBuffer(entries);
 fs.writeFileSync(patchPath, zipBuf);
@@ -82,22 +95,26 @@ fs.writeFileSync(patchPath, zipBuf);
 const sha256 = crypto.createHash('sha256').update(zipBuf).digest('hex');
 const baseDownloadUrl = `https://github.com/${REPO_SLUG}/releases/download/${TAG}`;
 
-function findInstaller(pattern) {
-  if (!fs.existsSync(RELEASE_DIR)) return null;
-  const files = fs.readdirSync(RELEASE_DIR);
-  const hit = files.find((f) => pattern.test(f));
-  if (!hit) return null;
-  const size = fs.statSync(path.join(RELEASE_DIR, hit)).size;
-  return {
-    file: hit,
-    url: `${baseDownloadUrl}/${hit}`,
-    size,
-  };
+function findInstaller(pattern, label) {
+  if (fs.existsSync(RELEASE_DIR)) {
+    const files = fs.readdirSync(RELEASE_DIR);
+    const hit = files.find((f) => pattern.test(f));
+    if (hit) {
+      const size = fs.statSync(path.join(RELEASE_DIR, hit)).size;
+      if (size > 1024 * 1024) {
+        return { file: hit, url: `${baseDownloadUrl}/${hit}`, size };
+      }
+    }
+  }
+  if (REQUIRE_INSTALLERS) {
+    throw new Error(`Missing or empty installer artifact for ${label} in ${RELEASE_DIR}`);
+  }
+  return null;
 }
 
 const manifest = {
   schemaVersion: 1,
-  version: VERSION,
+  version: EFFECTIVE_VERSION,
   tag: TAG,
   publishedAt: new Date().toISOString(),
   minRuntimeApi: RUNTIME_API_VERSION,
@@ -112,19 +129,19 @@ const manifest = {
     size: zipBuf.length,
   },
   installers: {
-    'win32-x64': findInstaller(/Windows-x64\.zip$/i) || {
-      file: `EVA-Telemetry-Studio-v${VERSION}-Windows-x64.zip`,
-      url: `${baseDownloadUrl}/EVA-Telemetry-Studio-v${VERSION}-Windows-x64.zip`,
+    'win32-x64': findInstaller(/Windows-x64\.zip$/i, 'win32-x64') || {
+      file: `EVA-Telemetry-Studio-v${EFFECTIVE_VERSION}-Windows-x64.zip`,
+      url: `${baseDownloadUrl}/EVA-Telemetry-Studio-v${EFFECTIVE_VERSION}-Windows-x64.zip`,
       size: 0,
     },
-    'darwin-arm64': findInstaller(/macOS-AppleSilicon\.dmg$/i) || {
-      file: `EVA-Telemetry-Studio-v${VERSION}-macOS-AppleSilicon.dmg`,
-      url: `${baseDownloadUrl}/EVA-Telemetry-Studio-v${VERSION}-macOS-AppleSilicon.dmg`,
+    'darwin-arm64': findInstaller(/macOS-AppleSilicon\.dmg$/i, 'darwin-arm64') || {
+      file: `EVA-Telemetry-Studio-v${EFFECTIVE_VERSION}-macOS-AppleSilicon.dmg`,
+      url: `${baseDownloadUrl}/EVA-Telemetry-Studio-v${EFFECTIVE_VERSION}-macOS-AppleSilicon.dmg`,
       size: 0,
     },
-    'darwin-x64': findInstaller(/macOS-Intel\.dmg$/i) || {
-      file: `EVA-Telemetry-Studio-v${VERSION}-macOS-Intel.dmg`,
-      url: `${baseDownloadUrl}/EVA-Telemetry-Studio-v${VERSION}-macOS-Intel.dmg`,
+    'darwin-x64': findInstaller(/macOS-Intel\.dmg$/i, 'darwin-x64') || {
+      file: `EVA-Telemetry-Studio-v${EFFECTIVE_VERSION}-macOS-Intel.dmg`,
+      url: `${baseDownloadUrl}/EVA-Telemetry-Studio-v${EFFECTIVE_VERSION}-macOS-Intel.dmg`,
       size: 0,
     },
   },

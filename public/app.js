@@ -521,6 +521,7 @@ function applyUiLanguage(langCode) {
   lastQueueStructSig = '';
   renderQueueUI(lastJobsSnapshot);
   if (typeof renderUpdateUI === 'function') renderUpdateUI();
+  if (typeof syncExportsDirUI === 'function') syncExportsDirUI();
   if (isTourOpen()) renderTourStep();
   if (isDemoSession) scheduleRender();
 }
@@ -1580,7 +1581,11 @@ function renderQueueUI(jobs) {
       retryBtn.addEventListener('click', async () => {
         retryBtn.disabled = true;
         try {
-          const res = await fetch(`/api/jobs/${encodeURIComponent(job.id)}/retry`, { method: 'POST' });
+          const res = await fetch(`/api/jobs/${encodeURIComponent(job.id)}/retry`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}',
+          });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || t().toastOpFail);
           if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
@@ -2832,7 +2837,11 @@ if (restoreHiddenBtn) {
   restoreHiddenBtn.addEventListener('click', async () => {
     restoreHiddenBtn.disabled = true;
     try {
-      const res = await fetch('/api/projects/restore-hidden', { method: 'POST' });
+      const res = await fetch('/api/projects/restore-hidden', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
       const data = await res.json();
       if (res.ok) {
         populateProjectsSelect(data.projects || [], activeProjectId, data.hiddenCount ?? 0);
@@ -3425,7 +3434,11 @@ enqueueBtn.addEventListener('click', enqueueCurrentRender);
 clearQueueBtn.addEventListener('click', async () => {
   clearQueueBtn.disabled = true;
   try {
-    const res = await fetch('/api/jobs/clear', { method: 'POST' });
+    const res = await fetch('/api/jobs/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || t().toastClearFail);
     if (Array.isArray(data.jobs)) renderQueueUI(data.jobs);
@@ -4092,7 +4105,10 @@ function renderUpdateUI() {
   if (!updateBadgeBtn || !updateDialog) return;
   const dict = I18N[uiLang] || I18N.en;
   const info = updateInfo;
-  const curVer = info?.currentVersion || '1.2.2';
+  const curVer = info?.currentVersion || '1.2.5';
+  if (updateDialog) {
+    updateDialog.setAttribute('closedby', updateBusy ? 'none' : 'any');
+  }
 
   // Topbar pill
   const hasNotify = Boolean(info?.shouldNotify && info?.latestVersion);
@@ -4346,6 +4362,11 @@ async function runRollbackFlow() {
 function initUpdateSystem() {
   if (!updateBadgeBtn || !updateDialog) return;
 
+  // Prevent Escape key dismissal while a hot-update download/restart is active
+  updateDialog.addEventListener('cancel', (event) => {
+    if (updateBusy) event.preventDefault();
+  });
+
   // Mandatory light-dismiss fallback for browsers without <dialog closedby="any"> (e.g., Safari)
   if (!('closedBy' in HTMLDialogElement.prototype)) {
     updateDialog.addEventListener('click', (event) => {
@@ -4363,7 +4384,7 @@ function initUpdateSystem() {
   updateBadgeBtn.addEventListener('click', () => {
     renderUpdateUI();
     if (!updateDialog.open) updateDialog.showModal();
-    if (!updateInfo || updateInfo.error) fetchUpdateCheck(false);
+    if (!updateCheckingNow && (!updateInfo || updateInfo.error)) fetchUpdateCheck(false);
   });
 
   if (closeUpdateBtn) {
@@ -4431,10 +4452,14 @@ function formatExportsDirDisplay(fullPath) {
 
 function splitExportsDirDisplay(fullPath) {
   if (!fullPath) return { parent: '', leaf: '' };
-  const compact = formatExportsDirDisplay(fullPath).replace(/[\\/]+$/, '');
-  const sep = compact.includes('\\') && !compact.includes('/') ? '\\' : '/';
-  const parts = compact.split(/[\\/]+/).filter(Boolean);
-  if (parts.length <= 1) return { parent: '', leaf: compact || fullPath };
+  const compact = formatExportsDirDisplay(fullPath);
+  if (/^[A-Za-z]:[\\/]?$/.test(compact)) {
+    return { parent: '', leaf: `${compact.slice(0, 2)}\\` };
+  }
+  const trimmed = compact.replace(/[\\/]+$/, '');
+  const sep = trimmed.includes('\\') && !trimmed.includes('/') ? '\\' : '/';
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 1) return { parent: '', leaf: trimmed || fullPath };
   const leaf = parts[parts.length - 1];
   const parentParts = parts.slice(0, -1);
   // Keep at most the root (~ or drive) + immediate parent so the actual target folder name is ALWAYS crystal clear!
@@ -4554,6 +4579,8 @@ if (openExportsDirBtn) {
 
 if (resetExportsDirBtn) {
   resetExportsDirBtn.addEventListener('click', async () => {
+    if (resetExportsDirBtn.disabled) return;
+    resetExportsDirBtn.disabled = true;
     try {
       const res = await fetch('/api/settings/exports-dir', {
         method: 'POST',
@@ -4566,6 +4593,8 @@ if (resetExportsDirBtn) {
       showFooterToast(t().toastExportsDirReset);
     } catch (err) {
       showFooterToast(err.message || t().toastOpFail);
+    } finally {
+      resetExportsDirBtn.disabled = false;
     }
   });
 }

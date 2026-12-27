@@ -18,7 +18,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const args = process.argv.slice(2);
 const getArg = (flag) => {
@@ -46,6 +46,8 @@ const FORBIDDEN = [
   '.sf-overrides.json',
   '.stitched',
   'exports',
+  'updates',
+  'sessions',
   '.git',
   '.DS_Store',
 ];
@@ -55,8 +57,16 @@ for (const bad of FORBIDDEN) {
 }
 assert.equal(fs.existsSync(ffmpegBin), true, `Missing bundled ffmpeg: ${ffmpegBin}`);
 assert.equal(fs.existsSync(ffprobeBin), true, `Missing bundled ffprobe: ${ffprobeBin}`);
-assert.equal(fs.existsSync(path.join(appDir, 'fonts', 'BarlowCondensed-Bold.ttf')), true, 'Missing bundled OFL font');
-console.log('[SmokeTest] 1/6 Hygiene check PASSED');
+for (const fontFile of [
+  'Barlow-Medium.ttf',
+  'Barlow-SemiBold.ttf',
+  'Barlow-Bold.ttf',
+  'BarlowCondensed-Bold.ttf',
+  'BarlowCondensed-ExtraBold.ttf',
+]) {
+  assert.equal(fs.existsSync(path.join(appDir, 'fonts', fontFile)), true, `Missing bundled OFL font: ${fontFile}`);
+}
+console.log('[SmokeTest] 1/6 Hygiene + 5 OFL fonts check PASSED');
 
 // 2. Setup isolated temp sandbox with parent decoy files
 const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'eva-smoke-'));
@@ -79,18 +89,34 @@ try {
   // parent might be read-only
 }
 
-// Build synthetic v9.9.9 patch ZIP in memory using bundled lib/mini-zip.js + start mock update HTTP server
-const { createZipBuffer } = await import(pathToFileURL(path.join(appDir, 'lib', 'mini-zip.js')).href);
+// Build synthetic v9.9.9 patch ZIP using the real packaging/build-patch.mjs (fallback to inline collector if invoked standalone)
+const __smokeDir = path.dirname(fileURLToPath(import.meta.url));
+const buildPatchScript = path.join(__smokeDir, 'build-patch.mjs');
+const patchOutDir = path.join(tmpBase, 'patch-out');
+fs.mkdirSync(patchOutDir, { recursive: true });
 
-function collectPatchEntries(rootDir, overrideVersion) {
+let patchZipBuf;
+let patchSha256;
+if (fs.existsSync(buildPatchScript)) {
+  execFileSync(
+    process.execPath,
+    [buildPatchScript, '--out-dir', patchOutDir, '--tag', 'v9.9.9', '--override-version', '9.9.9', '--notes', 'CI synthetic hot-patch test release'],
+    { stdio: 'pipe', windowsHide: true }
+  );
+  const builtZipPath = path.join(patchOutDir, 'EVA-Telemetry-Studio-v9.9.9-AppPatch.zip');
+  assert.equal(fs.existsSync(builtZipPath), true, `build-patch.mjs did not produce ${builtZipPath}`);
+  patchZipBuf = fs.readFileSync(builtZipPath);
+  patchSha256 = crypto.createHash('sha256').update(patchZipBuf).digest('hex');
+} else {
+  const { createZipBuffer } = await import(pathToFileURL(path.join(appDir, 'lib', 'mini-zip.js')).href);
   const entries = [];
   const rootFiles = ['server.js', 'package.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'README.md', 'THEME_SPEC.md'];
   for (const f of rootFiles) {
-    const abs = path.join(rootDir, f);
+    const abs = path.join(appDir, f);
     if (!fs.existsSync(abs)) continue;
     if (f === 'package.json') {
       const pkg = JSON.parse(fs.readFileSync(abs, 'utf8'));
-      pkg.version = overrideVersion;
+      pkg.version = '9.9.9';
       entries.push({ name: f, data: Buffer.from(JSON.stringify(pkg, null, 2) + '\n', 'utf8') });
     } else {
       entries.push({ name: f, data: fs.readFileSync(abs) });
@@ -98,7 +124,7 @@ function collectPatchEntries(rootDir, overrideVersion) {
   }
   const walk = (absDir, relPrefix) => {
     for (const ent of fs.readdirSync(absDir, { withFileTypes: true })) {
-      if (ent.name === '.DS_Store' || ent.name.startsWith('._')) continue;
+      if (ent.name.startsWith('.')) continue;
       const abs = path.join(absDir, ent.name);
       const rel = `${relPrefix}/${ent.name}`;
       if (ent.isDirectory()) walk(abs, rel);
@@ -106,14 +132,12 @@ function collectPatchEntries(rootDir, overrideVersion) {
     }
   };
   for (const d of ['lib', 'shared', 'public', 'themes', 'fonts', 'licenses']) {
-    const abs = path.join(rootDir, d);
+    const abs = path.join(appDir, d);
     if (fs.existsSync(abs)) walk(abs, d);
   }
-  return entries;
+  patchZipBuf = createZipBuffer(entries);
+  patchSha256 = crypto.createHash('sha256').update(patchZipBuf).digest('hex');
 }
-
-const patchZipBuf = createZipBuffer(collectPatchEntries(appDir, '9.9.9'));
-const patchSha256 = crypto.createHash('sha256').update(patchZipBuf).digest('hex');
 
 let mockServer = null;
 const mockPort = await new Promise((resolve, reject) => {
@@ -243,7 +267,30 @@ try {
   assert.equal(setExpRes.isCustom, true);
   assert.equal(path.resolve(setExpRes.exportsDir), path.resolve(customExportsDir));
 
-  console.log(`[SmokeTest] 2/6 Server boot + API + custom exportsDir + anti-parent-scan PASSED (port ${boot1.port}, ${themeRes.themes.length} themes)`);
+  // Verify CSRF defense: cross-port Origin, cross-site Sec-Fetch-Site, and non-JSON POST must be rejected (403)
+  const wrongPort = boot1.port === 3000 ? 3001 : 3000;
+  const csrfOriginRes = await fetch(`${baseUrl}/api/jobs/clear`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${wrongPort}` },
+    body: '{}',
+  });
+  assert.equal(csrfOriginRes.status, 403, `Expected 403 for cross-port Origin, got ${csrfOriginRes.status}`);
+
+  const csrfSecFetchRes = await fetch(`${baseUrl}/api/jobs/clear`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' },
+    body: '{}',
+  });
+  assert.equal(csrfSecFetchRes.status, 403, `Expected 403 for Sec-Fetch-Site: cross-site, got ${csrfSecFetchRes.status}`);
+
+  const csrfContentTypeRes = await fetch(`${baseUrl}/api/jobs/clear`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: '{}',
+  });
+  assert.equal(csrfContentTypeRes.status, 403, `Expected 403 for non-JSON POST, got ${csrfContentTypeRes.status}`);
+
+  console.log(`[SmokeTest] 2/6 Server boot + API + CSRF + custom exportsDir + anti-parent-scan PASSED (port ${boot1.port}, ${themeRes.themes.length} themes)`);
 
   // 4. Real 1-second end-to-end Skia + bundled FFmpeg render using demo footage!
   const jobRes = await fetch(`${baseUrl}/api/jobs`, {
@@ -257,7 +304,7 @@ try {
       codec: 'h264',
       hwBackend: 'auto',
       resolution: '720p',
-      quality: 'fast',
+      quality: 'compact',
       audioMode: 'keep',
       fpsMode: '30',
       outputName: 'ci_smoke_test.mp4',
@@ -345,12 +392,54 @@ try {
   const activeAfterBoot = JSON.parse(fs.readFileSync(activeJsonPath, 'utf8'));
   assert.equal(activeAfterBoot.pendingVerify, false, 'Hot-patch should auto-commit pendingVerify=false on healthy boot');
 
-  // Verify demo footage & @napi-rs/canvas junction/symlink work from hot-patched directory
+  // Verify fonts, demo video stream, AND a real 1s Skia+FFmpeg render from the hot-patched directory!
   const hotProjects = await (await fetch(`${hotUrl}/api/projects`)).json();
   assert.equal((hotProjects.projects || []).some((p) => p.id === '__demo__'), true, 'Demo missing in hot-patched server');
-  console.log('[SmokeTest] 5/6 Hot-Update (SHA-256 -> extract -> link -> exit 42 -> v9.9.9 commit) PASSED');
 
-  // 6. Test Rollback + exit code 42 cleanup
+  const hotFontRes = await fetch(`${hotUrl}/fonts/Barlow-Medium.ttf`);
+  assert.equal(hotFontRes.status, 200, `Font missing in hot-patched server: ${hotFontRes.status}`);
+
+  const hotVideoRes = await fetch(`${hotUrl}/api/video?project=__demo__`, {
+    headers: { Range: 'bytes=0-1023' },
+  });
+  assert.equal(hotVideoRes.status === 200 || hotVideoRes.status === 206, true, `Demo video failed in hot-patched server: ${hotVideoRes.status}`);
+  await hotVideoRes.arrayBuffer();
+
+  const hotJobRes = await fetch(`${hotUrl}/api/jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      projectId: '__demo__',
+      themeId: 'wille-wunder',
+      startSec: 2,
+      endSec: 3,
+      codec: 'h264',
+      hwBackend: 'auto',
+      resolution: '720p',
+      quality: 'compact',
+      audioMode: 'keep',
+      fpsMode: '30',
+      outputName: 'ci_hot_smoke_test.mp4',
+      config: { themeId: 'wille-wunder', visorCurveEnabled: true, visorCAEnabled: true },
+    }),
+  });
+  const hotJobBodyText = await hotJobRes.text();
+  assert.equal(hotJobRes.status, 201, `Hot-patched enqueue failed (${hotJobRes.status}): ${hotJobBodyText}`);
+  const { job: hotJob } = JSON.parse(hotJobBodyText);
+  let finalHotJob = null;
+  for (let i = 0; i < 180; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const list = await (await fetch(`${hotUrl}/api/jobs`)).json();
+    finalHotJob = (list.jobs || []).find((j) => j.id === hotJob.id);
+    if (finalHotJob && (finalHotJob.status === 'done' || finalHotJob.status === 'failed' || finalHotJob.status === 'cancelled')) {
+      break;
+    }
+  }
+  assert.equal(finalHotJob?.status, 'done', `Hot-patched render failed: ${JSON.stringify(finalHotJob)}`);
+  assert.equal(fs.existsSync(path.join(exportsDir, finalHotJob.outputName)), true, 'Hot-patched rendered MP4 missing');
+  console.log('[SmokeTest] 5/6 Hot-Update (build-patch -> SHA-256 -> extract -> link -> exit 42 -> v9.9.9 commit + real render) PASSED');
+
+  // 6. Test Rollback + exit code 42 cleanup + verify bundled node_modules survived!
   const rollbackExitPromise = new Promise((resolve) => {
     const t = setTimeout(() => resolve(-1), 8000);
     hotChild.once('exit', (code) => { clearTimeout(t); resolve(code); });
@@ -365,6 +454,11 @@ try {
   assert.equal(rbCode, 42, `Expected rollback exit code 42, got ${rbCode}`);
   hotChild = null;
   assert.equal(fs.existsSync(activeJsonPath), false, 'active.json should be removed on rollback');
+  assert.equal(
+    fs.existsSync(path.join(appDir, 'node_modules', '@napi-rs', 'canvas')),
+    true,
+    'CRITICAL: BUNDLED_APP_DIR/node_modules/@napi-rs/canvas vanished after hot-update/rollback!'
+  );
 
   // Also test clean /api/shutdown exit 0 on bundled server
   const bootClean = await spawnServer(appDir, { EVA_HOT_UPDATE_ACTIVE: '0' });

@@ -5,6 +5,7 @@
  * `packaging/assets/app.ico` (16/24/32/48/64/128/256px PNG-in-ICO) using Skia (@napi-rs/canvas).
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas } from '@napi-rs/canvas';
@@ -223,7 +224,7 @@ function renderIconCanvas(size, { padRatio = 824 / 1024, withShadow = true } = {
   ctx.shadowColor = 'rgba(230, 35, 40, 0.45)';
   ctx.shadowBlur = 14 * u;
   ctx.fillStyle = '#F22A2F';
-  ctx.font = `900 ${Math.round(18.0 * nervScale)}px Georgia, "Times New Roman", serif`;
+  ctx.font = `900 ${18.0 * nervScale}px Georgia, "Times New Roman", serif`;
   ctx.textBaseline = 'alphabetic';
   ctx.fillText('NE', -24.4 * nervScale, 4.4 * nervScale);
   ctx.fillText('RV', -8.0 * nervScale, 19.2 * nervScale);
@@ -322,11 +323,11 @@ const macOut = path.join(ASSETS_DIR, 'app-icon-1024.png');
 fs.writeFileSync(macOut, macPng);
 console.log(`[Icon] Wrote ${macOut} (${(macPng.length / 1024).toFixed(1)} KB)`);
 
-// 2. Generate Windows multi-size .ico (tighter 92% fill so it matches native Windows taskbar icons)
+// 2. Generate Windows multi-size .ico (tighter 94% fill, no outer shadow so bottom edge never clips in Explorer/Taskbar)
 const winSizes = [16, 24, 32, 48, 64, 128, 256];
 const winPngs = winSizes.map((sz) => ({
   size: sz,
-  png: renderIconCanvas(sz, { padRatio: 0.92, withShadow: sz >= 64 }).toBuffer('image/png'),
+  png: renderIconCanvas(sz, { padRatio: 0.94, withShadow: false }).toBuffer('image/png'),
 }));
 const icoBuf = buildIcoFromPngs(winPngs);
 const icoOut = path.join(ASSETS_DIR, 'app.ico');
@@ -357,5 +358,6 @@ pctx.fillText('64px (Dock)', 496, 302);
 pctx.fillStyle = '#2B303A';
 pctx.fillText('Light Mode (176px)', 712, 302);
 
-fs.writeFileSync('/tmp/eva-icon-preview.png', preview.toBuffer('image/png'));
-console.log('[Icon] Wrote /tmp/eva-icon-preview.png');
+const previewPath = path.join(os.tmpdir(), 'eva-icon-preview.png');
+fs.writeFileSync(previewPath, preview.toBuffer('image/png'));
+console.log(`[Icon] Wrote ${previewPath}`);

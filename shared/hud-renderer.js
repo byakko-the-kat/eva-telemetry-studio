@@ -1877,7 +1877,7 @@ export class EvaHudRenderer {
     const scrimX = tx - 14;
     const scrimY = ty - 2;
     const scrimRect = { x: scrimX, y: scrimY, w: x + w - 10 - scrimX, h: 222 };
-    const timerBoxRect = { x: tx - 8, y: ty + 24, w: x + w - 14 - (tx - 8), h: 72 };
+    const timerBoxRect = { x: tx - 10, y: ty + 24, w: x + w - 12 - (tx - 10), h: 72 };
     const emitDir = pos === 'left' ? 1 : -1;
     return { panel, mapRect, tx, ty, scrimRect, timerBoxRect, emitDir };
   }
@@ -2338,7 +2338,7 @@ export class EvaHudRenderer {
       const maxSubW = nodeW - (hasLeftStripe ? 20 : 16);
       ctx.font = `800 15px ${subFont}`;
       const rawSubW = ctx.measureText(subStr).width || 1;
-      const subScaleX = Math.max(0.58, Math.min(baseSubScale, maxSubW / rawSubW));
+      const subScaleX = Math.max(0.48, Math.min(baseSubScale, maxSubW / rawSubW));
       const subCenterX = nx + nodeW / 2 + (hasLeftStripe ? 2 : 0);
 
       this.drawHudText(ctx, subStr, subCenterX, nodeY + 99, {
@@ -2906,10 +2906,11 @@ export class EvaHudRenderer {
     }
 
     // Adaptive daylight scrim behind Lap Timer + BEST + DELTA (turns F1-Purple PB mode on NEW RECORD!)
+    // Always render the opaque light plate for light themes (e.g. WILLE) regardless of backdropMode so dark ink stays readable!
     const isLightTiming = theme.chrome.plateTheme === 'light';
     const timingDimCol = isLightTiming ? (pal.textOnLight || '#223E8A') : pal.textDim;
     const { x: scX, y: scY, w: scW, h: scH } = mapTimingLay.scrimRect;
-    if (backdropMode === 'none' && (theme.chrome.floatingScrim !== false || isLightTiming || isPbHold)) {
+    if (isLightTiming || (backdropMode === 'none' && (theme.chrome.floatingScrim !== false || isPbHold))) {
       ctx.save();
       if (isLightTiming) {
         ctx.fillStyle = isPbHold ? 'rgba(246, 236, 255, 0.94)' : pal.panelBg;
@@ -2959,8 +2960,8 @@ export class EvaHudRenderer {
       font: typ.labelFont || typ.kanjiFont,
       size: 17,
       scaleX: typ.labelFont ? 0.96 : 0.88,
-      color: isLightTiming ? (isPbHold ? '#7B2CBF' : (hold ? labelColor : pal.primary)) : labelColor,
-      glow: hold ? timerGlow : null,
+      color: isLightTiming ? (isPbHold ? '#7B2CBF' : (hold ? '#B45309' : pal.primary)) : labelColor,
+      glow: isLightTiming ? null : (hold ? timerGlow : null),
       glowBlur: isPbHold ? 11 : 8,
       weight: '900',
       halo: !isLightTiming,
@@ -3002,7 +3003,7 @@ export class EvaHudRenderer {
       54,
       5.2,
       8.2,
-      isLightTiming ? (isPbHold ? (pbFlashHigh ? '#7B2CBF' : '#B57EDC') : (hold ? timerLit : '#0A1638')) : timerLit,
+      isLightTiming ? (isPbHold ? (pbFlashHigh ? '#7B2CBF' : '#B57EDC') : '#0A1638') : timerLit,
       isLightTiming ? 'rgba(18, 72, 232, 0.10)' : (isPbHold ? 'rgba(216, 124, 255, 0.16)' : pal.unlitSeg),
       timerGlow,
       isLightTiming ? 0 : (isPbHold ? gs * (pbFlashHigh ? 1.45 : 0.8) : gs)
@@ -5940,8 +5941,8 @@ export class EvaHudRenderer {
       font: typ.labelFont || typ.kanjiFont,
       size: 16,
       scaleX: typ.labelFont ? 0.96 : 0.88,
-      color: isLightTiming ? (isPbHold ? '#7B2CBF' : (hold ? labelColor : pal.primary)) : labelColor,
-      glow: hold ? timerGlow : null,
+      color: isLightTiming ? (isPbHold ? '#7B2CBF' : (hold ? '#B45309' : pal.primary)) : labelColor,
+      glow: isLightTiming ? null : (hold ? timerGlow : null),
       glowBlur: isPbHold ? 11 : 8,
       weight: '900',
       halo: !isLightTiming,

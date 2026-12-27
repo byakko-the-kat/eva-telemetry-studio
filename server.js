@@ -14,6 +14,7 @@ import { RenderQueue } from './lib/render-queue.js';
 import { DEMO_PROJECT_ID, buildDemoSessionPayload } from './lib/demo-session.js';
 import {
   APP_ROOT,
+  BUNDLED_APP_DIR,
   IS_PACKAGED,
   IS_HOT_PATCHED,
   SUPPORTS_RESTART,
@@ -41,6 +42,7 @@ import {
   applyHotUpdate,
   rollbackToBundled,
   confirmActiveHotUpdateHealthy,
+  isUpdateApplying,
 } from './lib/updater.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -48,7 +50,9 @@ const __dirname = path.dirname(__filename);
 const WORKSPACE_ROOT = path.resolve(APP_ROOT, '..');
 const PUBLIC_DIR = path.join(APP_ROOT, 'public');
 const SHARED_DIR = path.join(APP_ROOT, 'shared');
-const DEMO_DIR = path.join(APP_ROOT, 'demo');
+const DEMO_DIR = fs.existsSync(path.join(APP_ROOT, 'demo'))
+  ? path.join(APP_ROOT, 'demo')
+  : path.join(BUNDLED_APP_DIR, 'demo');
 const DEMO_MP4_PATH = path.join(DEMO_DIR, 'nerv-tmp-demo.mp4');
 const DEMO_VBO_PATH = path.join(DEMO_DIR, 'nerv-tmp-demo.vbo');
 const SESSIONS_DIR = IS_PACKAGED ? path.join(DATA_DIR, 'sessions') : path.join(APP_ROOT, 'sessions');
@@ -60,7 +64,7 @@ ensureWritableDir(USER_THEMES_DIR);
 
 const REQUESTED_PORT = process.env.PORT !== undefined && process.env.PORT !== '' ? Number(process.env.PORT) : 4000;
 let boundPort = REQUESTED_PORT;
-let APP_VERSION = '1.2.1';
+let APP_VERSION = '1.2.5';
 try {
   const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
   if (pkg?.version) APP_VERSION = pkg.version;
@@ -405,17 +409,23 @@ function writeStudioState(patch) {
   return next;
 }
 
+function probeDirectoryWritable(dirPath) {
+  const probe = path.join(dirPath, `.eva-write-probe-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+  fs.writeFileSync(probe, '');
+  fs.unlinkSync(probe);
+}
+
 function loadSavedExportsDir() {
   const st = readStudioState();
   if (typeof st.customExportsDir === 'string' && st.customExportsDir.trim()) {
     const resolved = path.resolve(st.customExportsDir.trim());
     try {
       if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
-        fs.accessSync(resolved, fs.constants.W_OK);
+        probeDirectoryWritable(resolved);
         return resolved;
       }
     } catch {
-      // Fall back cleanly if drive disconnected or permissions revoked
+      // Fall back cleanly if drive disconnected or NTFS ACLs deny write
     }
   }
   return EXPORTS_DIR;
@@ -434,12 +444,12 @@ function getExportsDirPayload() {
 function setCustomExportsDir(rawPath) {
   if (rawPath === null || rawPath === undefined || String(rawPath).trim() === '') {
     ensureWritableDir(EXPORTS_DIR);
+    writeStudioState({ customExportsDir: null });
     activeExportsDir = EXPORTS_DIR;
     renderQueue.setExportsDir(EXPORTS_DIR);
-    writeStudioState({ customExportsDir: null });
     return getExportsDirPayload();
   }
-  const normalized = normalizeUserPath(String(rawPath));
+  const normalized = normalizeUserPath(String(rawPath), { requireAbsolute: true });
   if (!normalized) {
     throw new Error('Invalid export directory path.');
   }
@@ -451,11 +461,12 @@ function setCustomExportsDir(rawPath) {
   } else {
     fs.mkdirSync(resolved, { recursive: true });
   }
-  fs.accessSync(resolved, fs.constants.W_OK);
-  activeExportsDir = resolved;
-  renderQueue.setExportsDir(resolved);
+  // Real write-and-unlink probe works reliably on Windows NTFS ACLs (unlike fs.accessSync W_OK)
+  probeDirectoryWritable(resolved);
   const isDefault = path.resolve(resolved) === path.resolve(EXPORTS_DIR);
   writeStudioState({ customExportsDir: isDefault ? null : resolved });
+  activeExportsDir = resolved;
+  renderQueue.setExportsDir(resolved);
   return getExportsDirPayload();
 }
 
@@ -513,26 +524,35 @@ function isPathInside(baseDir, targetPath) {
  * Clean pasted local file paths (strips Windows "Copy as path" quotes and local file:// prefixes;
  * rejects remote UNC / SMB paths for security).
  */
-function normalizeUserPath(input) {
+function normalizeUserPath(input, { requireAbsolute = false } = {}) {
   let s = String(input || '').trim();
   if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
     s = s.slice(1, -1).trim();
   }
   if (/^file:\/\//i.test(s)) {
+    let parsed;
     try {
-      const parsed = new URL(s);
-      if (parsed.hostname && parsed.hostname.toLowerCase() !== 'localhost') {
-        throw new Error('Remote file:// network paths are not allowed.');
-      }
-      s = fileURLToPath(parsed);
-    } catch (err) {
-      if (err?.message?.includes('Remote file://')) throw err;
+      parsed = new URL(s);
+    } catch {
+      throw new Error('Malformed file:// path.');
     }
+    if (parsed.hostname && parsed.hostname.toLowerCase() !== 'localhost') {
+      throw new Error('Remote file:// network paths are not allowed.');
+    }
+    s = fileURLToPath(parsed);
   }
   if (/^(\\\\|\/\/)/.test(s)) {
     throw new Error('Network UNC paths are not allowed. Please use a local drive path.');
   }
-  return s ? path.resolve(s) : '';
+  if (s === '~' || s.startsWith('~/') || s.startsWith('~\\')) {
+    const home = process.env.HOME || process.env.USERPROFILE || '';
+    if (home) s = path.join(home, s.slice(1));
+  }
+  if (!s) return '';
+  if (requireAbsolute && !path.isAbsolute(s)) {
+    throw new Error('Please provide a full absolute folder path.');
+  }
+  return path.resolve(s);
 }
 
 function sendJson(res, status, obj) {
@@ -581,8 +601,23 @@ function readJsonBody(req, limitBytes = 1024 * 1024) {
 function isAllowedLocalHostAndOrigin(req) {
   const host = String(req.headers.host || '').toLowerCase();
   if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return false;
+  if (boundPort > 0) {
+    const hostPort = host.includes(':') ? host.split(':')[1] : '80';
+    if (hostPort !== String(boundPort)) return false;
+  }
+  const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (fetchSite === 'cross-site') return false;
   const origin = req.headers.origin;
-  if (origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) return false;
+  if (origin) {
+    try {
+      const u = new URL(origin);
+      const h = u.hostname.toLowerCase();
+      if (u.protocol !== 'http:' || (h !== '127.0.0.1' && h !== 'localhost')) return false;
+      if (boundPort > 0 && u.port !== String(boundPort)) return false;
+    } catch {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -590,10 +625,9 @@ function isAllowedLocalMutation(req) {
   if (!isAllowedLocalHostAndOrigin(req)) return false;
   if (req.method === 'POST') {
     const ct = String(req.headers['content-type'] || '').toLowerCase();
-    // Allow empty-body POST (e.g. /api/jobs/clear) or JSON content-type; guard chunked bodies too
-    const len = parseInt(req.headers['content-length'] || '0', 10);
-    const hasBody = len > 0 || Boolean(req.headers['transfer-encoding']);
-    if (hasBody && !ct.includes('application/json')) return false;
+    const hasLauncherToken = Boolean(req.headers['x-eva-token']);
+    // Require JSON content-type (forces CORS preflight, blocking cross-port no-cors CSRF) or launcher token
+    if (!ct.includes('application/json') && !hasLauncherToken) return false;
   }
   return true;
 }
@@ -724,7 +758,12 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/settings/exports-dir/open' && req.method === 'POST') {
       try {
-        ensureWritableDir(activeExportsDir);
+        if (!fs.existsSync(activeExportsDir)) {
+          fs.mkdirSync(activeExportsDir, { recursive: true });
+        }
+        if (!fs.statSync(activeExportsDir).isDirectory()) {
+          return sendJson(res, 400, { error: 'Export folder is no longer available.' });
+        }
         let cmd;
         let args;
         let execOpts = undefined;
@@ -738,14 +777,20 @@ const server = http.createServer(async (req, res) => {
           cmd = 'xdg-open';
           args = [activeExportsDir];
         }
-        await new Promise((resolve) => {
-          const timer = setTimeout(resolve, 1800);
+        const openErr = await new Promise((resolve) => {
+          const timer = setTimeout(() => resolve(null), 1800);
           execFile(cmd, args, execOpts, (err) => {
             clearTimeout(timer);
-            if (err) console.warn('[open exports dir]', err.message);
-            resolve();
+            // Windows explorer.exe often exits with code 1 even on success; ignore exit-code-1 on win32
+            if (err && !(process.platform === 'win32' && err.code === 1)) {
+              return resolve(err);
+            }
+            resolve(null);
           });
         });
+        if (openErr) {
+          return sendJson(res, 500, { error: openErr.message || 'Failed to open export folder.' });
+        }
         return sendJson(res, 200, { ok: true, ...getExportsDirPayload() });
       } catch (err) {
         return sendJson(res, 400, { error: err?.message || 'Cannot open export folder.' });
@@ -1115,19 +1160,21 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/update/apply' && req.method === 'POST') {
-      let autoRestart = true;
+      let body;
       try {
-        const body = await readJsonBody(req);
-        if (body && body.autoRestart === false) autoRestart = false;
-      } catch {
-        // default true
+        body = await readJsonBody(req);
+      } catch (err) {
+        return sendJson(res, 400, { error: err?.message || 'Invalid JSON body.' });
       }
+      const autoRestart = body?.autoRestart !== false;
+      const isRenderBusyFn = () =>
+        Boolean(renderQueue.activeCancelFn) ||
+        renderQueue.jobs.some((j) => j.status === 'rendering' || j.status === 'queued');
       try {
-        const isRenderBusy = Boolean(renderQueue.activeCancelFn);
-        const result = await applyHotUpdate({ isRenderBusy });
+        const result = await applyHotUpdate({ isRenderBusyFn });
         sendJson(res, 200, { ...result, restarting: autoRestart });
         if (autoRestart) {
-          setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 250).unref();
+          setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 200).unref();
         }
         return;
       } catch (err) {
@@ -1139,13 +1186,16 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/update/rollback' && req.method === 'POST') {
-      if (renderQueue.activeCancelFn) {
-        return sendJson(res, 409, { error: 'A video render is currently in progress. Wait for it to finish before rolling back.' });
+      const busy =
+        Boolean(renderQueue.activeCancelFn) ||
+        renderQueue.jobs.some((j) => j.status === 'rendering' || j.status === 'queued');
+      if (busy) {
+        return sendJson(res, 409, { error: 'A video render is currently active or queued. Wait for it to finish before rolling back.' });
       }
       try {
         const result = rollbackToBundled();
         sendJson(res, 200, result);
-        setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 250).unref();
+        setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 200).unref();
         return;
       } catch (err) {
         return sendJson(res, err?.statusCode || 400, { error: err?.message || 'Rollback failed.' });
@@ -1191,6 +1241,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/jobs' && req.method === 'POST') {
+      if (isUpdateApplying()) {
+        return sendJson(res, 409, { error: 'An update is currently being applied. Please wait a few seconds for Studio to restart.' });
+      }
       try {
         const body = await readJsonBody(req);
         // Never allow HTTP clients to bypass overwrite protection
@@ -1288,6 +1341,7 @@ const server = http.createServer(async (req, res) => {
           const matchedJob = renderQueue.jobs.find((j) => j.id === jobId);
           if (
             matchedJob &&
+            matchedJob.status === 'done' &&
             matchedJob.outputPath &&
             /\.(mp4|mov)$/i.test(matchedJob.outputPath) &&
             fs.existsSync(matchedJob.outputPath) &&
@@ -1437,6 +1491,10 @@ function gracefulShutdown(exitCode = 0) {
   server.close(() => {
     setTimeout(() => process.exit(code), exitDelayMs).unref();
   });
+  // Close keep-alive sockets immediately so exit-42 hot-update restart does not stall 3.6s!
+  if (typeof server.closeIdleConnections === 'function') {
+    try { server.closeIdleConnections(); } catch { /* ignore */ }
+  }
   setTimeout(() => process.exit(code), 3600).unref();
 }
 
@@ -1477,7 +1535,7 @@ server.listen(listenPort, '127.0.0.1', () => {
   cleanupStaleStitchTemps(STITCHED_DIR);
   confirmActiveHotUpdateHealthy();
   console.log(
-    `EVA Telemetry Studio running at http://127.0.0.1:${boundPort} (v${APP_VERSION}${IS_HOT_PATCHED ? ' hot-patch' : ''} · Skia Queue: ${renderQueue.workerCount} workers · exports: ${EXPORTS_DIR} · probing GPU encoders...)`
+    `EVA Telemetry Studio running at http://127.0.0.1:${boundPort} (v${APP_VERSION}${IS_HOT_PATCHED ? ' hot-patch' : ''} · Skia Queue: ${renderQueue.workerCount} workers · exports: ${activeExportsDir} · probing GPU encoders...)`
   );
   probeHardwareEncodersAsync().then((hw) => {
     console.log(`[HW Encoders] Ready: ${hw.defaultLabel} (${hw.backends.map((b) => b.id).join(', ')})`);

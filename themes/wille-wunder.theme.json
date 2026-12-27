@@ -57,7 +57,7 @@
       "#FFFFFF",
       "#D6FF00"
     ],
-    "verticalLayout": "monolith-editorial"
+    "verticalLayout": "entry-plug"
   },
   "motion": {
     "gSwayEnabled": true,

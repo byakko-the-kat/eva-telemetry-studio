@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -69,11 +70,15 @@ function downloadCached(url, filename) {
   return dest;
 }
 
+const WIN_TAR_BIN = path.join(process.env.WINDIR || 'C:\\Windows', 'System32', 'tar.exe');
+function getTarBin() {
+  return fs.existsSync(WIN_TAR_BIN) ? WIN_TAR_BIN : 'tar.exe';
+}
+
 function extractZip(zipPath, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
-  // Use Windows built-in bsdtar (tar.exe) instead of powershell.exe Expand-Archive:
-  // avoids PS7/PS5.1 PSModulePath mismatch on GitHub Actions windows-latest and is ~5x faster.
-  run('tar.exe', ['-xf', zipPath, '-C', destDir]);
+  // Use Windows System32 bsdtar explicitly (avoids Git Bash GNU tar on PATH and PS5.1/PS7 Expand-Archive mismatch)
+  run(getTarBin(), ['-xf', zipPath, '-C', destDir]);
 }
 
 function copyFiltered(src, dst) {
@@ -125,7 +130,8 @@ try {
   let lastDlErr = null;
   for (const url of FFMPEG_URLS) {
     try {
-      ffZip = downloadCached(url, 'ffmpeg-win64-gpl.zip');
+      const urlHash = crypto.createHash('sha256').update(url).digest('hex').slice(0, 10);
+      ffZip = downloadCached(url, `ffmpeg-win64-gpl-${urlHash}.zip`);
       break;
     } catch (e) {
       lastDlErr = e;
@@ -157,6 +163,7 @@ try {
   if (!fs.existsSync(csc)) throw new Error(`Built-in .NET csc.exe not found at ${csc}`);
   run(csc, [
     '/nologo',
+    '/codepage:65001',
     '/target:winexe',
     '/platform:x64',
     '/optimize+',
@@ -218,10 +225,10 @@ try {
     ]);
   }
 
-  // 6. Pack final ZIP using Windows built-in bsdtar (-a auto-selects standard ZIP format)
+  // 6. Pack final ZIP using Windows System32 bsdtar (-a auto-selects standard ZIP format)
   const zipOut = path.join(OUT_DIR, ZIP_NAME);
   if (fs.existsSync(zipOut)) fs.unlinkSync(zipOut);
-  run('tar.exe', ['-a', '-c', '-f', zipOut, '-C', WORK_DIR, FOLDER_NAME]);
+  run(getTarBin(), ['-a', '-c', '-f', zipOut, '-C', WORK_DIR, FOLDER_NAME]);
   const mb = (fs.statSync(zipOut).size / 1048576).toFixed(1);
   console.log(`=== SUCCESS: ${zipOut} (${mb} MB) ===`);
 } finally {
