@@ -170,6 +170,10 @@ const exportRangeSelect = document.getElementById('exportRangeSelect');
 const codecSelect = document.getElementById('codecSelect');
 const fpsModeSelect = document.getElementById('fpsModeSelect');
 const outputNameInput = document.getElementById('outputNameInput');
+const exportsDirInput = document.getElementById('exportsDirInput');
+const pickExportsDirBtn = document.getElementById('pickExportsDirBtn');
+const openExportsDirBtn = document.getElementById('openExportsDirBtn');
+const resetExportsDirBtn = document.getElementById('resetExportsDirBtn');
 const hwBackendSelect = document.getElementById('hwBackendSelect');
 const resolutionSelect = document.getElementById('resolutionSelect');
 const qualitySelect = document.getElementById('qualitySelect');
@@ -1483,7 +1487,7 @@ function renderQueueUI(jobs) {
         const res = await fetch('/api/exports/open', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ filename: job.outputName, reveal }),
+          body: JSON.stringify({ jobId: job.id, filename: job.outputName, reveal }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Open failed');
@@ -1497,7 +1501,7 @@ function renderQueueUI(jobs) {
     top.className = 'job-top';
     const nameEl = document.createElement('span');
     nameEl.className = `job-name${job.status === 'done' ? ' clickable' : ''}`;
-    nameEl.title = job.outputName;
+    nameEl.title = job.outputPath || job.outputName;
     nameEl.textContent = job.outputName;
     if (job.status === 'done') {
       nameEl.addEventListener('click', () => openExport(false));
@@ -3585,16 +3589,27 @@ async function init() {
       fetch('/api/jobs'),
     ]);
     const { themes } = await themesRes.json();
-    const { projects, hiddenCount, platform, nativePicker, hwEncoders } = await projRes.json();
+    const {
+      projects,
+      hiddenCount,
+      platform,
+      nativePicker,
+      hwEncoders,
+      exportsDir,
+      defaultExportsDir,
+      isCustom,
+    } = await projRes.json();
     const { jobs } = await jobsRes.json();
 
     populateHwBackends(hwEncoders);
+    syncExportsDirUI({ exportsDir, defaultExportsDir, isCustom, nativePicker });
 
     // Hide native picker buttons ONLY on environments without macOS/Windows/Linux dialog support
     if (nativePicker === false) {
       importQuickGrid.hidden = true;
       pickVideoBtn.hidden = true;
       pickTelemetryBtn.hidden = true;
+      if (pickExportsDirBtn) pickExportsDirBtn.hidden = true;
     }
     if (platform === 'win32') {
       importMp4Input.placeholder = 'C:\\Users\\...\\GX010034.MP4';
@@ -4398,6 +4413,123 @@ function initUpdateSystem() {
     .finally(() => {
       setTimeout(() => fetchUpdateCheck(false), 1200);
     });
+}
+
+let activeExportsDirState = { exportsDir: '', defaultExportsDir: '', isCustom: false, nativePicker: true };
+
+function formatExportsDirDisplay(fullPath) {
+  if (!fullPath) return '';
+  // Compact home prefix cleanly on macOS/Linux (e.g. /Users/name/Movies/... -> ~/Movies/...)
+  const macMatch = fullPath.match(/^\/Users\/[^/]+(\/.*)?$/);
+  if (macMatch) return `~${macMatch[1] || ''}`;
+  const linuxMatch = fullPath.match(/^\/home\/[^/]+(\/.*)?$/);
+  if (linuxMatch) return `~${linuxMatch[1] || ''}`;
+  return fullPath;
+}
+
+function syncExportsDirUI(next = {}) {
+  activeExportsDirState = { ...activeExportsDirState, ...next };
+  if (exportsDirInput) {
+    const useReadOnly = activeExportsDirState.nativePicker !== false;
+    exportsDirInput.readOnly = useReadOnly;
+    exportsDirInput.value = useReadOnly
+      ? formatExportsDirDisplay(activeExportsDirState.exportsDir)
+      : (activeExportsDirState.exportsDir || '');
+    exportsDirInput.title = activeExportsDirState.exportsDir || '';
+  }
+  if (resetExportsDirBtn) {
+    resetExportsDirBtn.hidden = !activeExportsDirState.isCustom;
+  }
+}
+
+async function chooseExportsDirNative() {
+  if (!pickExportsDirBtn) return;
+  pickExportsDirBtn.disabled = true;
+  try {
+    const res = await fetch('/api/settings/exports-dir/pick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to set export folder');
+    if (!data.cancelled) {
+      syncExportsDirUI(data);
+      showFooterToast(t().toastExportsDirUpdated(formatExportsDirDisplay(data.exportsDir)));
+    }
+  } catch (err) {
+    showFooterToast(err.message || t().toastOpFail);
+  } finally {
+    pickExportsDirBtn.disabled = false;
+  }
+}
+
+if (pickExportsDirBtn) {
+  pickExportsDirBtn.addEventListener('click', chooseExportsDirNative);
+}
+
+if (exportsDirInput) {
+  exportsDirInput.addEventListener('click', () => {
+    if (exportsDirInput.readOnly) chooseExportsDirNative();
+  });
+  exportsDirInput.addEventListener('change', async () => {
+    if (exportsDirInput.readOnly) return;
+    const raw = exportsDirInput.value.trim();
+    try {
+      const res = await fetch('/api/settings/exports-dir', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(raw ? { path: raw } : { reset: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Invalid folder');
+      syncExportsDirUI(data);
+      showFooterToast(
+        data.isCustom
+          ? t().toastExportsDirUpdated(formatExportsDirDisplay(data.exportsDir))
+          : t().toastExportsDirReset
+      );
+    } catch (err) {
+      showFooterToast(err.message || t().toastOpFail);
+      syncExportsDirUI();
+    }
+  });
+}
+
+if (openExportsDirBtn) {
+  openExportsDirBtn.addEventListener('click', async () => {
+    try {
+      const res = await fetch('/api/settings/exports-dir/open', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Cannot open folder');
+      }
+    } catch (err) {
+      showFooterToast(err.message || t().toastOpFail);
+    }
+  });
+}
+
+if (resetExportsDirBtn) {
+  resetExportsDirBtn.addEventListener('click', async () => {
+    try {
+      const res = await fetch('/api/settings/exports-dir', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reset: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Reset failed');
+      syncExportsDirUI(data);
+      showFooterToast(t().toastExportsDirReset);
+    } catch (err) {
+      showFooterToast(err.message || t().toastOpFail);
+    }
+  });
 }
 
 init();

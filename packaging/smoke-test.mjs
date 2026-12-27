@@ -223,7 +223,19 @@ try {
 
   const themeRes = await (await fetch(`${baseUrl}/api/themes`)).json();
   assert.ok((themeRes.themes || []).length >= 10, 'Expected at least 10 built-in themes');
-  console.log(`[SmokeTest] 2/6 Server boot + API + anti-parent-scan PASSED (port ${boot1.port}, ${themeRes.themes.length} themes)`);
+
+  // Verify custom export destination folder API (set -> render into custom dir -> reset)
+  const customExportsDir = path.join(tmpBase, 'custom_exports');
+  const setExpRes = await (await fetch(`${baseUrl}/api/settings/exports-dir`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: customExportsDir }),
+  })).json();
+  assert.equal(setExpRes.ok, true);
+  assert.equal(setExpRes.isCustom, true);
+  assert.equal(path.resolve(setExpRes.exportsDir), path.resolve(customExportsDir));
+
+  console.log(`[SmokeTest] 2/6 Server boot + API + custom exportsDir + anti-parent-scan PASSED (port ${boot1.port}, ${themeRes.themes.length} themes)`);
 
   // 4. Real 1-second end-to-end Skia + bundled FFmpeg render using demo footage!
   const jobRes = await fetch(`${baseUrl}/api/jobs`, {
@@ -258,8 +270,15 @@ try {
     }
   }
   assert.equal(finalJob?.status, 'done', `Smoke render failed: ${JSON.stringify(finalJob)}`);
-  const outMp4 = path.join(exportsDir, finalJob.outputName);
-  assert.equal(fs.existsSync(outMp4), true, `Exported file missing: ${outMp4}`);
+  const outMp4 = path.join(customExportsDir, finalJob.outputName);
+  assert.equal(fs.existsSync(outMp4), true, `Exported file missing in custom exportsDir: ${outMp4}`);
+  const resetExpRes = await (await fetch(`${baseUrl}/api/settings/exports-dir`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reset: true }),
+  })).json();
+  assert.equal(resetExpRes.ok, true);
+  assert.equal(resetExpRes.isCustom, false);
   const probeRaw = execFileSync(ffprobeBin, ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-show_format', outMp4], {
     encoding: 'utf8',
     windowsHide: true,

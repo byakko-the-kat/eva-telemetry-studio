@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("EVA Telemetry Studio")]
 [assembly: AssemblyProduct("EVA Telemetry Studio")]
 [assembly: AssemblyCopyright("MIT License - byakko-the-kat")]
-[assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyFileVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.2.3.0")]
+[assembly: AssemblyFileVersion("1.2.3.0")]
 
 namespace EvaStudioLauncher
 {
@@ -174,7 +174,7 @@ namespace EvaStudioLauncher
 
             var menu = new ContextMenuStrip();
             menu.Items.Add("Open EVA Telemetry Studio", null, (s, e) => OpenUrl(_url));
-            menu.Items.Add("Open Exports Folder", null, (s, e) => OpenPath(_exportsDir));
+            menu.Items.Add("Open Exports Folder", null, (s, e) => OpenPath(ResolveCurrentExportsDir()));
             menu.Items.Add("View Server Log", null, (s, e) => OpenPath(_logFile));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Quit EVA Telemetry Studio", null, (s, e) => ShutdownAndExit());
@@ -579,6 +579,27 @@ namespace EvaStudioLauncher
         {
             try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
             catch { }
+        }
+
+        private string ResolveCurrentExportsDir()
+        {
+            try
+            {
+                string stateFile = Path.Combine(_dataDir, ".studio-state.json");
+                if (File.Exists(stateFile))
+                {
+                    var js = new JavaScriptSerializer();
+                    var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(stateFile, Encoding.UTF8));
+                    object val;
+                    if (dict != null && dict.TryGetValue("customExportsDir", out val) && val != null)
+                    {
+                        string custom = val.ToString();
+                        if (!string.IsNullOrEmpty(custom) && Directory.Exists(custom)) return custom;
+                    }
+                }
+            }
+            catch { }
+            return _exportsDir;
         }
 
         private static void OpenPath(string target)

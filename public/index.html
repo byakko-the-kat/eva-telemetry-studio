@@ -69,7 +69,7 @@
 
         <button type="button" class="status-pill update-pill" id="updateBadgeBtn" data-i18n-title="updateBtnTitle" aria-label="Check for updates">
           <span class="update-dot" id="updateDot" aria-hidden="true"></span>
-          <span id="updateBadgeText">v1.2.2</span>
+          <span id="updateBadgeText">v1.2.3</span>
         </button>
 
         <button type="button" class="btn-guide" id="openGuideBtn" data-i18n-title="guideBtnTitle" aria-label="Quick Guide">?</button>
@@ -595,8 +595,22 @@
               </div>
 
               <div class="field">
-                <label for="outputNameInput" data-i18n="lblOutputName">輸出檔名（存於 exports/）</label>
+                <label for="outputNameInput" data-i18n="lblOutputName">輸出檔名</label>
                 <input type="text" id="outputNameInput" value="EVA_HUD_BestLap.mp4" />
+              </div>
+
+              <div class="field">
+                <label for="exportsDirInput" data-i18n="lblExportsDir">輸出位置</label>
+                <div class="export-dir-row">
+                  <input type="text" id="exportsDirInput" class="export-dir-input" autocomplete="off" spellcheck="false" />
+                  <button type="button" class="btn btn-inline export-dir-pick" id="pickExportsDirBtn" data-i18n="btnChooseFolder">選擇…</button>
+                  <button type="button" class="btn btn-icon export-dir-icon" id="openExportsDirBtn" data-i18n-title="btnOpenExportsDirTitle" aria-label="Open export folder">
+                    <svg class="btn-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                      <path d="M3 6h6l2 2h10v11H3z" />
+                    </svg>
+                  </button>
+                  <button type="button" class="btn btn-icon export-dir-icon" id="resetExportsDirBtn" data-i18n-title="btnResetExportsDirTitle" aria-label="Reset to default export folder" hidden>↺</button>
+                </div>
               </div>
 
               <label class="check-row export-notify-row">
@@ -717,7 +731,7 @@
       <div class="dialog-body update-body">
         <div class="update-version-card">
           <div class="update-ver-row">
-            <span class="update-ver-label" id="updateCurrentLabel">v1.2.2</span>
+            <span class="update-ver-label" id="updateCurrentLabel">v1.2.3</span>
             <span class="update-ver-arrow" id="updateVerArrow" hidden aria-hidden="true">→</span>
             <span class="update-ver-target" id="updateTargetLabel" hidden></span>
           </div>

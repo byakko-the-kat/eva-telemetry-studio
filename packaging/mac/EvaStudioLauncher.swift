@@ -109,7 +109,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func onOpenExports() {
-        NSWorkspace.shared.open(exportsDir)
+        var targetDir = exportsDir!
+        let stateFile = dataDir.appendingPathComponent(".studio-state.json")
+        if let data = try? Data(contentsOf: stateFile),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let custom = json["customExportsDir"] as? String, !custom.isEmpty {
+            let customUrl = URL(fileURLWithPath: custom, isDirectory: true)
+            if FileManager.default.fileExists(atPath: customUrl.path) {
+                targetDir = customUrl
+            }
+        }
+        NSWorkspace.shared.open(targetDir)
     }
 
     @objc private func onOpenLog() {

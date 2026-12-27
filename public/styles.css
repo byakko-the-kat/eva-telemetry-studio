@@ -3130,3 +3130,44 @@ input[type="range"]:focus-visible {
   padding: 0 15px;
   font-size: 12px;
 }
+
+/* ===== CUSTOM EXPORT DESTINATION FOLDER ROW ===== */
+.export-dir-row {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.export-dir-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: "DIN Alternate", "SF Mono", monospace;
+  font-size: 11px !important;
+  color: var(--text-dim) !important;
+  text-overflow: ellipsis;
+}
+
+.export-dir-input[readonly] {
+  cursor: pointer;
+}
+
+.export-dir-input[readonly]:hover {
+  border-color: var(--brand);
+  color: var(--text) !important;
+}
+
+.export-dir-pick {
+  flex: none;
+  padding: 0 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.export-dir-icon {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  font-size: 13px;
+}

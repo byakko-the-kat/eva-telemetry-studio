@@ -388,9 +388,79 @@ function getProjectData(projectId) {
   return { project: proj, data: payload };
 }
 
+function readStudioState() {
+  if (!fs.existsSync(STATE_FILE)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStudioState(patch) {
+  const next = { ...readStudioState(), ...patch };
+  fs.writeFileSync(STATE_FILE, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  return next;
+}
+
+function loadSavedExportsDir() {
+  const st = readStudioState();
+  if (typeof st.customExportsDir === 'string' && st.customExportsDir.trim()) {
+    const resolved = path.resolve(st.customExportsDir.trim());
+    try {
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+        fs.accessSync(resolved, fs.constants.W_OK);
+        return resolved;
+      }
+    } catch {
+      // Fall back cleanly if drive disconnected or permissions revoked
+    }
+  }
+  return EXPORTS_DIR;
+}
+
+let activeExportsDir = loadSavedExportsDir();
+
+function getExportsDirPayload() {
+  return {
+    exportsDir: activeExportsDir,
+    defaultExportsDir: EXPORTS_DIR,
+    isCustom: path.resolve(activeExportsDir) !== path.resolve(EXPORTS_DIR),
+  };
+}
+
+function setCustomExportsDir(rawPath) {
+  if (rawPath === null || rawPath === undefined || String(rawPath).trim() === '') {
+    ensureWritableDir(EXPORTS_DIR);
+    activeExportsDir = EXPORTS_DIR;
+    renderQueue.setExportsDir(EXPORTS_DIR);
+    writeStudioState({ customExportsDir: null });
+    return getExportsDirPayload();
+  }
+  const normalized = normalizeUserPath(String(rawPath));
+  if (!normalized) {
+    throw new Error('Invalid export directory path.');
+  }
+  const resolved = path.resolve(normalized);
+  if (fs.existsSync(resolved)) {
+    if (!fs.statSync(resolved).isDirectory()) {
+      throw new Error('Selected export path is a file, not a folder.');
+    }
+  } else {
+    fs.mkdirSync(resolved, { recursive: true });
+  }
+  fs.accessSync(resolved, fs.constants.W_OK);
+  activeExportsDir = resolved;
+  renderQueue.setExportsDir(resolved);
+  const isDefault = path.resolve(resolved) === path.resolve(EXPORTS_DIR);
+  writeStudioState({ customExportsDir: isDefault ? null : resolved });
+  return getExportsDirPayload();
+}
+
 // Independent Multi-Threaded Background Render Queue
 const renderQueue = new RenderQueue({
-  exportsDir: EXPORTS_DIR,
+  exportsDir: activeExportsDir,
   historyFile: HISTORY_FILE,
   getProjectData,
   getThemeById,
@@ -616,7 +686,62 @@ const server = http.createServer(async (req, res) => {
         nativePicker: canUseNativePicker(),
         hwEncoders,
         encoderLabel: hwEncoders.defaultLabel,
+        ...getExportsDirPayload(),
       });
+    }
+
+    // API: Export Destination Settings
+    if (url.pathname === '/api/settings/exports-dir' && req.method === 'GET') {
+      return sendJson(res, 200, getExportsDirPayload());
+    }
+
+    if (url.pathname === '/api/settings/exports-dir' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const target = body?.reset ? null : body?.path;
+        return sendJson(res, 200, { ok: true, ...setCustomExportsDir(target) });
+      } catch (err) {
+        return sendJson(res, 400, { error: err?.message || 'Cannot use selected export folder.' });
+      }
+    }
+
+    if (url.pathname === '/api/settings/exports-dir/pick' && req.method === 'POST') {
+      try {
+        const selected = await pickNativePath('folder', STATE_FILE, {
+          initialDir: activeExportsDir,
+          prompt: 'Select Export Folder',
+          remember: false,
+        });
+        if (!selected) return sendJson(res, 200, { cancelled: true, ...getExportsDirPayload() });
+        return sendJson(res, 200, { cancelled: false, ok: true, ...setCustomExportsDir(selected) });
+      } catch (err) {
+        return sendJson(res, 400, { error: err?.message || 'Failed to pick export folder.' });
+      }
+    }
+
+    if (url.pathname === '/api/settings/exports-dir/open' && req.method === 'POST') {
+      try {
+        ensureWritableDir(activeExportsDir);
+        let cmd;
+        let args;
+        let execOpts = undefined;
+        if (process.platform === 'darwin') {
+          cmd = 'open';
+          args = [activeExportsDir];
+        } else if (process.platform === 'win32') {
+          cmd = 'explorer.exe';
+          args = [activeExportsDir];
+        } else {
+          cmd = 'xdg-open';
+          args = [activeExportsDir];
+        }
+        execFile(cmd, args, execOpts, (err) => {
+          if (err) console.warn('[open exports dir]', err.message);
+        });
+        return sendJson(res, 200, { ok: true, ...getExportsDirPayload() });
+      } catch (err) {
+        return sendJson(res, 400, { error: err?.message || 'Cannot open export folder.' });
+      }
     }
 
     if (url.pathname === '/api/projects/restore-hidden' && req.method === 'POST') {
@@ -953,7 +1078,7 @@ const server = http.createServer(async (req, res) => {
         port: boundPort,
         token: INSTANCE_TOKEN,
         packaged: IS_PACKAGED,
-        exportsDir: EXPORTS_DIR,
+        exportsDir: activeExportsDir,
         dataDir: DATA_DIR,
       });
     }
@@ -1113,7 +1238,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, ok ? 200 : 404, { ok, jobs: renderQueue.listJobs() });
     }
 
-    // Stream a finished exported video directly in browser (sandboxed strictly to EXPORTS_DIR)
+    // Stream a finished exported video directly in browser (sandboxed to recorded job or active/default exports dir)
     const expMatch = url.pathname.match(/^\/api\/exports\/([^/]+)$/);
     if (expMatch && req.method === 'GET') {
       let decoded;
@@ -1124,14 +1249,18 @@ const server = http.createServer(async (req, res) => {
         return res.end('Invalid export filename encoding');
       }
       const safeFile = path.basename(decoded);
-      const fullPath = path.resolve(EXPORTS_DIR, safeFile);
-      if (
-        !safeFile ||
-        !/\.(mp4|mov)$/i.test(safeFile) ||
-        !isPathInside(EXPORTS_DIR, fullPath) ||
-        !fs.existsSync(fullPath) ||
-        !fs.statSync(fullPath).isFile()
-      ) {
+      const allowedDirs = [activeExportsDir, EXPORTS_DIR];
+      let fullPath = null;
+      if (safeFile && /\.(mp4|mov)$/i.test(safeFile)) {
+        for (const dir of allowedDirs) {
+          const cand = path.resolve(dir, safeFile);
+          if (isPathInside(dir, cand) && fs.existsSync(cand) && fs.statSync(cand).isFile()) {
+            fullPath = cand;
+            break;
+          }
+        }
+      }
+      if (!fullPath) {
         res.writeHead(404);
         return res.end('Export file not found');
       }
@@ -1143,14 +1272,35 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await readJsonBody(req);
         const safeFile = path.basename(String(body.filename || ''));
-        const fullPath = path.resolve(EXPORTS_DIR, safeFile);
-        if (
-          !safeFile ||
-          !/\.(mp4|mov)$/i.test(safeFile) ||
-          !isPathInside(EXPORTS_DIR, fullPath) ||
-          !fs.existsSync(fullPath) ||
-          !fs.statSync(fullPath).isFile()
-        ) {
+        const jobId = typeof body.jobId === 'string' ? body.jobId.trim() : '';
+        let fullPath = null;
+
+        // 1. Prefer the exact recorded outputPath of a completed job (supports opening older jobs after switching folders!)
+        if (jobId) {
+          const matchedJob = renderQueue.jobs.find((j) => j.id === jobId);
+          if (
+            matchedJob &&
+            matchedJob.outputPath &&
+            /\.(mp4|mov)$/i.test(matchedJob.outputPath) &&
+            fs.existsSync(matchedJob.outputPath) &&
+            fs.statSync(matchedJob.outputPath).isFile()
+          ) {
+            fullPath = path.resolve(matchedJob.outputPath);
+          }
+        }
+
+        // 2. Fallback: look inside active custom exports dir, then default EXPORTS_DIR
+        if (!fullPath && safeFile && /\.(mp4|mov)$/i.test(safeFile)) {
+          for (const dir of [activeExportsDir, EXPORTS_DIR]) {
+            const cand = path.resolve(dir, safeFile);
+            if (isPathInside(dir, cand) && fs.existsSync(cand) && fs.statSync(cand).isFile()) {
+              fullPath = cand;
+              break;
+            }
+          }
+        }
+
+        if (!fullPath) {
           return sendJson(res, 404, { error: 'Exported video file not found.' });
         }
         const revealOnly = Boolean(body.reveal);
