@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("EVA Telemetry Studio")]
 [assembly: AssemblyProduct("EVA Telemetry Studio")]
 [assembly: AssemblyCopyright("MIT License - byakko-the-kat")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
 
 namespace EvaStudioLauncher
 {
@@ -365,7 +365,30 @@ namespace EvaStudioLauncher
                 }
             }
             catch { }
-            return "1.3.0";
+            return "1.3.1";
+        }
+
+        private bool HasFreshPendingHotPatch()
+        {
+            try
+            {
+                if (!File.Exists(_activeUpdateFile)) return false;
+                var js = new JavaScriptSerializer();
+                var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(_activeUpdateFile, Utf8NoBom));
+                if (dict == null) return false;
+                object pvObj, attObj;
+                if (!dict.TryGetValue("pendingVerify", out pvObj) || !(pvObj is bool) || !(bool)pvObj) return false;
+                int attempts = 0;
+                if (dict.TryGetValue("attempts", out attObj) && attObj != null)
+                {
+                    int.TryParse(attObj.ToString(), out attempts);
+                }
+                return attempts == 0;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static bool TryParseSemver(string ver, out int major, out int minor, out int patch, out string pre)
@@ -613,9 +636,9 @@ namespace EvaStudioLauncher
                     if (IsExiting) return;
                     int exitCode = -1;
                     try { exitCode = proc.ExitCode; } catch { }
-                    if (exitCode == RestartExitCode)
+                    if (exitCode == RestartExitCode || (exitCode == 0 && HasFreshPendingHotPatch()))
                     {
-                        WriteLog("[Launcher] In-place restart requested (exit code 42). Relaunching...");
+                        WriteLog("[Launcher] In-place restart requested (" + (exitCode == RestartExitCode ? "exit code 42" : "pending hot-patch staged") + "). Relaunching...");
                         ThreadPool.QueueUserWorkItem(_ =>
                         {
                             Thread.Sleep(250);

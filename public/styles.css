@@ -3032,6 +3032,7 @@ input[type="range"]:focus-visible {
 
 /* ===== TOPBAR UPDATE PILL & HOT-UPDATE DIALOG ===== */
 .update-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -3045,7 +3046,14 @@ input[type="range"]:focus-visible {
   font-weight: 700;
   letter-spacing: 0.03em;
   cursor: pointer;
-  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+  overflow: hidden;
+  isolation: isolate;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease, box-shadow 0.2s ease, filter 0.16s ease;
+}
+
+.update-pill > * {
+  position: relative;
+  z-index: 2;
 }
 
 .update-pill:hover {
@@ -3061,26 +3069,120 @@ input[type="range"]:focus-visible {
   flex: none;
 }
 
+/* EVA-01 / PB Purple Laser Celebration Glow when a new update is ready */
 .update-pill.has-update {
-  border-color: color-mix(in srgb, var(--ok) 72%, var(--brand));
-  background: color-mix(in srgb, var(--ok) 12%, var(--void));
-  color: var(--ok);
+  padding: 0 11px;
+  border-color: #f0abfc;
+  background: linear-gradient(115deg, #3b0764 0%, #6d28d9 40%, #9333ea 70%, #c026d3 100%);
+  color: #ffffff;
+  text-shadow: 0 0 8px rgba(240, 171, 252, 0.92), 0 0 2px rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 0 0 1px rgba(240, 171, 252, 0.72),
+    0 0 12px rgba(192, 38, 211, 0.82),
+    0 0 24px rgba(147, 51, 234, 0.56),
+    -3px 0 9px rgba(232, 121, 249, 0.5),
+    3px 0 9px rgba(96, 165, 250, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    inset 0 -1px 0 rgba(232, 121, 249, 0.65);
+}
+
+.update-pill.has-update:hover {
+  border-color: #ffffff;
+  color: #ffffff;
+  filter: brightness(1.12);
+}
+
+/* Diagonal sweeping white-magenta laser flare across the pill */
+.update-pill.has-update::before {
+  content: "";
+  position: absolute;
+  inset: -4px -26%;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    112deg,
+    transparent 24%,
+    rgba(216, 180, 254, 0.22) 38%,
+    rgba(240, 171, 252, 0.68) 46%,
+    rgba(255, 255, 255, 0.96) 50%,
+    rgba(192, 132, 252, 0.62) 54%,
+    rgba(96, 165, 250, 0.22) 61%,
+    transparent 74%
+  );
+  transform: translateX(-115%);
+  will-change: transform;
+}
+
+/* Prismatic top-edge laser glint line */
+.update-pill.has-update::after {
+  content: "";
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: 0;
+  height: 1.5px;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, #c084fc 22%, #ffffff 50%, #f0abfc 78%, transparent);
+  opacity: 0.92;
 }
 
 .update-pill.has-update .update-dot {
-  background: var(--ok);
-  box-shadow: 0 0 8px var(--ok);
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: #ffffff;
+  box-shadow: 0 0 5px #ffffff, 0 0 10px #f0abfc, 0 0 16px #a855f7;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .update-pill.has-update {
+    animation: evaLaserAura 2.2s ease-in-out infinite;
+  }
+
+  .update-pill.has-update::before {
+    animation: evaLaserSweep 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
   .update-pill.has-update .update-dot {
-    animation: evaPulseDot 1.8s ease-in-out infinite;
+    animation: evaLaserDot 1.6s ease-in-out infinite;
   }
 }
 
-@keyframes evaPulseDot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.8); }
+@keyframes evaLaserAura {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(240, 171, 252, 0.68),
+      0 0 10px rgba(192, 38, 211, 0.72),
+      0 0 20px rgba(147, 51, 234, 0.42),
+      -2px 0 8px rgba(232, 121, 249, 0.42),
+      2px 0 8px rgba(96, 165, 250, 0.36),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45),
+      inset 0 -1px 0 rgba(232, 121, 249, 0.55);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.92),
+      0 0 18px rgba(232, 121, 249, 0.96),
+      0 0 34px rgba(168, 85, 247, 0.78),
+      -4px 0 14px rgba(240, 171, 252, 0.72),
+      4px 0 14px rgba(96, 165, 250, 0.62),
+      inset 0 1px 0 rgba(255, 255, 255, 0.78),
+      inset 0 -1px 0 rgba(240, 171, 252, 0.85);
+  }
+}
+
+@keyframes evaLaserSweep {
+  0% { transform: translateX(-125%); opacity: 0; }
+  8% { opacity: 1; }
+  46% { transform: translateX(125%); opacity: 1; }
+  52%, 100% { transform: translateX(125%); opacity: 0; }
+}
+
+@keyframes evaLaserDot {
+  0%, 100% { opacity: 1; transform: rotate(45deg) scale(1); }
+  50% { opacity: 0.72; transform: rotate(45deg) scale(1.28); }
 }
 
 .update-dialog {

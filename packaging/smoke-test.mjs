@@ -203,7 +203,8 @@ function spawnServer(targetAppDir, extraEnv = {}) {
     const proc = spawn(nodeBin, [path.join(targetAppDir, 'server.js')], {
       cwd: targetAppDir,
       env: { ...baseEnv, ...extraEnv },
-      stdio: ['pipe', 'pipe', 'pipe'],
+      // Match macOS .app LaunchServices (/dev/null stdin) so exit-42 cannot rely on an open stdin pipe!
+      stdio: [process.platform === 'win32' ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
     const timer = setTimeout(() => reject(new Error(`Server boot timed out. Logs:\n${logs}`)), 20000);

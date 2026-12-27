@@ -426,10 +426,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private func loadStudioURL(_ urlStr: String, focusWindow: Bool) {
+    private func loadStudioURL(_ urlStr: String, focusWindow: Bool, ignoreCache: Bool = false) {
         serverReady = true
         if let url = URL(string: urlStr) {
-            webView?.load(URLRequest(url: url))
+            let req = ignoreCache
+                ? URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+                : URLRequest(url: url)
+            webView?.load(req)
         }
         if focusWindow {
             showMainWindow()
@@ -742,7 +745,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
            let ver = json["version"] as? String, !ver.isEmpty {
             return ver
         }
-        return (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.5"
+        return (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.1"
+    }
+
+    private func hasFreshPendingHotPatch() -> Bool {
+        guard let data = try? Data(contentsOf: activeUpdateFile),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (json["pendingVerify"] as? Bool) == true else {
+            return false
+        }
+        let attempts = (json["attempts"] as? NSNumber)?.intValue ?? 0
+        return attempts == 0
     }
 
     private func recordRollback(failedVersion: String, reason: String) {
@@ -1003,8 +1016,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                 self.nodePgid = 0
                 guard !self.isQuitting else { return }
                 let status = exitedProc.terminationStatus
-                if status == AppDelegate.restartExitCode {
-                    self.appendLauncherLog("[Launcher] In-place restart requested (exit code 42). Relaunching...")
+                if status == AppDelegate.restartExitCode || (status == 0 && self.hasFreshPendingHotPatch()) {
+                    let reason = status == AppDelegate.restartExitCode ? "exit code 42" : "pending hot-patch staged"
+                    self.appendLauncherLog("[Launcher] In-place restart requested (\(reason)). Relaunching...")
                     self.lifecycleQueue.asyncAfter(deadline: .now() + 0.25) {
                         guard !self.isQuitting, myGen == self.launchGeneration else { return }
                         self.bootServerLocked(openBrowserWhenReady: false, allowHotPatch: true)
@@ -1069,9 +1083,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
                         self.loadStudioURL(expectedUrl, focusWindow: true)
                     }
                 } else {
-                    // Hot-update in-place restart completed: reload native WebView cleanly
+                    // Hot-update in-place restart completed: reload native WebView bypassing cache
                     DispatchQueue.main.async {
-                        self.loadStudioURL(expectedUrl, focusWindow: false)
+                        self.loadStudioURL(expectedUrl, focusWindow: false, ignoreCache: true)
                     }
                 }
             } else {

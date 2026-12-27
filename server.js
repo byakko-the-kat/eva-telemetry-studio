@@ -64,7 +64,7 @@ ensureWritableDir(USER_THEMES_DIR);
 
 const REQUESTED_PORT = process.env.PORT !== undefined && process.env.PORT !== '' ? Number(process.env.PORT) : 4000;
 let boundPort = REQUESTED_PORT;
-let APP_VERSION = '1.3.0';
+let APP_VERSION = '1.3.1';
 try {
   const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
   if (pkg?.version) APP_VERSION = pkg.version;
@@ -1175,7 +1175,7 @@ const server = http.createServer(async (req, res) => {
         const result = await applyHotUpdate({ isRenderBusyFn });
         sendJson(res, 200, { ...result, restarting: autoRestart });
         if (autoRestart) {
-          setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 200).unref();
+          setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 200);
         }
         return;
       } catch (err) {
@@ -1196,7 +1196,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const result = rollbackToBundled();
         sendJson(res, 200, result);
-        setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 200).unref();
+        setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 200);
         return;
       } catch (err) {
         return sendJson(res, err?.statusCode || 400, { error: err?.message || 'Rollback failed.' });
@@ -1472,6 +1472,10 @@ function gracefulShutdown(exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   const code = typeof exitCode === 'number' ? exitCode : 0;
+  // Set process.exitCode immediately so even if the event loop drains naturally
+  // after server.close() (e.g. macOS .app where stdin is /dev/null), Node exits
+  // with `code` (42 for hot-update restart), never 0!
+  process.exitCode = code;
   const hadActiveJob = Boolean(renderQueue.activeCancelFn);
   if (renderQueue.activeCancelFn) {
     try {
@@ -1490,7 +1494,7 @@ function gracefulShutdown(exitCode = 0) {
   // Wait briefly when cancelling an active FFmpeg render so partial MP4 cleanup completes cleanly
   const exitDelayMs = hadActiveJob ? 1200 : 80;
   server.close(() => {
-    setTimeout(() => process.exit(code), exitDelayMs).unref();
+    setTimeout(() => process.exit(code), exitDelayMs);
   });
   // Close keep-alive sockets immediately so exit-42 hot-update restart does not stall 3.6s!
   if (typeof server.closeIdleConnections === 'function') {

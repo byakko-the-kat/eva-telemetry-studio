@@ -4270,7 +4270,7 @@ function renderUpdateUI() {
   if (!updateBadgeBtn || !updateDialog) return;
   const dict = I18N[uiLang] || I18N.en;
   const info = updateInfo;
-  const curVer = info?.currentVersion || '1.3.0';
+  const curVer = info?.currentVersion || '1.3.1';
   if (updateDialog) {
     updateDialog.setAttribute('closedby', updateBusy ? 'none' : 'any');
   }
@@ -4422,7 +4422,13 @@ async function waitForRestartAndReload(expectedVersion) {
       sawDown = true;
     }
   }
-  window.location.reload();
+  // If the server did not come back within timeout, surface a clear manual-reopen hint instead of reloading into a dead page
+  updateBusy = false;
+  if (updateErrorEl) {
+    updateErrorEl.hidden = false;
+    updateErrorEl.textContent = dict.updateRestartTimeout || 'Patch installed! Please quit and reopen EVA Telemetry Studio to launch the new version.';
+  }
+  renderUpdateUI();
 }
 
 async function runHotUpdateFlow() {
