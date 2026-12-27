@@ -4451,8 +4451,8 @@ async function chooseExportsDirNative() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to set export folder');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     if (!data.cancelled) {
       syncExportsDirUI(data);
       showFooterToast(t().toastExportsDirUpdated(formatExportsDirDisplay(data.exportsDir)));
@@ -4481,8 +4481,8 @@ if (exportsDirInput) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(raw ? { path: raw } : { reset: true }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Invalid folder');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       syncExportsDirUI(data);
       showFooterToast(
         data.isCustom
@@ -4522,8 +4522,8 @@ if (resetExportsDirBtn) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reset: true }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Reset failed');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       syncExportsDirUI(data);
       showFooterToast(t().toastExportsDirReset);
     } catch (err) {

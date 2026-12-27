@@ -109,10 +109,13 @@ try {
     fs.chmodSync(path.join(BIN_DIR, tool), 0o755);
   }
 
-  // Record exact ffmpeg -buildconf & download GPLv3 text for license compliance
+  // Record exact ffmpeg -buildconf & copy vendored GPLv3 text for license compliance (avoids www.gnu.org CI flakiness)
   const buildConf = execFileSync(path.join(BIN_DIR, 'ffmpeg'), ['-hide_banner', '-buildconf'], { encoding: 'utf8' });
   fs.writeFileSync(path.join(LICENSES_DIR, 'FFMPEG-BUILDCONF.txt'), buildConf, 'utf8');
-  const gplTxt = downloadCached('https://www.gnu.org/licenses/gpl-3.0.txt', 'gpl-3.0.txt');
+  const vendoredGpl = path.join(REPO_ROOT, 'licenses', 'GPL-3.0.txt');
+  const gplTxt = fs.existsSync(vendoredGpl)
+    ? vendoredGpl
+    : downloadCached('https://www.gnu.org/licenses/gpl-3.0.txt', 'gpl-3.0.txt');
   fs.copyFileSync(gplTxt, path.join(LICENSES_DIR, 'FFMPEG-LICENSE.txt'));
 
   // Verify VideoToolbox + libx264 encoders present
