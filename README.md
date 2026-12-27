@@ -27,7 +27,22 @@ https://github.com/user-attachments/assets/ef7fd208-c2b2-4140-90df-648074ba8ec4
 
 ---
 
-## Quick Start
+## Download (Zero Setup — Recommended)
+
+No **Node.js** or **FFmpeg** installation required — everything is bundled inside!
+
+> **[Download Latest Release (Windows & macOS)](https://github.com/byakko-the-kat/eva-telemetry-studio/releases/latest)**
+
+| Platform | Package | How to Run |
+| :--- | :--- | :--- |
+| **Windows 10 / 11 (x64)** | `EVA-Telemetry-Studio-v*-Windows-x64.zip` | Extract the full ZIP → double-click **`EVA Telemetry Studio.exe`** *(SmartScreen first launch: **More info → Run anyway**)* |
+| **macOS Apple Silicon (M1–M4)** | `EVA-Telemetry-Studio-v*-macOS-AppleSilicon.dmg` | Drag **`EVA Telemetry Studio.app`** into **Applications** → open *(macOS 15+ first launch: **System Settings → Privacy & Security → Open Anyway**)* |
+| **macOS Intel (x64)** | `EVA-Telemetry-Studio-v*-macOS-Intel.dmg` | Same as above |
+
+Exported videos are saved automatically to **`Videos\EVA Telemetry Studio`** (Windows) or **`~/Movies/EVA Telemetry Studio`** (macOS). Studio boots straight into a built-in **3D NERV Simulator Demo**, then click **`+ Import`** to load your footage (standalone GoPro `.MP4` works with zero external telemetry file!).
+
+<details>
+<summary><strong>Run from Source (Developers / Linux)</strong></summary>
 
 Install **Node.js 20+** and **FFmpeg** (`brew install ffmpeg` · `winget install Gyan.FFmpeg` · `sudo apt install ffmpeg`):
 
@@ -38,7 +53,9 @@ npm install
 npm start
 ```
 
-Open **http://127.0.0.1:4000** — or simply double-click **`Start EVA Studio.command`** (macOS) / **`Start EVA Studio.bat`** (Windows) to auto-install dependencies, launch the server, and open Studio in your browser! Studio boots straight into a built-in **3D NERV Simulator Demo** (with cockpit steering & telemetry-driven audio so you can test all 10 themes and real FFmpeg export immediately), then click **`+ Import`** to load your local footage (standalone GoPro `.MP4` works with zero external telemetry file!).
+Open **http://127.0.0.1:4000** — or double-click **`Start EVA Studio.command`** (macOS) / **`Start EVA Studio.bat`** (Windows).
+
+</details>
 
 ---
 

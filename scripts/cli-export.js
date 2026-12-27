@@ -16,16 +16,17 @@ import { parseTelemetryFile } from '../lib/vbo-parser.js';
 import { probeGoProVideo } from '../lib/gopro-sync.js';
 import { extractGoProTelemetry } from '../lib/gopro-telemetry.js';
 import { RenderQueue } from '../lib/render-queue.js';
+import {
+  APP_ROOT as STUDIO_ROOT,
+  DISABLE_PARENT_SCAN,
+  EXPORTS_DIR,
+  BUNDLED_THEMES_DIR,
+  USER_THEMES_DIR,
+} from '../lib/runtime-paths.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const STUDIO_ROOT = path.resolve(__dirname, '..');
 const WORKSPACE_ROOT = path.resolve(STUDIO_ROOT, '..');
 const SESSIONS_DIR = path.join(STUDIO_ROOT, 'sessions');
-const THEMES_DIR = path.join(STUDIO_ROOT, 'themes');
-const EXPORTS_DIR = process.env.EXPORTS_DIR
-  ? path.resolve(process.env.EXPORTS_DIR)
-  : path.join(STUDIO_ROOT, 'exports');
+const THEMES_DIR = BUNDLED_THEMES_DIR;
 
 function parseArgs(argv) {
   const args = {
@@ -111,7 +112,7 @@ function findFirstProject() {
     }
   }
   if (fs.existsSync(SESSIONS_DIR)) walk(SESSIONS_DIR, SESSIONS_DIR, 0);
-  if (!found) walk(WORKSPACE_ROOT, WORKSPACE_ROOT, 0);
+  if (!found && !DISABLE_PARENT_SCAN) walk(WORKSPACE_ROOT, WORKSPACE_ROOT, 0);
   return found;
 }
 

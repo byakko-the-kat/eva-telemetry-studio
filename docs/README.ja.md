@@ -27,7 +27,22 @@ https://github.com/user-attachments/assets/ef7fd208-c2b2-4140-90df-648074ba8ec4
 
 ---
 
-## クイックスタート
+## ダウンロード（セットアップ不要・おすすめ）
+
+**Node.js や FFmpeg の事前インストールは不要** — すべて同梱済みです！
+
+> **[最新リリースをダウンロード（Windows / macOS）](https://github.com/byakko-the-kat/eva-telemetry-studio/releases/latest)**
+
+| プラットフォーム | パッケージ | 起動方法 |
+| :--- | :--- | :--- |
+| **Windows 10 / 11 (x64)** | `EVA-Telemetry-Studio-v*-Windows-x64.zip` | ZIP をすべて展開 → **`EVA Telemetry Studio.exe`** をダブルクリック *（初回 SmartScreen 警告時：**詳細情報 → 実行**）* |
+| **macOS Apple Silicon (M1–M4)** | `EVA-Telemetry-Studio-v*-macOS-AppleSilicon.dmg` | **`EVA Telemetry Studio.app`** を **アプリケーション** にドラッグ → 起動 *（macOS 15+ 初回：**システム設定 → プライバシーとセキュリティ → このまま開く**）* |
+| **macOS Intel (x64)** | `EVA-Telemetry-Studio-v*-macOS-Intel.dmg` | 同上 |
+
+書き出した動画は **`Videos\EVA Telemetry Studio`**（Windows）または **`~/Movies/EVA Telemetry Studio`**（macOS）に自動保存されます。内蔵 **3D NERV シミュレーターデモ**ですぐに全 10 テーマを試せ、右上の **`+ 読込`** から GoPro 動画単体（外部ログ不要！）も読み込めます。
+
+<details>
+<summary><strong>ソースコードから起動（開発者 / Linux 向け）</strong></summary>
 
 **Node.js 20+** と **FFmpeg**（`brew install ffmpeg` · `winget install Gyan.FFmpeg` · `sudo apt install ffmpeg`）を用意：
 
@@ -38,7 +53,9 @@ npm install
 npm start
 ```
 
-**http://127.0.0.1:4000** を開くか、**`Start EVA Studio.command`**（macOS）／**`Start EVA Studio.bat`**（Windows）をダブルクリックするだけで依存インストールからブラウザ起動まで自動完了！内蔵 **3D NERV シミュレーターデモ** ですぐ全 10 テーマを体験でき、右上の **`+ 読込`** から GoPro 動画単体（外部ログ不要！）や自分の車載映像を読み込めます。
+**http://127.0.0.1:4000** を開くか、**`Start EVA Studio.command`**（macOS）／**`Start EVA Studio.bat`**（Windows）をダブルクリックしてください。
+
+</details>
 
 ---
 

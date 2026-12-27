@@ -27,7 +27,22 @@ https://github.com/user-attachments/assets/ef7fd208-c2b2-4140-90df-648074ba8ec4
 
 ---
 
-## 快速開始
+## 下載安裝包（免設定推薦）
+
+**無需安裝 Node.js 或 FFmpeg** — 執行環境與 FFmpeg 均已內建打包！
+
+> **[前往 GitHub Releases 下載最新版本（Windows / macOS）](https://github.com/byakko-the-kat/eva-telemetry-studio/releases/latest)**
+
+| 平台 | 安裝包 | 執行方式 |
+| :--- | :--- | :--- |
+| **Windows 10 / 11 (x64)** | `EVA-Telemetry-Studio-v*-Windows-x64.zip` | 完整解壓 ZIP → 雙擊 **`EVA Telemetry Studio.exe`** *（首次若跳出 SmartScreen：點 **其他資訊 → 仍要執行**）* |
+| **macOS Apple Silicon (M1–M4)** | `EVA-Telemetry-Studio-v*-macOS-AppleSilicon.dmg` | 將 **`EVA Telemetry Studio.app`** 拖入 **應用程式** → 開啟 *（macOS 15+ 首次攔阻：前往 **系統設定 → 隱私權與安全性 → 強制打開**）* |
+| **macOS Intel (x64)** | `EVA-Telemetry-Studio-v*-macOS-Intel.dmg` | 同上 |
+
+導出的影片會自動儲存在 **`Videos\EVA Telemetry Studio`**（Windows）或 **`~/Movies/EVA Telemetry Studio`**（macOS）。開啟即可體驗內建 **3D NERV 模擬賽道 Demo**，點擊右上角 **`+ 匯入`** 讀取本機影片（純 GoPro `.MP4` 無需外部遙測檔即可直出！）。
+
+<details>
+<summary><strong>從原始碼執行（開發者 / Linux）</strong></summary>
 
 請先安裝 **Node.js 20+** 與 **FFmpeg**（`brew install ffmpeg` · `winget install Gyan.FFmpeg` · `sudo apt install ffmpeg`）：
 
@@ -38,7 +53,9 @@ npm install
 npm start
 ```
 
-開啟 **http://127.0.0.1:4000** — 亦可直接雙擊 **`Start EVA Studio.command`**（macOS）或 **`Start EVA Studio.bat`**（Windows）一鍵自動安裝依賴並開啟工作台！無需素材即可進入內建 **3D NERV 模擬賽道 Demo**，點擊右上角 **`+ 匯入`** 即可讀取本機影片（純 GoPro `.MP4` 可留空遙測欄直接提取內建 GPS + 陀螺儀！）。
+開啟 **http://127.0.0.1:4000** — 亦可雙擊 **`Start EVA Studio.command`**（macOS）或 **`Start EVA Studio.bat`**（Windows）。
+
+</details>
 
 ---
 

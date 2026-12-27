@@ -12,28 +12,47 @@ import { probeHardwareEncodersAsync } from './lib/hw-encoders.js';
 import { pickNativePath, canUseNativePicker, rememberPickerDir } from './lib/native-picker.js';
 import { RenderQueue } from './lib/render-queue.js';
 import { DEMO_PROJECT_ID, buildDemoSessionPayload } from './lib/demo-session.js';
+import {
+  APP_ROOT,
+  IS_PACKAGED,
+  DISABLE_PARENT_SCAN,
+  DATA_DIR,
+  EXPORTS_DIR,
+  BUNDLED_THEMES_DIR,
+  USER_THEMES_DIR,
+  STITCHED_DIR,
+  HISTORY_FILE,
+  REGISTRY_FILE,
+  HIDDEN_FILE,
+  SF_OVERRIDES_FILE,
+  STATE_FILE,
+  ensureWritableDir,
+} from './lib/runtime-paths.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const WORKSPACE_ROOT = path.resolve(__dirname, '..');
-const PUBLIC_DIR = path.join(__dirname, 'public');
-const SHARED_DIR = path.join(__dirname, 'shared');
-const THEMES_DIR = path.join(__dirname, 'themes');
-const DEMO_DIR = path.join(__dirname, 'demo');
+const WORKSPACE_ROOT = path.resolve(APP_ROOT, '..');
+const PUBLIC_DIR = path.join(APP_ROOT, 'public');
+const SHARED_DIR = path.join(APP_ROOT, 'shared');
+const DEMO_DIR = path.join(APP_ROOT, 'demo');
 const DEMO_MP4_PATH = path.join(DEMO_DIR, 'nerv-tmp-demo.mp4');
 const DEMO_VBO_PATH = path.join(DEMO_DIR, 'nerv-tmp-demo.vbo');
-const SESSIONS_DIR = path.join(__dirname, 'sessions');
-const EXPORTS_DIR = process.env.EXPORTS_DIR
-  ? path.resolve(process.env.EXPORTS_DIR)
-  : path.join(__dirname, 'exports');
-const HISTORY_FILE = path.join(__dirname, '.jobs-history.json');
-const REGISTRY_FILE = path.join(__dirname, '.sessions-registry.json');
-const HIDDEN_FILE = path.join(__dirname, '.hidden-sessions.json');
-const SF_OVERRIDES_FILE = path.join(__dirname, '.sf-overrides.json');
-const STATE_FILE = path.join(__dirname, '.studio-state.json');
-const STITCHED_DIR = path.join(__dirname, '.stitched');
+const SESSIONS_DIR = IS_PACKAGED ? path.join(DATA_DIR, 'sessions') : path.join(APP_ROOT, 'sessions');
+const INSTANCE_TOKEN = process.env.EVA_INSTANCE_TOKEN || null;
 
-const PORT = Number(process.env.PORT || 4000);
+ensureWritableDir(DATA_DIR);
+ensureWritableDir(EXPORTS_DIR);
+ensureWritableDir(USER_THEMES_DIR);
+
+const REQUESTED_PORT = process.env.PORT !== undefined && process.env.PORT !== '' ? Number(process.env.PORT) : 4000;
+let boundPort = REQUESTED_PORT;
+let APP_VERSION = '1.2.1';
+try {
+  const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
+  if (pkg?.version) APP_VERSION = pkg.version;
+} catch {
+  // ignore
+}
 const MAX_PROJECT_CACHE = 8;
 const projectCache = new Map();
 let demoPayloadCache = null;
@@ -78,23 +97,32 @@ const THEME_ORDER = [
 ];
 
 function loadThemesFromDisk() {
-  const themes = [];
-  if (!fs.existsSync(THEMES_DIR)) return themes;
-  const files = fs
-    .readdirSync(THEMES_DIR)
-    .filter((f) => f.endsWith('.theme.json'));
+  const byId = new Map();
+  const dirs = BUNDLED_THEMES_DIR === USER_THEMES_DIR
+    ? [BUNDLED_THEMES_DIR]
+    : [BUNDLED_THEMES_DIR, USER_THEMES_DIR];
 
-  for (const file of files) {
+  for (const dir of dirs) {
+    if (!fs.existsSync(dir)) continue;
+    let files = [];
     try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(THEMES_DIR, file), 'utf8'));
-      if (parsed && parsed.id && parsed.name) {
-        themes.push(parsed);
+      files = fs.readdirSync(dir).filter((f) => f.endsWith('.theme.json'));
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+        if (parsed && parsed.id && parsed.name) {
+          byId.set(parsed.id, parsed);
+        }
+      } catch (err) {
+        console.warn(`Skipping invalid theme file ${file}:`, err.message);
       }
-    } catch (err) {
-      console.warn(`Skipping invalid theme file ${file}:`, err.message);
     }
   }
 
+  const themes = [...byId.values()];
   themes.sort((a, b) => {
     const ia = THEME_ORDER.indexOf(a.id);
     const ib = THEME_ORDER.indexOf(b.id);
@@ -258,7 +286,9 @@ function discoverProjects(forceRefresh = false) {
   }
 
   if (fs.existsSync(SESSIONS_DIR)) walk(SESSIONS_DIR, SESSIONS_DIR, 0);
-  walk(WORKSPACE_ROOT, WORKSPACE_ROOT, 0);
+  if (!DISABLE_PARENT_SCAN) {
+    walk(WORKSPACE_ROOT, WORKSPACE_ROOT, 0);
+  }
 
   // Always include built-in Demo: real 3D NERV Simulator MP4 + anonymized 2-lap TMP VBO when present,
   // or zero-asset synthetic 2D fallback otherwise.
@@ -549,7 +579,7 @@ const server = http.createServer(async (req, res) => {
   try {
     let url;
     try {
-      url = new URL(req.url || '/', `http://${req.headers.host || `127.0.0.1:${PORT}`}`);
+      url = new URL(req.url || '/', `http://${req.headers.host || `127.0.0.1:${boundPort}`}`);
     } catch {
       return sendJson(res, 400, { error: 'Malformed request URL or Host header.' });
     }
@@ -897,6 +927,31 @@ const server = http.createServer(async (req, res) => {
       return streamVideoWithRange(req, res, loaded.project.mp4Path);
     }
 
+    // API: Health & Launcher Handshake
+    if (url.pathname === '/api/health' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        ok: true,
+        app: 'eva-telemetry-studio',
+        version: APP_VERSION,
+        port: boundPort,
+        token: INSTANCE_TOKEN,
+        packaged: IS_PACKAGED,
+        exportsDir: EXPORTS_DIR,
+        dataDir: DATA_DIR,
+      });
+    }
+
+    // API: Clean Shutdown (for Windows/macOS native desktop launchers)
+    if (url.pathname === '/api/shutdown' && req.method === 'POST') {
+      const reqToken = req.headers['x-eva-token'] || null;
+      if (INSTANCE_TOKEN && reqToken !== INSTANCE_TOKEN) {
+        return sendJson(res, 403, { error: 'Invalid shutdown token.' });
+      }
+      sendJson(res, 200, { ok: true, shuttingDown: true });
+      setImmediate(() => gracefulShutdown());
+      return;
+    }
+
     // API: Pluggable Themes
     if (url.pathname === '/api/themes' && req.method === 'GET') {
       return sendJson(res, 200, { themes: loadThemesFromDisk() });
@@ -911,8 +966,8 @@ const server = http.createServer(async (req, res) => {
         const safeId = theme.id.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
         if (!safeId) return sendJson(res, 400, { error: 'Invalid theme id.' });
         theme.id = safeId;
-        fs.mkdirSync(THEMES_DIR, { recursive: true });
-        fs.writeFileSync(path.join(THEMES_DIR, `${safeId}.theme.json`), JSON.stringify(theme, null, 2) + '\n', 'utf8');
+        fs.mkdirSync(USER_THEMES_DIR, { recursive: true });
+        fs.writeFileSync(path.join(USER_THEMES_DIR, `${safeId}.theme.json`), JSON.stringify(theme, null, 2) + '\n', 'utf8');
         return sendJson(res, 200, { saved: true, theme, themes: loadThemesFromDisk() });
       } catch (err) {
         return sendJson(res, 400, { error: err.message });
@@ -1095,7 +1150,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+let shuttingDown = false;
 function gracefulShutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const hadActiveJob = Boolean(renderQueue.activeCancelFn);
   if (renderQueue.activeCancelFn) {
     try {
       renderQueue.activeCancelFn();
@@ -1110,26 +1169,51 @@ function gracefulShutdown() {
       // ignore
     }
   }
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 1500).unref();
+  // Wait briefly when cancelling an active FFmpeg render so partial MP4 cleanup completes cleanly
+  const exitDelayMs = hadActiveJob ? 1200 : 80;
+  server.close(() => {
+    setTimeout(() => process.exit(0), exitDelayMs).unref();
+  });
+  setTimeout(() => process.exit(0), 3600).unref();
 }
 
 process.on('SIGINT', gracefulShutdown);
 process.on('SIGTERM', gracefulShutdown);
 
+// Allow desktop launchers on Windows to trigger clean shutdown via stdin "QUIT"
+if (IS_PACKAGED && process.stdin && !process.stdin.isTTY) {
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk) => {
+    if (/\bQUIT\b/i.test(chunk)) gracefulShutdown();
+  });
+  process.stdin.resume();
+}
+
+const autoPortFallback = process.env.EVA_AUTO_PORT === '1';
+let listenPort = Number.isFinite(REQUESTED_PORT) ? REQUESTED_PORT : 4000;
+let fallbackAttempts = 0;
+
 server.on('error', (err) => {
+  if ((err?.code === 'EADDRINUSE' || err?.code === 'EACCES') && autoPortFallback && listenPort > 0 && fallbackAttempts < 20) {
+    fallbackAttempts++;
+    listenPort++;
+    server.listen(listenPort, '127.0.0.1');
+    return;
+  }
   if (err?.code === 'EADDRINUSE') {
-    console.error(`[ERROR] Port ${PORT} is already in use. EVA Telemetry Studio may already be running at http://127.0.0.1:${PORT}`);
+    console.error(`[ERROR] Port ${listenPort} is already in use. EVA Telemetry Studio may already be running at http://127.0.0.1:${listenPort}`);
   } else {
     console.error('[Server Error]', err);
   }
   process.exit(1);
 });
 
-server.listen(PORT, '127.0.0.1', () => {
+server.listen(listenPort, '127.0.0.1', () => {
+  const addr = server.address();
+  boundPort = typeof addr === 'object' && addr ? addr.port : listenPort;
   cleanupStaleStitchTemps(STITCHED_DIR);
   console.log(
-    `EVA Telemetry Studio running at http://127.0.0.1:${PORT} (Skia Queue: ${renderQueue.workerCount} workers · probing GPU encoders...)`
+    `EVA Telemetry Studio running at http://127.0.0.1:${boundPort} (Skia Queue: ${renderQueue.workerCount} workers · exports: ${EXPORTS_DIR} · probing GPU encoders...)`
   );
   probeHardwareEncodersAsync().then((hw) => {
     console.log(`[HW Encoders] Ready: ${hw.defaultLabel} (${hw.backends.map((b) => b.id).join(', ')})`);

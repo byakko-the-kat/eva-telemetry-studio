@@ -29,7 +29,7 @@
   "typography": {
     "kanjiFont": "\"DIN Alternate\", \"SF Mono\", \"PingFang TC\", monospace",
     "numericFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", monospace",
-    "monoFont": "\"SF Mono\", \"DIN Alternate\", \"Menlo\", monospace",
+    "monoFont": "\"SF Mono\", \"DIN Alternate\", \"Menlo\", \"Barlow Condensed\", \"Consolas\", monospace",
     "gearFont": "\"DIN Alternate\", \"DIN Condensed\", monospace",
     "labelFont": "\"SF Mono\", \"DIN Alternate\", \"PingFang TC\", monospace",
     "kanjiScaleX": 0.94

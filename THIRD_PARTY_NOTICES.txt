@@ -1,0 +1,39 @@
+EVA Telemetry Studio — Third-Party Software Notices & Licenses
+==============================================================
+
+EVA Telemetry Studio application source code is licensed under the MIT License
+(see LICENSE). This is an unofficial fan-made motorsport telemetry visualization
+tool and is not affiliated with or endorsed by khara, Inc. / Studio Khara.
+
+Pre-built release packages bundle the following standalone third-party components
+for zero-dependency offline operation:
+
+1. Node.js Runtime
+   - License: MIT License (with bundled V8, OpenSSL, libuv, ICU, zlib notices)
+   - Website & Source: https://nodejs.org/
+   - Full license included in bundled packages under licenses/NODE-LICENSE.txt.
+
+2. @napi-rs/canvas (Skia graphics bindings)
+   - License: MIT License (includes BSD-3-Clause notice for Chromium broken_image asset)
+   - Repository: https://github.com/Brooooooklyn/Canvas
+   - Full license included in node_modules/@napi-rs/canvas/LICENSE.
+
+3. Barlow Condensed Font (fonts/BarlowCondensed-*.ttf)
+   - License: SIL Open Font License 1.1
+   - Source: https://github.com/google/fonts/tree/main/ofl/barlowcondensed
+   - Full license included in licenses/OFL-BarlowCondensed.txt.
+
+4. FFmpeg & FFprobe (bundled standalone CLI binaries in bin/)
+   - EVA Telemetry Studio invokes ffmpeg and ffprobe strictly as separate external
+     command-line processes (no static or dynamic linking).
+   - License: GNU General Public License v3.0 (GPLv3) — includes libx264/libx265
+     software fallback alongside native hardware encoders (VideoToolbox / NVENC /
+     QSV / AMF / VAAPI).
+   - Windows x64 static binaries: BtbN FFmpeg-Builds (GPL release branch)
+     https://github.com/BtbN/FFmpeg-Builds
+   - macOS arm64 / x64 static binaries: Martin Riedl FFmpeg release builds
+     https://ffmpeg.martin-riedl.de/
+   - Corresponding upstream FFmpeg source code:
+     https://ffmpeg.org/download.html#releases
+   - Full GPLv3 license text & exact `ffmpeg -buildconf` output are included in
+     bundled packages under licenses/FFMPEG-LICENSE.txt and licenses/FFMPEG-BUILDCONF.txt.

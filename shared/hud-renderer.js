@@ -40,9 +40,9 @@ export const BASE_THEME = {
     reticle: 'rgba(104, 220, 255, 0.36)',
   },
   typography: {
-    kanjiFont: '"FOT-Matisse Pro", "FOT-マティス Pro", "Songti TC", "Hiragino Mincho ProN", serif',
-    numericFont: '"DIN Condensed", "Barlow Condensed", "DIN Alternate", sans-serif',
-    monoFont: '"DIN Alternate", "SF Mono", "Menlo", monospace',
+    kanjiFont: '"FOT-Matisse Pro", "FOT-マティス Pro", "Songti TC", "Hiragino Mincho ProN", "Yu Mincho", "Microsoft JhengHei", "Microsoft YaHei", serif',
+    numericFont: '"DIN Condensed", "Barlow Condensed", "Bahnschrift", "DIN Alternate", sans-serif',
+    monoFont: '"DIN Alternate", "Barlow Condensed", "SF Mono", "Menlo", "Consolas", monospace',
     gearFont: null,
     labelFont: null,
     kanjiScaleX: 0.85,
