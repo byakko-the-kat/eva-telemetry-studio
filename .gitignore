@@ -25,3 +25,5 @@ sessions/
 # Built-in anonymized 3D NERV simulator demo
 !demo/nerv-tmp-demo.mp4
 !demo/nerv-tmp-demo.vbo
+
+updates/
