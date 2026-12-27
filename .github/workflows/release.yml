@@ -74,10 +74,14 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Build lightweight AppPatch ZIP & update-manifest.json
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: node packaging/build-patch.mjs --out-dir release-assets --release-dir release-assets --tag "$RELEASE_TAG"
       - name: Generate SHA256SUMS.txt
         working-directory: release-assets
         run: |
-          sha256sum EVA-Telemetry-Studio-* > SHA256SUMS.txt
+          sha256sum EVA-Telemetry-Studio-* update-manifest.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create or update GitHub Release with installers
         env:

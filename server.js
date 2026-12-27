@@ -15,6 +15,11 @@ import { DEMO_PROJECT_ID, buildDemoSessionPayload } from './lib/demo-session.js'
 import {
   APP_ROOT,
   IS_PACKAGED,
+  IS_HOT_PATCHED,
+  SUPPORTS_RESTART,
+  RESTART_EXIT_CODE,
+  BUNDLED_VERSION,
+  RUNTIME_API_VERSION,
   DISABLE_PARENT_SCAN,
   DATA_DIR,
   EXPORTS_DIR,
@@ -28,6 +33,14 @@ import {
   STATE_FILE,
   ensureWritableDir,
 } from './lib/runtime-paths.js';
+import {
+  checkForUpdates,
+  getUpdateSnapshot,
+  setSkippedVersion,
+  applyHotUpdate,
+  rollbackToBundled,
+  confirmActiveHotUpdateHealthy,
+} from './lib/updater.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -933,12 +946,77 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         app: 'eva-telemetry-studio',
         version: APP_VERSION,
+        bundledVersion: BUNDLED_VERSION || APP_VERSION,
+        hotPatched: IS_HOT_PATCHED,
+        runtimeApi: RUNTIME_API_VERSION,
+        supportsRestart: SUPPORTS_RESTART,
         port: boundPort,
         token: INSTANCE_TOKEN,
         packaged: IS_PACKAGED,
         exportsDir: EXPORTS_DIR,
         dataDir: DATA_DIR,
       });
+    }
+
+    // API: Application-Layer Hot-Updater & Version Check
+    if (url.pathname === '/api/update/status' && req.method === 'GET') {
+      return sendJson(res, 200, getUpdateSnapshot());
+    }
+
+    if (url.pathname === '/api/update/check' && req.method === 'POST') {
+      let force = false;
+      try {
+        const body = await readJsonBody(req);
+        force = Boolean(body?.force);
+      } catch {
+        // empty body ok
+      }
+      const info = await checkForUpdates({ force });
+      return sendJson(res, 200, info);
+    }
+
+    if (url.pathname === '/api/update/skip' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const info = setSkippedVersion(body?.version || null);
+      return sendJson(res, 200, info);
+    }
+
+    if (url.pathname === '/api/update/apply' && req.method === 'POST') {
+      let autoRestart = true;
+      try {
+        const body = await readJsonBody(req);
+        if (body && body.autoRestart === false) autoRestart = false;
+      } catch {
+        // default true
+      }
+      try {
+        const isRenderBusy = Boolean(renderQueue.activeCancelFn);
+        const result = await applyHotUpdate({ isRenderBusy });
+        sendJson(res, 200, { ...result, restarting: autoRestart });
+        if (autoRestart) {
+          setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 250).unref();
+        }
+        return;
+      } catch (err) {
+        return sendJson(res, err?.statusCode || 500, {
+          error: err?.message || 'Hot-update failed.',
+          status: getUpdateSnapshot(),
+        });
+      }
+    }
+
+    if (url.pathname === '/api/update/rollback' && req.method === 'POST') {
+      if (renderQueue.activeCancelFn) {
+        return sendJson(res, 409, { error: 'A video render is currently in progress. Wait for it to finish before rolling back.' });
+      }
+      try {
+        const result = rollbackToBundled();
+        sendJson(res, 200, result);
+        setTimeout(() => gracefulShutdown(RESTART_EXIT_CODE), 250).unref();
+        return;
+      } catch (err) {
+        return sendJson(res, err?.statusCode || 400, { error: err?.message || 'Rollback failed.' });
+      }
     }
 
     // API: Clean Shutdown (for Windows/macOS native desktop launchers)
@@ -1122,7 +1200,10 @@ const server = http.createServer(async (req, res) => {
         return res.end('Not found');
       }
       const ext = path.extname(safePath);
-      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      res.writeHead(200, {
+        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+      });
       return pipeFileStream(res, safePath);
     }
 
@@ -1138,7 +1219,10 @@ const server = http.createServer(async (req, res) => {
       return res.end('Not found');
     }
     const ext = path.extname(safePath);
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+    });
     return pipeFileStream(res, safePath);
   } catch (err) {
     console.error('[HTTP Error]', err);
@@ -1151,9 +1235,10 @@ const server = http.createServer(async (req, res) => {
 });
 
 let shuttingDown = false;
-function gracefulShutdown() {
+function gracefulShutdown(exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
+  const code = typeof exitCode === 'number' ? exitCode : 0;
   const hadActiveJob = Boolean(renderQueue.activeCancelFn);
   if (renderQueue.activeCancelFn) {
     try {
@@ -1172,13 +1257,13 @@ function gracefulShutdown() {
   // Wait briefly when cancelling an active FFmpeg render so partial MP4 cleanup completes cleanly
   const exitDelayMs = hadActiveJob ? 1200 : 80;
   server.close(() => {
-    setTimeout(() => process.exit(0), exitDelayMs).unref();
+    setTimeout(() => process.exit(code), exitDelayMs).unref();
   });
-  setTimeout(() => process.exit(0), 3600).unref();
+  setTimeout(() => process.exit(code), 3600).unref();
 }
 
-process.on('SIGINT', gracefulShutdown);
-process.on('SIGTERM', gracefulShutdown);
+process.on('SIGINT', () => gracefulShutdown(0));
+process.on('SIGTERM', () => gracefulShutdown(0));
 
 // Allow desktop launchers on Windows to trigger clean shutdown via stdin "QUIT"
 if (IS_PACKAGED && process.stdin && !process.stdin.isTTY) {
@@ -1212,10 +1297,16 @@ server.listen(listenPort, '127.0.0.1', () => {
   const addr = server.address();
   boundPort = typeof addr === 'object' && addr ? addr.port : listenPort;
   cleanupStaleStitchTemps(STITCHED_DIR);
+  confirmActiveHotUpdateHealthy();
   console.log(
-    `EVA Telemetry Studio running at http://127.0.0.1:${boundPort} (Skia Queue: ${renderQueue.workerCount} workers · exports: ${EXPORTS_DIR} · probing GPU encoders...)`
+    `EVA Telemetry Studio running at http://127.0.0.1:${boundPort} (v${APP_VERSION}${IS_HOT_PATCHED ? ' hot-patch' : ''} · Skia Queue: ${renderQueue.workerCount} workers · exports: ${EXPORTS_DIR} · probing GPU encoders...)`
   );
   probeHardwareEncodersAsync().then((hw) => {
     console.log(`[HW Encoders] Ready: ${hw.defaultLabel} (${hw.backends.map((b) => b.id).join(', ')})`);
   });
+  if (process.env.EVA_DISABLE_AUTO_UPDATE_CHECK !== '1') {
+    setTimeout(() => {
+      checkForUpdates({ force: false }).catch(() => {});
+    }, 1800).unref();
+  }
 });

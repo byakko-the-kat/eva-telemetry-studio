@@ -164,6 +164,7 @@ try {
     `/win32manifest:${path.join(REPO_ROOT, 'packaging', 'assets', 'app.manifest')}`,
     '/r:System.dll',
     '/r:System.Drawing.dll',
+    '/r:System.Web.Extensions.dll',
     '/r:System.Windows.Forms.dll',
     `/out:${path.join(STAGE_DIR, 'EVA Telemetry Studio.exe')}`,
     path.join(REPO_ROOT, 'packaging', 'win', 'EvaStudioLauncher.cs'),

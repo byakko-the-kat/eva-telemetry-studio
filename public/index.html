@@ -67,6 +67,11 @@
           </select>
         </label>
 
+        <button type="button" class="status-pill update-pill" id="updateBadgeBtn" data-i18n-title="updateBtnTitle" aria-label="Check for updates">
+          <span class="update-dot" id="updateDot" aria-hidden="true"></span>
+          <span id="updateBadgeText">v1.2.2</span>
+        </button>
+
         <button type="button" class="btn-guide" id="openGuideBtn" data-i18n-title="guideBtnTitle" aria-label="Quick Guide">?</button>
       </div>
     </header>
@@ -695,6 +700,59 @@
         <div class="dialog-foot-actions">
           <button type="button" class="btn btn-inline" id="cancelImportBtn" data-i18n="cancel">取消</button>
           <button type="button" class="btn btn-export" id="confirmImportBtn" data-i18n="confirmImport">載入並自動同步</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Application Hot-Update & Version Dialog -->
+    <dialog class="import-dialog update-dialog" id="updateDialog" closedby="any" aria-labelledby="updateDialogTitle">
+      <div class="dialog-hazard" aria-hidden="true"></div>
+      <div class="dialog-head">
+        <div class="dialog-title-wrap">
+          <img src="/favicon.svg" alt="" width="22" height="22" aria-hidden="true" />
+          <h2 id="updateDialogTitle" data-i18n="updateDialogTitle">系統版本與熱更新</h2>
+        </div>
+        <button type="button" class="btn btn-icon-close" id="closeUpdateBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="dialog-body update-body">
+        <div class="update-version-card">
+          <div class="update-ver-row">
+            <span class="update-ver-label" id="updateCurrentLabel">v1.2.2</span>
+            <span class="update-ver-arrow" id="updateVerArrow" hidden aria-hidden="true">→</span>
+            <span class="update-ver-target" id="updateTargetLabel" hidden></span>
+          </div>
+          <span class="update-mode-chip" id="updateModeChip">CHECKING...</span>
+        </div>
+
+        <p class="update-status-desc" id="updateStatusDesc"></p>
+
+        <div class="update-rollback-banner" id="updateRollbackBanner" hidden></div>
+
+        <div class="update-notes-wrap" id="updateNotesWrap" hidden>
+          <div class="update-notes-label" data-i18n="updateNotesLabel">更新內容</div>
+          <pre class="update-notes-box" id="updateNotesBox"></pre>
+        </div>
+
+        <div class="update-progress-wrap" id="updateProgressWrap" hidden aria-live="polite">
+          <div class="update-progress-head">
+            <span id="updateProgressLabel"></span>
+            <span id="updateProgressPct">0%</span>
+          </div>
+          <div class="update-progress-track">
+            <div class="update-progress-fill" id="updateProgressFill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <p class="import-error" id="updateError" hidden></p>
+      </div>
+      <div class="dialog-foot update-foot">
+        <div class="update-foot-left">
+          <button type="button" class="btn btn-ghost" id="checkUpdateNowBtn" data-i18n="updateCheckNow">重新檢查</button>
+          <button type="button" class="btn btn-ghost" id="rollbackUpdateBtn" data-i18n="updateRollbackBtn" hidden>還原內建版</button>
+        </div>
+        <div class="dialog-foot-actions">
+          <button type="button" class="btn btn-inline" id="skipUpdateBtn" data-i18n="updateSkipBtn" hidden>略過此版</button>
+          <button type="button" class="btn btn-export update-cta-btn" id="applyUpdateBtn" hidden></button>
         </div>
       </div>
     </dialog>

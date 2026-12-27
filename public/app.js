@@ -514,6 +514,7 @@ function applyUiLanguage(langCode) {
   updateImportConfirmState();
   lastQueueStructSig = '';
   renderQueueUI(lastJobsSnapshot);
+  if (typeof renderUpdateUI === 'function') renderUpdateUI();
   if (isTourOpen()) renderTourStep();
   if (isDemoSession) scheduleRender();
 }
@@ -3575,6 +3576,7 @@ async function init() {
   applyUiLanguage(uiLang);
   startRenderLoop();
   connectQueueEvents();
+  initUpdateSystem();
 
   try {
     const [themesRes, projRes, jobsRes] = await Promise.all([
@@ -4034,5 +4036,368 @@ if (verticalPanSlider) {
 window.addEventListener('resize', () => {
   if (tourActive) renderTourStep();
 });
+
+// ===== APPLICATION HOT-UPDATE & VERSION CONTROLLER =====
+const updateBadgeBtn = document.getElementById('updateBadgeBtn');
+const updateBadgeText = document.getElementById('updateBadgeText');
+const updateDialog = document.getElementById('updateDialog');
+const closeUpdateBtn = document.getElementById('closeUpdateBtn');
+const updateCurrentLabel = document.getElementById('updateCurrentLabel');
+const updateVerArrow = document.getElementById('updateVerArrow');
+const updateTargetLabel = document.getElementById('updateTargetLabel');
+const updateModeChip = document.getElementById('updateModeChip');
+const updateStatusDesc = document.getElementById('updateStatusDesc');
+const updateRollbackBanner = document.getElementById('updateRollbackBanner');
+const updateNotesWrap = document.getElementById('updateNotesWrap');
+const updateNotesBox = document.getElementById('updateNotesBox');
+const updateProgressWrap = document.getElementById('updateProgressWrap');
+const updateProgressLabel = document.getElementById('updateProgressLabel');
+const updateProgressPct = document.getElementById('updateProgressPct');
+const updateProgressFill = document.getElementById('updateProgressFill');
+const updateErrorEl = document.getElementById('updateError');
+const checkUpdateNowBtn = document.getElementById('checkUpdateNowBtn');
+const rollbackUpdateBtn = document.getElementById('rollbackUpdateBtn');
+const skipUpdateBtn = document.getElementById('skipUpdateBtn');
+const applyUpdateBtn = document.getElementById('applyUpdateBtn');
+
+let updateInfo = null;
+let updateCheckingNow = false;
+let updateBusy = false;
+
+function formatPatchSize(bytes) {
+  const n = Number(bytes || 0);
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n > 0) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  return '~2 MB';
+}
+
+function renderUpdateUI() {
+  if (!updateBadgeBtn || !updateDialog) return;
+  const dict = I18N[uiLang] || I18N.en;
+  const info = updateInfo;
+  const curVer = info?.currentVersion || '1.2.2';
+
+  // Topbar pill
+  const hasNotify = Boolean(info?.shouldNotify && info?.latestVersion);
+  updateBadgeBtn.classList.toggle('has-update', hasNotify);
+  if (updateBadgeText) {
+    updateBadgeText.textContent = hasNotify ? `↑ v${info.latestVersion}` : `v${curVer}`;
+  }
+
+  if (updateCurrentLabel) {
+    updateCurrentLabel.textContent = `v${curVer}`;
+  }
+
+  const showTarget = Boolean(info?.updateAvailable && info?.latestVersion);
+  if (updateVerArrow) updateVerArrow.hidden = !showTarget;
+  if (updateTargetLabel) {
+    updateTargetLabel.hidden = !showTarget;
+    updateTargetLabel.textContent = showTarget ? `v${info.latestVersion}` : '';
+  }
+
+  if (updateModeChip) {
+    updateModeChip.classList.remove('is-hot', 'is-full');
+    if (updateCheckingNow) {
+      updateModeChip.textContent = dict.updateChipChecking;
+    } else if (!info || !info.updateAvailable) {
+      updateModeChip.textContent = dict.updateChipUpToDate;
+    } else if (info.updateMode === 'hot-patch') {
+      updateModeChip.classList.add('is-hot');
+      updateModeChip.textContent = dict.updateChipHot(formatPatchSize(info.patch?.size));
+    } else if (info.updateMode === 'full-installer') {
+      updateModeChip.classList.add('is-full');
+      updateModeChip.textContent = dict.updateChipFull;
+    } else {
+      updateModeChip.textContent = dict.updateChipSource;
+    }
+  }
+
+  if (updateStatusDesc) {
+    if (updateCheckingNow) {
+      updateStatusDesc.textContent = dict.updateChecking;
+    } else if (info?.error && !info?.updateAvailable) {
+      updateStatusDesc.textContent = dict.updateDescError(info.error);
+    } else if (!info || !info.updateAvailable) {
+      updateStatusDesc.textContent = dict.updateDescUpToDate(curVer, Boolean(info?.isHotPatched));
+    } else if (info.updateMode === 'hot-patch') {
+      updateStatusDesc.textContent = dict.updateDescHot(info.latestVersion, formatPatchSize(info.patch?.size));
+    } else if (info.updateMode === 'full-installer') {
+      updateStatusDesc.textContent = dict.updateDescFull(info.latestVersion);
+    } else {
+      updateStatusDesc.textContent = dict.updateDescSource(info.latestVersion);
+    }
+  }
+
+  if (updateRollbackBanner) {
+    const rb = info?.lastRollback;
+    if (rb && rb.failedVersion) {
+      updateRollbackBanner.hidden = false;
+      updateRollbackBanner.textContent = dict.updateRollbackNotice(rb.failedVersion, rb.reason || 'boot error');
+    } else {
+      updateRollbackBanner.hidden = true;
+    }
+  }
+
+  if (updateNotesWrap && updateNotesBox) {
+    const cleanNotes = String(info?.notes || '').trim();
+    if (info?.updateAvailable && cleanNotes) {
+      updateNotesWrap.hidden = false;
+      updateNotesBox.textContent = cleanNotes;
+    } else {
+      updateNotesWrap.hidden = true;
+    }
+  }
+
+  if (rollbackUpdateBtn) {
+    rollbackUpdateBtn.hidden = !(info?.isHotPatched && info?.supportsHotUpdate);
+    rollbackUpdateBtn.disabled = updateBusy;
+  }
+
+  if (checkUpdateNowBtn) {
+    checkUpdateNowBtn.disabled = updateCheckingNow || updateBusy;
+    checkUpdateNowBtn.textContent = updateCheckingNow ? dict.updateChecking : dict.updateCheckNow;
+  }
+
+  if (skipUpdateBtn) {
+    skipUpdateBtn.hidden = !(info?.updateAvailable && !updateBusy);
+    skipUpdateBtn.disabled = updateBusy;
+  }
+
+  if (applyUpdateBtn) {
+    if (!info?.updateAvailable) {
+      applyUpdateBtn.hidden = true;
+    } else {
+      applyUpdateBtn.hidden = false;
+      applyUpdateBtn.disabled = updateBusy;
+      if (info.updateMode === 'hot-patch') {
+        applyUpdateBtn.textContent = dict.updateBtnApplyHot;
+      } else if (info.updateMode === 'full-installer') {
+        applyUpdateBtn.textContent = dict.updateBtnDownloadFull;
+      } else {
+        applyUpdateBtn.textContent = dict.updateBtnOpenRelease;
+      }
+    }
+  }
+}
+
+async function fetchUpdateCheck(force = false) {
+  updateCheckingNow = true;
+  if (updateErrorEl) updateErrorEl.hidden = true;
+  renderUpdateUI();
+  try {
+    const res = await fetch('/api/update/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force }),
+    });
+    if (res.ok) {
+      updateInfo = await res.json();
+    }
+  } catch {
+    // offline safe
+  } finally {
+    updateCheckingNow = false;
+    renderUpdateUI();
+  }
+}
+
+async function waitForRestartAndReload(expectedVersion) {
+  const dict = I18N[uiLang] || I18N.en;
+  let sawDown = false;
+  for (let i = 0; i < 65; i++) {
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (res.ok) {
+        const health = await res.json();
+        if ((expectedVersion && health.version === expectedVersion) || sawDown) {
+          if (updateProgressLabel) {
+            updateProgressLabel.textContent = dict.updatePhaseReloading(health.version || expectedVersion || '');
+          }
+          if (updateProgressPct) updateProgressPct.textContent = '100%';
+          if (updateProgressFill) updateProgressFill.style.width = '100%';
+          setTimeout(() => window.location.reload(), 450);
+          return;
+        }
+      }
+    } catch {
+      sawDown = true;
+    }
+  }
+  window.location.reload();
+}
+
+async function runHotUpdateFlow() {
+  if (!updateInfo || updateBusy) return;
+  const dict = I18N[uiLang] || I18N.en;
+
+  if (updateInfo.updateMode !== 'hot-patch') {
+    const targetUrl = updateInfo.installer?.url || updateInfo.releaseUrl;
+    if (targetUrl) window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  updateBusy = true;
+  if (updateErrorEl) updateErrorEl.hidden = true;
+  if (updateProgressWrap) updateProgressWrap.hidden = false;
+  if (updateProgressLabel) updateProgressLabel.textContent = dict.updatePhaseDownloading;
+  if (updateProgressPct) updateProgressPct.textContent = '5%';
+  if (updateProgressFill) updateProgressFill.style.width = '5%';
+  renderUpdateUI();
+
+  const pollTimer = setInterval(async () => {
+    try {
+      const r = await fetch('/api/update/status', { cache: 'no-store' });
+      if (!r.ok) return;
+      const snap = await r.json();
+      const job = snap?.job;
+      if (!job) return;
+      const pct = Math.max(2, Math.min(100, Number(job.percent || 0)));
+      if (updateProgressPct) updateProgressPct.textContent = `${pct}%`;
+      if (updateProgressFill) updateProgressFill.style.width = `${pct}%`;
+      if (updateProgressLabel) {
+        if (job.state === 'downloading') updateProgressLabel.textContent = dict.updatePhaseDownloading;
+        else if (job.state === 'verifying') updateProgressLabel.textContent = dict.updatePhaseVerifying;
+        else if (job.state === 'extracting') updateProgressLabel.textContent = dict.updatePhaseExtracting;
+        else if (job.state === 'ready') updateProgressLabel.textContent = dict.updatePhaseRestarting;
+      }
+    } catch {
+      // server may already be restarting
+    }
+  }, 300);
+
+  try {
+    const res = await fetch('/api/update/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ autoRestart: true }),
+    });
+    const body = await res.json().catch(() => ({}));
+    clearInterval(pollTimer);
+    if (!res.ok) {
+      throw new Error(body?.error || `HTTP ${res.status}`);
+    }
+    if (updateProgressLabel) updateProgressLabel.textContent = dict.updatePhaseRestarting;
+    if (updateProgressPct) updateProgressPct.textContent = '100%';
+    if (updateProgressFill) updateProgressFill.style.width = '100%';
+    await waitForRestartAndReload(body.targetVersion || updateInfo.latestVersion);
+  } catch (err) {
+    clearInterval(pollTimer);
+    updateBusy = false;
+    if (updateProgressWrap) updateProgressWrap.hidden = true;
+    if (updateErrorEl) {
+      updateErrorEl.hidden = false;
+      updateErrorEl.textContent = err?.message || 'Update failed';
+    }
+    renderUpdateUI();
+  }
+}
+
+async function runRollbackFlow() {
+  if (updateBusy) return;
+  const dict = I18N[uiLang] || I18N.en;
+  if (!window.confirm(dict.updateRollbackConfirm)) return;
+
+  updateBusy = true;
+  if (updateErrorEl) updateErrorEl.hidden = true;
+  if (updateProgressWrap) updateProgressWrap.hidden = false;
+  if (updateProgressLabel) updateProgressLabel.textContent = dict.updatePhaseRestarting;
+  if (updateProgressPct) updateProgressPct.textContent = '100%';
+  if (updateProgressFill) updateProgressFill.style.width = '100%';
+  renderUpdateUI();
+
+  try {
+    const res = await fetch('/api/update/rollback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}`);
+    await waitForRestartAndReload(body.bundledVersion || updateInfo?.bundledVersion);
+  } catch (err) {
+    updateBusy = false;
+    if (updateProgressWrap) updateProgressWrap.hidden = true;
+    if (updateErrorEl) {
+      updateErrorEl.hidden = false;
+      updateErrorEl.textContent = err?.message || 'Rollback failed';
+    }
+    renderUpdateUI();
+  }
+}
+
+function initUpdateSystem() {
+  if (!updateBadgeBtn || !updateDialog) return;
+
+  // Mandatory light-dismiss fallback for browsers without <dialog closedby="any"> (e.g., Safari)
+  if (!('closedBy' in HTMLDialogElement.prototype)) {
+    updateDialog.addEventListener('click', (event) => {
+      if (event.target !== updateDialog || updateBusy) return;
+      const rect = updateDialog.getBoundingClientRect();
+      const inside =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!inside) updateDialog.close();
+    });
+  }
+
+  updateBadgeBtn.addEventListener('click', () => {
+    renderUpdateUI();
+    if (!updateDialog.open) updateDialog.showModal();
+    if (!updateInfo || updateInfo.error) fetchUpdateCheck(false);
+  });
+
+  if (closeUpdateBtn) {
+    closeUpdateBtn.addEventListener('click', () => {
+      if (!updateBusy) updateDialog.close();
+    });
+  }
+
+  if (checkUpdateNowBtn) {
+    checkUpdateNowBtn.addEventListener('click', () => fetchUpdateCheck(true));
+  }
+
+  if (skipUpdateBtn) {
+    skipUpdateBtn.addEventListener('click', async () => {
+      if (!updateInfo?.latestVersion) return;
+      try {
+        const res = await fetch('/api/update/skip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ version: updateInfo.latestVersion }),
+        });
+        if (res.ok) updateInfo = await res.json();
+      } catch {
+        // ignore
+      }
+      renderUpdateUI();
+      updateDialog.close();
+    });
+  }
+
+  if (applyUpdateBtn) {
+    applyUpdateBtn.addEventListener('click', () => runHotUpdateFlow());
+  }
+
+  if (rollbackUpdateBtn) {
+    rollbackUpdateBtn.addEventListener('click', () => runRollbackFlow());
+  }
+
+  // Fast initial version read + non-blocking update check
+  fetch('/api/update/status')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((snap) => {
+      if (snap) {
+        updateInfo = snap;
+        renderUpdateUI();
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      setTimeout(() => fetchUpdateCheck(false), 1200);
+    });
+}
 
 init();

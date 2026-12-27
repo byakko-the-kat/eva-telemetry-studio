@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -9,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("EVA Telemetry Studio")]
@@ -16,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("EVA Telemetry Studio")]
 [assembly: AssemblyProduct("EVA Telemetry Studio")]
 [assembly: AssemblyCopyright("MIT License - byakko-the-kat")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyFileVersion("1.2.2.0")]
 
 namespace EvaStudioLauncher
 {
@@ -105,13 +107,20 @@ namespace EvaStudioLauncher
 
     sealed class StudioAppContext : ApplicationContext
     {
+        private const int RuntimeApiVersion = 1;
+        private const int RestartExitCode = 42;
+
         private readonly string _baseDir;
-        private readonly string _appDir;
+        private readonly string _bundledAppDir;
+        private readonly string _bundledVersion;
         private readonly string _nodeExe;
         private readonly string _binDir;
         private readonly string _dataDir;
         private readonly string _cacheDir;
         private readonly string _exportsDir;
+        private readonly string _updatesDir;
+        private readonly string _activeUpdateFile;
+        private readonly string _rollbackFile;
         private readonly string _logFile;
         private readonly string _instanceFile;
         private readonly string _token;
@@ -119,16 +128,20 @@ namespace EvaStudioLauncher
         private readonly string _url;
         private readonly NotifyIcon _tray;
         private readonly IntPtr _jobHandle;
+        private readonly object _lifecycleLock = new object();
+
         private Process _nodeProc;
         private StreamWriter _logWriter;
+        private int _launchGeneration;
         private volatile bool _exiting;
 
         public StudioAppContext(string baseDir)
         {
             _baseDir = baseDir;
-            _appDir = Path.Combine(baseDir, "app");
+            _bundledAppDir = Path.Combine(baseDir, "app");
             _nodeExe = Path.Combine(baseDir, "runtime", "node.exe");
             _binDir = Path.Combine(baseDir, "bin");
+            _bundledVersion = ReadBundledVersion(_bundledAppDir);
 
             string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -141,6 +154,9 @@ namespace EvaStudioLauncher
             _dataDir = Path.Combine(roaming, "EVA Telemetry Studio");
             _cacheDir = Path.Combine(local, "EVA Telemetry Studio");
             _exportsDir = Path.Combine(videos, "EVA Telemetry Studio");
+            _updatesDir = Path.Combine(_dataDir, "updates");
+            _activeUpdateFile = Path.Combine(_updatesDir, "active.json");
+            _rollbackFile = Path.Combine(_updatesDir, "last-rollback.json");
             string logsDir = Path.Combine(_cacheDir, "logs");
             _logFile = Path.Combine(logsDir, "server.log");
             _instanceFile = Path.Combine(_cacheDir, "instance.json");
@@ -148,6 +164,7 @@ namespace EvaStudioLauncher
             Directory.CreateDirectory(_dataDir);
             Directory.CreateDirectory(_cacheDir);
             Directory.CreateDirectory(_exportsDir);
+            Directory.CreateDirectory(_updatesDir);
             Directory.CreateDirectory(logsDir);
 
             _token = GenerateToken();
@@ -172,7 +189,7 @@ namespace EvaStudioLauncher
             };
             _tray.DoubleClick += (s, e) => OpenUrl(_url);
 
-            if (!File.Exists(_nodeExe) || !File.Exists(Path.Combine(_appDir, "server.js")))
+            if (!File.Exists(_nodeExe) || !File.Exists(Path.Combine(_bundledAppDir, "server.js")))
             {
                 MessageBox.Show(
                     "EVA Telemetry Studio files are incomplete.\nMissing runtime/node.exe or app/server.js.\nPlease re-extract the full ZIP archive.",
@@ -184,8 +201,55 @@ namespace EvaStudioLauncher
                 return;
             }
 
-            StartNodeServer();
-            ThreadPool.QueueUserWorkItem(_ => WaitReadyAndOpen());
+            _logWriter = new StreamWriter(_logFile, false, Encoding.UTF8) { AutoFlush = true };
+            ThreadPool.QueueUserWorkItem(_ => BootServer(true, true));
+        }
+
+        private static string ReadBundledVersion(string appDir)
+        {
+            try
+            {
+                string pkgPath = Path.Combine(appDir, "package.json");
+                if (File.Exists(pkgPath))
+                {
+                    var js = new JavaScriptSerializer();
+                    var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(pkgPath, Encoding.UTF8));
+                    object val;
+                    if (dict != null && dict.TryGetValue("version", out val) && val != null)
+                    {
+                        return val.ToString();
+                    }
+                }
+            }
+            catch { }
+            return "1.2.2";
+        }
+
+        private static int[] ParseSemver(string ver)
+        {
+            string s = (ver ?? "").Trim();
+            if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase)) s = s.Substring(1);
+            int dash = s.IndexOf('-');
+            if (dash >= 0) s = s.Substring(0, dash);
+            string[] parts = s.Split('.');
+            int[] nums = new int[3];
+            for (int i = 0; i < 3 && i < parts.Length; i++)
+            {
+                int parsed;
+                if (int.TryParse(parts[i], out parsed)) nums[i] = parsed;
+            }
+            return nums;
+        }
+
+        private static int CompareSemver(string a, string b)
+        {
+            int[] pa = ParseSemver(a);
+            int[] pb = ParseSemver(b);
+            for (int i = 0; i < 3; i++)
+            {
+                if (pa[i] != pb[i]) return pa[i] > pb[i] ? 1 : -1;
+            }
+            return 0;
         }
 
         private static string GenerateToken()
@@ -217,75 +281,219 @@ namespace EvaStudioLauncher
             return chosen;
         }
 
-        private void StartNodeServer()
+        private void RecordRollback(string failedVersion, string reason)
         {
-            _logWriter = new StreamWriter(_logFile, false, Encoding.UTF8) { AutoFlush = true };
-            _logWriter.WriteLine("[Launcher] Starting EVA Telemetry Studio on " + _url);
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = _nodeExe,
-                Arguments = "\"" + Path.Combine(_appDir, "server.js") + "\"",
-                WorkingDirectory = _appDir,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8
-            };
-
-            string origPath = Environment.GetEnvironmentVariable("PATH") ?? "";
-            psi.EnvironmentVariables["PATH"] = _binDir + ";" + Path.Combine(_baseDir, "runtime") + ";" + origPath;
-            psi.EnvironmentVariables["PORT"] = _port.ToString();
-            psi.EnvironmentVariables["EVA_BUNDLED_APP"] = "1";
-            psi.EnvironmentVariables["EVA_DISABLE_PARENT_SCAN"] = "1";
-            psi.EnvironmentVariables["EVA_INSTANCE_TOKEN"] = _token;
-            psi.EnvironmentVariables["EVA_DATA_DIR"] = _dataDir;
-            psi.EnvironmentVariables["EVA_CACHE_DIR"] = _cacheDir;
-            psi.EnvironmentVariables["EVA_EXPORTS_DIR"] = _exportsDir;
-            psi.EnvironmentVariables["EVA_FFMPEG_PATH"] = Path.Combine(_binDir, "ffmpeg.exe");
-            psi.EnvironmentVariables["EVA_FFPROBE_PATH"] = Path.Combine(_binDir, "ffprobe.exe");
-
-            _nodeProc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            _nodeProc.OutputDataReceived += (s, e) => { if (e.Data != null) WriteLog(e.Data); };
-            _nodeProc.ErrorDataReceived += (s, e) => { if (e.Data != null) WriteLog("[ERR] " + e.Data); };
-            _nodeProc.Exited += (s, e) =>
-            {
-                if (!_exiting)
-                {
-                    WriteLog("[Launcher] Server process exited unexpectedly with code " + _nodeProc.ExitCode);
-                }
-            };
-
-            _nodeProc.Start();
-            if (_jobHandle != IntPtr.Zero)
-            {
-                NativeJob.AssignProcessToJobObject(_jobHandle, _nodeProc.Handle);
-            }
-            _nodeProc.BeginOutputReadLine();
-            _nodeProc.BeginErrorReadLine();
-        }
-
-        private void WriteLog(string line)
-        {
+            try { if (File.Exists(_activeUpdateFile)) File.Delete(_activeUpdateFile); } catch { }
             try
             {
-                lock (this)
-                {
-                    if (_logWriter != null) _logWriter.WriteLine(line);
-                }
+                var js = new JavaScriptSerializer();
+                var payload = new Dictionary<string, object>();
+                payload["failedVersion"] = failedVersion ?? "unknown";
+                payload["reason"] = reason ?? "Unknown error";
+                payload["rolledBackAt"] = DateTime.UtcNow.ToString("o");
+                File.WriteAllText(_rollbackFile, js.Serialize(payload), Encoding.UTF8);
             }
             catch { }
+            WriteLog("[Launcher] Rolled back hot-patch v" + (failedVersion ?? "unknown") + ": " + reason);
         }
 
-        private void WaitReadyAndOpen()
+        private void ResolveAppDir(bool allowHotPatch, out string appDir, out bool isHotPatch, out string hotVersion)
         {
-            bool ready = false;
-            for (int i = 0; i < 80; i++)
+            appDir = _bundledAppDir;
+            isHotPatch = false;
+            hotVersion = null;
+
+            if (!allowHotPatch || !File.Exists(_activeUpdateFile)) return;
+
+            try
             {
-                if (_exiting || (_nodeProc != null && _nodeProc.HasExited)) break;
+                var js = new JavaScriptSerializer();
+                var dict = js.Deserialize<Dictionary<string, object>>(File.ReadAllText(_activeUpdateFile, Encoding.UTF8));
+                if (dict == null) return;
+
+                object vObj, dObj, apiObj, pvObj, attObj;
+                if (!dict.TryGetValue("version", out vObj) || !dict.TryGetValue("dir", out dObj)) return;
+                string ver = vObj != null ? vObj.ToString() : "";
+                string dir = dObj != null ? dObj.ToString() : "";
+                if (string.IsNullOrEmpty(ver) || string.IsNullOrEmpty(dir)) return;
+
+                int runtimeApi = RuntimeApiVersion;
+                if (dict.TryGetValue("runtimeApi", out apiObj) && apiObj != null)
+                {
+                    int.TryParse(apiObj.ToString(), out runtimeApi);
+                }
+                if (runtimeApi != RuntimeApiVersion)
+                {
+                    WriteLog("[Launcher] Ignoring hot-patch v" + ver + ": runtimeApi " + runtimeApi + " != " + RuntimeApiVersion);
+                    return;
+                }
+
+                // If user manually installed a newer or equal full portable ZIP, ignore stale hot-patch
+                if (CompareSemver(ver, _bundledVersion) <= 0)
+                {
+                    try { File.Delete(_activeUpdateFile); } catch { }
+                    WriteLog("[Launcher] Bundled v" + _bundledVersion + " >= hot-patch v" + ver + "; using bundled app.");
+                    return;
+                }
+
+                if (!File.Exists(Path.Combine(dir, "server.js")))
+                {
+                    RecordRollback(ver, "Missing server.js in hot-patch directory");
+                    return;
+                }
+
+                bool pendingVerify = false;
+                if (dict.TryGetValue("pendingVerify", out pvObj) && pvObj is bool)
+                {
+                    pendingVerify = (bool)pvObj;
+                }
+                int attempts = 0;
+                if (dict.TryGetValue("attempts", out attObj) && attObj != null)
+                {
+                    int.TryParse(attObj.ToString(), out attempts);
+                }
+
+                if (pendingVerify && attempts >= 1)
+                {
+                    RecordRollback(ver, "Previous boot failed before health confirmation");
+                    return;
+                }
+
+                if (pendingVerify)
+                {
+                    dict["attempts"] = attempts + 1;
+                    try
+                    {
+                        File.WriteAllText(_activeUpdateFile, js.Serialize(dict), Encoding.UTF8);
+                    }
+                    catch { }
+                }
+
+                appDir = dir;
+                isHotPatch = true;
+                hotVersion = ver;
+            }
+            catch (Exception ex)
+            {
+                WriteLog("[Launcher] Error reading active.json, falling back to bundled app: " + ex.Message);
+            }
+        }
+
+        private void BootServer(bool openBrowserWhenReady, bool allowHotPatch)
+        {
+            if (_exiting) return;
+
+            string appDir;
+            bool isHotPatch;
+            string hotVersion;
+            int myGen;
+            Process proc;
+
+            lock (_lifecycleLock)
+            {
+                if (_exiting) return;
+                ResolveAppDir(allowHotPatch, out appDir, out isHotPatch, out hotVersion);
+                _launchGeneration++;
+                myGen = _launchGeneration;
+
+                WriteLog("[Launcher] Booting " + (isHotPatch ? ("hot-patch v" + hotVersion) : ("bundled v" + _bundledVersion)) + " on " + _url);
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = _nodeExe,
+                    Arguments = "\"" + Path.Combine(appDir, "server.js") + "\"",
+                    WorkingDirectory = appDir,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    RedirectStandardInput = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8
+                };
+
+                string origPath = Environment.GetEnvironmentVariable("PATH") ?? "";
+                psi.EnvironmentVariables["PATH"] = _binDir + ";" + Path.Combine(_baseDir, "runtime") + ";" + origPath;
+                psi.EnvironmentVariables["PORT"] = _port.ToString();
+                psi.EnvironmentVariables["EVA_BUNDLED_APP"] = "1";
+                psi.EnvironmentVariables["EVA_BUNDLED_APP_DIR"] = _bundledAppDir;
+                psi.EnvironmentVariables["EVA_BUNDLED_VERSION"] = _bundledVersion;
+                psi.EnvironmentVariables["EVA_RUNTIME_API"] = RuntimeApiVersion.ToString();
+                psi.EnvironmentVariables["EVA_HOT_UPDATE_ACTIVE"] = isHotPatch ? "1" : "0";
+                psi.EnvironmentVariables["EVA_SUPPORTS_RESTART"] = "1";
+                psi.EnvironmentVariables["EVA_DISABLE_PARENT_SCAN"] = "1";
+                psi.EnvironmentVariables["EVA_INSTANCE_TOKEN"] = _token;
+                psi.EnvironmentVariables["EVA_DATA_DIR"] = _dataDir;
+                psi.EnvironmentVariables["EVA_CACHE_DIR"] = _cacheDir;
+                psi.EnvironmentVariables["EVA_EXPORTS_DIR"] = _exportsDir;
+                psi.EnvironmentVariables["EVA_FFMPEG_PATH"] = Path.Combine(_binDir, "ffmpeg.exe");
+                psi.EnvironmentVariables["EVA_FFPROBE_PATH"] = Path.Combine(_binDir, "ffprobe.exe");
+
+                proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+                proc.OutputDataReceived += (s, e) => { if (e.Data != null) WriteLog(e.Data); };
+                proc.ErrorDataReceived += (s, e) => { if (e.Data != null) WriteLog("[ERR] " + e.Data); };
+                proc.Exited += (s, e) =>
+                {
+                    if (_exiting) return;
+                    int exitCode = -1;
+                    try { exitCode = proc.ExitCode; } catch { }
+                    if (exitCode == RestartExitCode)
+                    {
+                        WriteLog("[Launcher] In-place restart requested (exit code 42). Relaunching...");
+                        ThreadPool.QueueUserWorkItem(_ =>
+                        {
+                            Thread.Sleep(250);
+                            if (!_exiting && myGen == _launchGeneration)
+                            {
+                                BootServer(false, true);
+                            }
+                        });
+                    }
+                    else
+                    {
+                        WriteLog("[Launcher] Server process exited with code " + exitCode);
+                    }
+                };
+
+                try
+                {
+                    proc.Start();
+                    if (_jobHandle != IntPtr.Zero)
+                    {
+                        NativeJob.AssignProcessToJobObject(_jobHandle, proc.Handle);
+                    }
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
+                    _nodeProc = proc;
+                }
+                catch (Exception ex)
+                {
+                    WriteLog("[Launcher] Failed to spawn node.exe: " + ex.Message);
+                    if (isHotPatch)
+                    {
+                        RecordRollback(hotVersion, "Failed to spawn hot-patch process: " + ex.Message);
+                        ThreadPool.QueueUserWorkItem(_ => BootServer(openBrowserWhenReady, false));
+                        return;
+                    }
+                    MessageBox.Show(
+                        "EVA Telemetry Studio failed to start.\nCheck log: " + _logFile,
+                        "EVA Telemetry Studio",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                    ShutdownAndExit();
+                    return;
+                }
+            }
+
+            // Wait for /api/health outside the lifecycle lock
+            int maxChecks = isHotPatch ? 52 : 80;
+            bool ready = false;
+            for (int i = 0; i < maxChecks; i++)
+            {
+                if (_exiting || myGen != _launchGeneration) return;
+                bool hasExited = false;
+                try { hasExited = proc.HasExited; } catch { hasExited = true; }
+                if (hasExited) break;
                 if (CheckHealth(_url, _token))
                 {
                     ready = true;
@@ -301,22 +509,47 @@ namespace EvaStudioLauncher
                     File.WriteAllText(_instanceFile, "{\"port\":" + _port + ",\"token\":\"" + _token + "\"}", Encoding.UTF8);
                 }
                 catch { }
-                OpenUrl(_url);
-                try
+                if (openBrowserWhenReady)
                 {
-                    _tray.ShowBalloonTip(2500, "EVA Telemetry Studio", "Running at " + _url + " — right-click tray icon to quit.", ToolTipIcon.Info);
+                    OpenUrl(_url);
+                    try
+                    {
+                        _tray.ShowBalloonTip(2500, "EVA Telemetry Studio", "Running at " + _url + " — right-click tray icon to quit.", ToolTipIcon.Info);
+                    }
+                    catch { }
                 }
-                catch { }
             }
-            else if (!_exiting)
+            else if (!_exiting && myGen == _launchGeneration)
             {
-                MessageBox.Show(
-                    "EVA Telemetry Studio failed to start.\nCheck log: " + _logFile,
-                    "EVA Telemetry Studio",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
-                ShutdownAndExit();
+                if (isHotPatch)
+                {
+                    try { if (!proc.HasExited) proc.Kill(); } catch { }
+                    RecordRollback(hotVersion, "Hot-patched server failed health check within timeout");
+                    Thread.Sleep(250);
+                    BootServer(openBrowserWhenReady, false);
+                }
+                else
+                {
+                    MessageBox.Show(
+                        "EVA Telemetry Studio failed to start.\nCheck log: " + _logFile,
+                        "EVA Telemetry Studio",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                    ShutdownAndExit();
+                }
             }
+        }
+
+        private void WriteLog(string line)
+        {
+            try
+            {
+                lock (this)
+                {
+                    if (_logWriter != null) _logWriter.WriteLine(line);
+                }
+            }
+            catch { }
         }
 
         public static bool CheckHealth(string baseUrl, string expectedToken)
