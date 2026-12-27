@@ -1,0 +1,35 @@
+{
+  "lastCheckedAt": "2026-12-27T02:37:37.132Z",
+  "lastManifest": {
+    "schemaVersion": 1,
+    "version": "1.2.2",
+    "tag": "v1.2.2",
+    "publishedAt": "2026-12-27T02:24:45.379Z",
+    "minRuntimeApi": 1,
+    "releaseUrl": "https://github.com/byakko-the-kat/eva-telemetry-studio/releases/tag/v1.2.2",
+    "notes": "EVA Telemetry Studio v1.2.2 — includes built-in hot-update engine, automatic rollback protection, and latest HUD/Studio improvements.",
+    "patch": {
+      "file": "EVA-Telemetry-Studio-v1.2.2-AppPatch.zip",
+      "url": "https://github.com/byakko-the-kat/eva-telemetry-studio/releases/download/v1.2.2/EVA-Telemetry-Studio-v1.2.2-AppPatch.zip",
+      "sha256": "f50bcb500e2820bfb794a43bc50141a2b58f72051243c80f02a21280d49e4ec3",
+      "size": 368866
+    },
+    "installers": {
+      "win32-x64": {
+        "file": "EVA-Telemetry-Studio-v1.2.2-Windows-x64.zip",
+        "url": "https://github.com/byakko-the-kat/eva-telemetry-studio/releases/download/v1.2.2/EVA-Telemetry-Studio-v1.2.2-Windows-x64.zip",
+        "size": 198913956
+      },
+      "darwin-arm64": {
+        "file": "EVA-Telemetry-Studio-v1.2.2-macOS-AppleSilicon.dmg",
+        "url": "https://github.com/byakko-the-kat/eva-telemetry-studio/releases/download/v1.2.2/EVA-Telemetry-Studio-v1.2.2-macOS-AppleSilicon.dmg",
+        "size": 135818108
+      },
+      "darwin-x64": {
+        "file": "EVA-Telemetry-Studio-v1.2.2-macOS-Intel.dmg",
+        "url": "https://github.com/byakko-the-kat/eva-telemetry-studio/releases/download/v1.2.2/EVA-Telemetry-Studio-v1.2.2-macOS-Intel.dmg",
+        "size": 153562799
+      }
+    }
+  }
+}

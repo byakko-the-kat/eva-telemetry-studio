@@ -171,6 +171,8 @@ const codecSelect = document.getElementById('codecSelect');
 const fpsModeSelect = document.getElementById('fpsModeSelect');
 const outputNameInput = document.getElementById('outputNameInput');
 const exportsDirInput = document.getElementById('exportsDirInput');
+const exportsDirParent = document.getElementById('exportsDirParent');
+const exportsDirLeaf = document.getElementById('exportsDirLeaf');
 const pickExportsDirBtn = document.getElementById('pickExportsDirBtn');
 const openExportsDirBtn = document.getElementById('openExportsDirBtn');
 const resetExportsDirBtn = document.getElementById('resetExportsDirBtn');
@@ -4427,14 +4429,37 @@ function formatExportsDirDisplay(fullPath) {
   return fullPath;
 }
 
+function splitExportsDirDisplay(fullPath) {
+  if (!fullPath) return { parent: '', leaf: '' };
+  const compact = formatExportsDirDisplay(fullPath).replace(/[\\/]+$/, '');
+  const sep = compact.includes('\\') && !compact.includes('/') ? '\\' : '/';
+  const parts = compact.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 1) return { parent: '', leaf: compact || fullPath };
+  const leaf = parts[parts.length - 1];
+  const parentParts = parts.slice(0, -1);
+  // Keep at most the root (~ or drive) + immediate parent so the actual target folder name is ALWAYS crystal clear!
+  const shortParent =
+    parentParts.length > 2
+      ? `${parentParts[0]}${sep}…${sep}${parentParts[parentParts.length - 1]}${sep}`
+      : `${parentParts.join(sep)}${sep}`;
+  return { parent: shortParent, leaf };
+}
+
 function syncExportsDirUI(next = {}) {
   activeExportsDirState = { ...activeExportsDirState, ...next };
+  const hasNative = activeExportsDirState.nativePicker !== false;
+  if (pickExportsDirBtn) {
+    pickExportsDirBtn.hidden = !hasNative;
+    pickExportsDirBtn.title = activeExportsDirState.exportsDir || '';
+  }
+  if (exportsDirParent && exportsDirLeaf) {
+    const { parent, leaf } = splitExportsDirDisplay(activeExportsDirState.exportsDir);
+    exportsDirParent.textContent = parent;
+    exportsDirLeaf.textContent = leaf;
+  }
   if (exportsDirInput) {
-    const useReadOnly = activeExportsDirState.nativePicker !== false;
-    exportsDirInput.readOnly = useReadOnly;
-    exportsDirInput.value = useReadOnly
-      ? formatExportsDirDisplay(activeExportsDirState.exportsDir)
-      : (activeExportsDirState.exportsDir || '');
+    exportsDirInput.hidden = hasNative;
+    exportsDirInput.value = activeExportsDirState.exportsDir || '';
     exportsDirInput.title = activeExportsDirState.exportsDir || '';
   }
   if (resetExportsDirBtn) {
@@ -4443,8 +4468,10 @@ function syncExportsDirUI(next = {}) {
 }
 
 async function chooseExportsDirNative() {
-  if (!pickExportsDirBtn) return;
+  if (!pickExportsDirBtn || pickExportsDirBtn.disabled) return;
   pickExportsDirBtn.disabled = true;
+  pickExportsDirBtn.classList.add('is-loading');
+  pickExportsDirBtn.setAttribute('aria-busy', 'true');
   try {
     const res = await fetch('/api/settings/exports-dir/pick', {
       method: 'POST',
@@ -4461,6 +4488,8 @@ async function chooseExportsDirNative() {
     showFooterToast(err.message || t().toastOpFail);
   } finally {
     pickExportsDirBtn.disabled = false;
+    pickExportsDirBtn.classList.remove('is-loading');
+    pickExportsDirBtn.removeAttribute('aria-busy');
   }
 }
 
@@ -4469,11 +4498,7 @@ if (pickExportsDirBtn) {
 }
 
 if (exportsDirInput) {
-  exportsDirInput.addEventListener('click', () => {
-    if (exportsDirInput.readOnly) chooseExportsDirNative();
-  });
   exportsDirInput.addEventListener('change', async () => {
-    if (exportsDirInput.readOnly) return;
     const raw = exportsDirInput.value.trim();
     try {
       const res = await fetch('/api/settings/exports-dir', {
@@ -4498,6 +4523,11 @@ if (exportsDirInput) {
 
 if (openExportsDirBtn) {
   openExportsDirBtn.addEventListener('click', async () => {
+    if (openExportsDirBtn.disabled) return;
+    openExportsDirBtn.disabled = true;
+    openExportsDirBtn.classList.add('is-loading');
+    openExportsDirBtn.setAttribute('aria-busy', 'true');
+    const startedAt = performance.now();
     try {
       const res = await fetch('/api/settings/exports-dir/open', {
         method: 'POST',
@@ -4508,8 +4538,16 @@ if (openExportsDirBtn) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Cannot open folder');
       }
+      const elapsed = performance.now() - startedAt;
+      if (elapsed < 320) {
+        await new Promise((r) => setTimeout(r, 320 - elapsed));
+      }
     } catch (err) {
       showFooterToast(err.message || t().toastOpFail);
+    } finally {
+      openExportsDirBtn.disabled = false;
+      openExportsDirBtn.classList.remove('is-loading');
+      openExportsDirBtn.removeAttribute('aria-busy');
     }
   });
 }

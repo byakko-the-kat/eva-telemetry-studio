@@ -97,15 +97,38 @@ export const BASE_THEME = {
 
 const resolvedThemeCache = new WeakMap();
 
+function sanitizeFontStack(raw, fallback) {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw.trim().replace(/,+\s*$/, '').trim();
+  if (!cleaned) return fallback;
+  if (!/\b(serif|sans-serif|monospace)\s*$/i.test(cleaned)) {
+    const generic = /\bmonospace\b/i.test(fallback)
+      ? 'monospace'
+      : /\bserif\b/i.test(fallback) && !/\bsans-serif\b/i.test(fallback)
+        ? 'serif'
+        : 'sans-serif';
+    return `${cleaned}, ${generic}`;
+  }
+  return cleaned;
+}
+
 export function resolveTheme(themeObj) {
   if (!themeObj) return BASE_THEME;
   const cached = resolvedThemeCache.get(themeObj);
   if (cached) return cached;
+  const rawTyp = { ...BASE_THEME.typography, ...(themeObj.typography || {}) };
   const resolved = {
     ...BASE_THEME,
     ...themeObj,
     palette: { ...BASE_THEME.palette, ...(themeObj.palette || {}) },
-    typography: { ...BASE_THEME.typography, ...(themeObj.typography || {}) },
+    typography: {
+      ...rawTyp,
+      kanjiFont: sanitizeFontStack(rawTyp.kanjiFont, BASE_THEME.typography.kanjiFont),
+      numericFont: sanitizeFontStack(rawTyp.numericFont, BASE_THEME.typography.numericFont),
+      monoFont: sanitizeFontStack(rawTyp.monoFont, BASE_THEME.typography.monoFont),
+      gearFont: rawTyp.gearFont ? sanitizeFontStack(rawTyp.gearFont, BASE_THEME.typography.numericFont) : null,
+      labelFont: rawTyp.labelFont ? sanitizeFontStack(rawTyp.labelFont, BASE_THEME.typography.numericFont) : null,
+    },
     chrome: { ...BASE_THEME.chrome, ...(themeObj.chrome || {}) },
     motion: {
       ...BASE_THEME.motion,
@@ -899,36 +922,25 @@ export class EvaHudRenderer {
    */
   renderNewRecordCelebrationFx(ctx, frame, theme, hold, motion, pDepth, isVertical = false, config = null) {
     if (!hold || !hold.isNewBest) return;
+    if (config && config.showMap === false) return;
     const age = hold.ageSec;
     if (age < 0 || age >= 3.95) return;
 
     const W = isVertical ? 1080 : 1920;
     const gs = theme.chrome.glowStrength ?? 1.0;
-    const vt = this._visorT || 0;
-    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
 
-    // Anchor 3D emission origin directly onto the exact Lap Timer 7-segment box!
+    // Single source of truth: read exact Lap Timer 7-segment bounding box & inward shoot direction
+    // from the same geometry resolvers used to render the Lap Timer itself (0px drift across ALL themes & layouts!).
     let boxX, boxY, boxW, boxH, emitDir;
     if (isVertical) {
-      const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
-      const fullW = 1080 - sidePad * 2;
-      const topY = Math.round(174 - vt * 6 + m.topY);
-      const mapW = Math.round(fullW * 0.38);
-      boxX = sidePad + mapW + 24;
-      boxY = topY + 96;
-      boxW = fullW - mapW - 38;
-      boxH = 82;
-      emitDir = -1;
+      const vLay = this.getVerticalTopLayout(theme, config);
+      if (!vLay.timerBoxRect) return;
+      ({ x: boxX, y: boxY, w: boxW, h: boxH } = vLay.timerBoxRect);
+      emitDir = vLay.emitDir;
     } else {
-      const mapRect = this.getModuleRect16x9('map', config);
-      const tx = mapRect.x + 16 + 216 + 20;
-      const ty = mapRect.y + 44 + 2;
-      boxX = tx - 10;
-      boxY = ty + 24;
-      boxW = mapRect.x + mapRect.w - 12 - boxX;
-      boxH = 72;
-      // Shoot main canopy beam inward across the windshield (leftward in LHD, rightward in RHD!)
-      emitDir = mapRect.pos === 'left' ? 1 : -1;
+      const hLay = this.getMapTimingLayout16x9(config);
+      ({ x: boxX, y: boxY, w: boxW, h: boxH } = hLay.timerBoxRect);
+      emitDir = hLay.emitDir;
     }
 
     const ox = boxX + boxW * 0.5;
@@ -948,28 +960,28 @@ export class EvaHudRenderer {
         const env = Math.sin(Math.min(1, p * 1.15) * Math.PI) * (1 - p * 0.35) * wv.strength;
         if (env <= 0.01) continue;
 
-        // Perspective projection: as the frame flies toward the driver's visor (z > 0),
-        // it scales up AND shifts subtly away from screen center + downward with 3D yaw shear!
+        // Perspective projection: gentle 3D Z-pop toward the driver's visor without flying off the screen edge!
         const cxScreen = W * 0.5;
         const cyScreen = isVertical ? 960 : 540;
-        const perspShiftX = (ox - cxScreen) * ease * 0.22 + motion.dx * 0.35 * ease;
-        const perspShiftY = (oy - cyScreen) * ease * 0.16 + ease * 26 + motion.dy * 0.35 * ease;
+        const shiftFactorX = isVertical ? 0.08 : 0.045;
+        const perspShiftX = (ox - cxScreen) * ease * shiftFactorX + motion.dx * 0.25 * ease;
+        const perspShiftY = (oy - cyScreen) * ease * 0.08 + ease * 18 + motion.dy * 0.25 * ease;
 
         // Draw 2 nested 3D Z-planes (front primary laser ring + trailing ghost plane)
         const rings = [
-          { prog: ease, alpha: env * 0.94, lw: 3.0, fillA: 0.14 },
-          { prog: Math.max(0, ease - 0.18), alpha: env * 0.45, lw: 1.5, fillA: 0.05 },
+          { prog: ease, alpha: env * 0.94, lw: 2.8, fillA: 0.08 },
+          { prog: Math.max(0, ease - 0.18), alpha: env * 0.44, lw: 1.5, fillA: 0.03 },
         ];
 
         for (const rg of rings) {
           if (rg.prog <= 0.01) continue;
-          const scX = 1 + rg.prog * 0.72;
-          const scY = 1 + rg.prog * 1.15;
+          const scX = 1 + rg.prog * (isVertical ? 0.44 : 0.42);
+          const scY = 1 + rg.prog * 0.85;
           const shiftX = perspShiftX * (rg.prog / Math.max(0.01, ease));
           const shiftY = perspShiftY * (rg.prog / Math.max(0.01, ease));
           const rw = boxW * scX;
           const rh = boxH * scY;
-          const rx = ox + shiftX - rw * 0.5;
+          const rx = Math.max(16, Math.min(W - rw - 16, ox + shiftX - rw * 0.5));
           const ry = oy + shiftY - rh * 0.5;
           // Subtle 3D trapezoidal perspective tilt (outer edge stretches taller toward viewer)
           const outerTilt = rg.prog * 14;
@@ -989,7 +1001,7 @@ export class EvaHudRenderer {
 
           ctx.save();
           // 3D Volumetric Frustum Light-Sheets connecting the Timer box corners to the projected Z-frame!
-          if (rg.fillA > 0.08) {
+          if (rg.fillA > 0.05) {
             const frustumFaces = [
               [bTL, bTR, pTR, pTL],
               [bBL, bBR, pBR, pBL],
@@ -1046,70 +1058,71 @@ export class EvaHudRenderer {
           ctx.restore();
         }
 
-        // 2. PERSPECTIVE TAPERED OPTICAL LASER BEAMS SHOOTING OUT FROM THE TIMER MODULE!
-        const mainLen = (isVertical ? 680 : 1220) * Math.min(1, ease * 1.18);
-        const sideLen = (isVertical ? 180 : 340) * Math.min(1, ease * 1.25);
-        const mainEndX = ox + emitDir * mainLen;
-        const sideEndX = ox - emitDir * sideLen;
-        // Slight 3D visor-arc downward perspective slope as the beam travels across the curved windshield
-        const mainEndY = oy + ease * (isVertical ? 42 : 58);
-        const sideEndY = oy - ease * 14;
+        // 2. EDGE-EMITTED OPTICAL LASER BEAMS (launch strictly from the timer's outer edge — NEVER cross over the digits!)
+        const edgeX = emitDir < 0 ? boxX : boxX + boxW;
+        const farEdgeX = emitDir < 0 ? boxX + boxW : boxX;
+        const mainLen = (isVertical ? 540 : 1080) * Math.min(1, ease * 1.18);
+        const sideLen = (isVertical ? 90 : 180) * Math.min(1, ease * 1.25);
+        const mainEndX = edgeX + emitDir * mainLen;
+        const sideEndX = farEdgeX - emitDir * sideLen;
+        const mainEndY = oy + ease * (isVertical ? 36 : 52);
+        const sideEndY = oy - ease * 10;
 
         ctx.save();
-        ctx.globalAlpha = env * 0.95;
+        ctx.globalAlpha = env * 0.92;
 
-        // Tapered translucent purple plasma cone shooting from the timer box across the upper visor
-        const beamGrad = ctx.createLinearGradient(ox, oy, mainEndX, mainEndY);
-        beamGrad.addColorStop(0, 'rgba(255, 240, 255, 0.85)');
-        beamGrad.addColorStop(0.18, 'rgba(216, 124, 255, 0.65)');
-        beamGrad.addColorStop(0.62, 'rgba(186, 85, 255, 0.24)');
+        // Tapered translucent purple plasma cone shooting outward from the timer's leading edge
+        const beamGrad = ctx.createLinearGradient(edgeX, oy, mainEndX, mainEndY);
+        beamGrad.addColorStop(0, 'rgba(255, 240, 255, 0.78)');
+        beamGrad.addColorStop(0.18, 'rgba(216, 124, 255, 0.56)');
+        beamGrad.addColorStop(0.62, 'rgba(186, 85, 255, 0.20)');
         beamGrad.addColorStop(1, 'rgba(186, 85, 255, 0)');
         ctx.fillStyle = beamGrad;
         ctx.beginPath();
-        ctx.moveTo(ox, oy - 3.5);
-        ctx.lineTo(mainEndX, mainEndY - 22 * ease);
-        ctx.lineTo(mainEndX, mainEndY + 22 * ease);
-        ctx.lineTo(ox, oy + 3.5);
+        ctx.moveTo(edgeX, oy - 3.5);
+        ctx.lineTo(mainEndX, mainEndY - 20 * ease);
+        ctx.lineTo(mainEndX, mainEndY + 20 * ease);
+        ctx.lineTo(edgeX, oy + 3.5);
         ctx.closePath();
         ctx.fill();
 
-        // Razor-sharp core laser ray from timer origin outward in both directions
-        const coreGrad = ctx.createLinearGradient(sideEndX, sideEndY, mainEndX, mainEndY);
-        coreGrad.addColorStop(0, 'rgba(216, 124, 255, 0)');
+        // Razor-sharp core laser ray from the leading edge outward (digits stay 100% unobstructed!)
+        const coreGrad = ctx.createLinearGradient(edgeX, oy, mainEndX, mainEndY);
+        coreGrad.addColorStop(0, '#FFFFFF');
         coreGrad.addColorStop(0.22, '#E7AFFF');
-        coreGrad.addColorStop(0.35, '#FFFFFF');
-        coreGrad.addColorStop(0.75, '#D87CFF');
+        coreGrad.addColorStop(0.72, '#D87CFF');
         coreGrad.addColorStop(1, 'rgba(216, 124, 255, 0)');
         ctx.strokeStyle = coreGrad;
         ctx.shadowColor = '#D46CFF';
-        ctx.shadowBlur = 18 * gs;
-        ctx.lineWidth = 3.4;
+        ctx.shadowBlur = 16 * gs;
+        ctx.lineWidth = 3.0;
         ctx.beginPath();
-        ctx.moveTo(sideEndX, sideEndY);
-        ctx.lineTo(ox, oy);
+        ctx.moveTo(edgeX, oy);
         ctx.lineTo(mainEndX, mainEndY);
         ctx.stroke();
 
-        // Secondary crisp white filament right along the center axis
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-        ctx.lineWidth = 1.4;
+        // Subtle counter-beam exiting the far outer edge (also outside the digits!)
+        const backGrad = ctx.createLinearGradient(farEdgeX, oy, sideEndX, sideEndY);
+        backGrad.addColorStop(0, 'rgba(235, 195, 255, 0.75)');
+        backGrad.addColorStop(1, 'rgba(216, 124, 255, 0)');
+        ctx.strokeStyle = backGrad;
+        ctx.lineWidth = 2.0;
         ctx.beginPath();
-        ctx.moveTo(ox - emitDir * sideLen * 0.55, oy - ease * 6);
-        ctx.lineTo(ox, oy);
-        ctx.lineTo(ox + emitDir * mainLen * 0.72, oy + ease * (isVertical ? 30 : 42));
+        ctx.moveTo(farEdgeX, oy);
+        ctx.lineTo(sideEndX, sideEndY);
         ctx.stroke();
 
-        // Two diagonal 3D perspective wing rays radiating from the timer's outer corners
+        // Two diagonal 3D perspective wing rays radiating from the leading edge's top & bottom corners
         const diagRays = [
-          { sx: ox, sy: boxY, ex: ox + emitDir * mainLen * 0.58, ey: boxY - 96 * ease },
-          { sx: ox, sy: boxY + boxH, ex: ox + emitDir * mainLen * 0.64, ey: boxY + boxH + 175 * ease },
+          { sx: edgeX, sy: boxY, ex: edgeX + emitDir * mainLen * 0.56, ey: boxY - 88 * ease },
+          { sx: edgeX, sy: boxY + boxH, ex: edgeX + emitDir * mainLen * 0.62, ey: boxY + boxH + 155 * ease },
         ];
         ctx.lineWidth = 1.8;
         ctx.shadowBlur = 12 * gs;
         for (const r of diagRays) {
           const rg2 = ctx.createLinearGradient(r.sx, r.sy, r.ex, r.ey);
           rg2.addColorStop(0, 'rgba(246, 212, 255, 0.72)');
-          rg2.addColorStop(0.55, 'rgba(216, 124, 255, 0.30)');
+          rg2.addColorStop(0.55, 'rgba(216, 124, 255, 0.28)');
           rg2.addColorStop(1, 'rgba(216, 124, 255, 0)');
           ctx.strokeStyle = rg2;
           ctx.beginPath();
@@ -1118,18 +1131,17 @@ export class EvaHudRenderer {
           ctx.stroke();
         }
 
-        // Soft radial optical anamorphic flare at the timer's laser emitter edge (zero hard polygon edges!)
-        const flareX = ox + emitDir * (boxW * 0.48);
-        const flareR = 26 + (1 - ease) * 32;
-        const flareGrad = ctx.createRadialGradient(flareX, oy, 0, flareX, oy, flareR);
-        flareGrad.addColorStop(0, 'rgba(255, 255, 255, 0.90)');
-        flareGrad.addColorStop(0.28, 'rgba(235, 185, 255, 0.55)');
-        flareGrad.addColorStop(0.65, 'rgba(200, 92, 255, 0.16)');
+        // Soft radial optical anamorphic flare pinned cleanly on the leading edge (never covering a digit!)
+        const flareR = 24 + (1 - ease) * 28;
+        const flareGrad = ctx.createRadialGradient(edgeX, oy, 0, edgeX, oy, flareR);
+        flareGrad.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
+        flareGrad.addColorStop(0.28, 'rgba(235, 185, 255, 0.50)');
+        flareGrad.addColorStop(0.65, 'rgba(200, 92, 255, 0.14)');
         flareGrad.addColorStop(1, 'rgba(200, 92, 255, 0)');
         ctx.shadowBlur = 0;
         ctx.fillStyle = flareGrad;
         ctx.beginPath();
-        ctx.arc(flareX, oy, flareR, 0, Math.PI * 2);
+        ctx.arc(edgeX, oy, flareR, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -1760,9 +1772,6 @@ export class EvaHudRenderer {
       this.renderHardBrakingFx(ctx, frame, theme, brkEff16, flashOn, motion, pDepth, hl);
     }
     const showLapHold16 = config.lapHoldFx !== false;
-    if (showLapHold16 && frame.lapHold && frame.lapHold.isNewBest && frame.lapHold.ageSec < 3.95) {
-      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, false, config);
-    }
     if (bootT < 1.25) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
         this.renderBootSequenceBanner(ctx, bootT, theme);
@@ -1841,6 +1850,11 @@ export class EvaHudRenderer {
       });
     }
 
+    // PLANE 3 (Closest Foreground Optical Depth): 3D PB Spatial Laser projecting IN FRONT of HUD panels toward viewer
+    if (showLapHold16 && frame.lapHold && frame.lapHold.isNewBest && frame.lapHold.ageSec < 3.95) {
+      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, false, config);
+    }
+
     // PB MAGI Outro Card (plays smoothly during final 3.2s of exported clips, or via UI preview toggle!)
     if (outroEnv > 0.005) {
       this.withParallaxLayer(ctx, motion, pDepth.mid * 0.55, () => {
@@ -1849,6 +1863,124 @@ export class EvaHudRenderer {
     }
 
     ctx.restore();
+  }
+
+  /**
+   * Single source of truth for 16:9 Tactical Map + Lap Timer geometry (shared by renderer & PB laser!).
+   */
+  getMapTimingLayout16x9(config) {
+    const panel = this.getModuleRect16x9('map', config);
+    const { x, y, w, h, pos } = panel;
+    const mapRect = { x: x + 16, y: y + 52, w: 266, h: 212 };
+    const tx = mapRect.x + mapRect.w + 20;
+    const ty = mapRect.y + 2;
+    const scrimX = tx - 14;
+    const scrimY = ty - 2;
+    const scrimRect = { x: scrimX, y: scrimY, w: x + w - 10 - scrimX, h: 222 };
+    const timerBoxRect = { x: tx - 8, y: ty + 24, w: x + w - 14 - (tx - 8), h: 72 };
+    const emitDir = pos === 'left' ? 1 : -1;
+    return { panel, mapRect, tx, ty, scrimRect, timerBoxRect, emitDir };
+  }
+
+  /**
+   * Single source of truth for 9:16 Vertical Top Deck geometry across all 4 layout archetypes
+   * (`entry-plug`, `sniper-dual`, `monolith-editorial`, `motorsport-cluster`) — shared by
+   * deck compositing, rendering, Emergency Banner positioning, and 3D PB Laser emission!
+   */
+  getVerticalTopLayout(theme, config) {
+    const vt = this._visorT || 0;
+    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
+    const vLayout = theme?.chrome?.verticalLayout || 'entry-plug';
+    const isPillar = theme?.chrome?.magiShape === 'pillar';
+    const showMagi = config?.showMagi !== false;
+    const showMap = config?.showMap !== false;
+
+    const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
+    const x = sidePad;
+    const w = 1080 - sidePad * 2;
+    const y = Math.round(174 - vt * 6 + m.topY);
+    const splitGap = 16;
+
+    let vitalsRect = null;
+    let mapRect = null;
+    let timingRect = null;
+    let curY = y + 74;
+
+    if (vLayout === 'monolith-editorial' && isPillar) {
+      // SEELE: 3 tall obsidian monolith pillars FIRST across top, then Map + Timing below!
+      if (showMagi) {
+        vitalsRect = { x, y: curY, w, h: 96, tallPillar: true };
+        curY += 108;
+      }
+      if (showMap) {
+        const mapW = Math.round(w * 0.40);
+        const timW = w - mapW - splitGap;
+        mapRect = { x, y: curY, w: mapW, h: 174 };
+        timingRect = { x: x + mapW + splitGap, y: curY, w: timW, h: 174 };
+        curY += 174;
+      }
+    } else if (vLayout === 'sniper-dual' || vLayout === 'motorsport-cluster') {
+      // Timing LEFT + 3D Map RIGHT -> Compact Vitals Strip underneath!
+      const timH = vLayout === 'motorsport-cluster' ? 196 : 204;
+      if (showMap) {
+        const timW = Math.round(w * 0.58);
+        const mapW = w - timW - splitGap;
+        timingRect = { x, y: curY, w: timW, h: timH };
+        mapRect = { x: x + timW + splitGap, y: curY, w: mapW, h: timH };
+        curY += timH + 12;
+      }
+      if (showMagi) {
+        vitalsRect = { x, y: curY, w, h: 48, tallPillar: false };
+        curY += 48;
+      }
+    } else {
+      // entry-plug & wille-wunder: 3D Map LEFT + Hero Timing RIGHT -> Compact Vitals Strip underneath!
+      const timH = 206;
+      if (showMap) {
+        const mapW = Math.round(w * 0.41);
+        const timW = w - mapW - splitGap;
+        mapRect = { x, y: curY, w: mapW, h: timH };
+        timingRect = { x: x + mapW + splitGap, y: curY, w: timW, h: timH };
+        curY += timH + 12;
+      }
+      if (showMagi) {
+        vitalsRect = { x, y: curY, w, h: 48, tallPillar: false };
+        curY += 48;
+      }
+    }
+
+    const deckH = Math.max(88, curY - y + 8);
+    let timerBoxRect = null;
+    let emitDir = -1;
+    if (timingRect) {
+      const iw = timingRect.w - 28;
+      const segDigitW = Math.min(28, Math.floor((iw - 62) / 9.2));
+      const segDigitH = Math.round(segDigitW * 1.92);
+      timerBoxRect = {
+        x: timingRect.x + 8,
+        y: timingRect.y + 22,
+        w: timingRect.w - 16,
+        h: Math.max(58, segDigitH + 16),
+      };
+      emitDir = timingRect.x + timingRect.w * 0.5 < 540 ? 1 : -1;
+    }
+
+    const emergencyY = y + deckH + 10;
+    return {
+      vLayout,
+      isPillar,
+      sidePad,
+      x,
+      y,
+      w,
+      deckH,
+      vitalsRect,
+      mapRect,
+      timingRect,
+      timerBoxRect,
+      emitDir,
+      emergencyY,
+    };
   }
 
   getModuleRect16x9(which, config) {
@@ -1867,7 +1999,7 @@ export class EvaHudRenderer {
     }
     if (which === 'map') {
       const w = 656;
-      const h = 282;
+      const h = 288;
       const pos = config?.posMap === 'left' ? 'left' : 'right';
       const x =
         pos === 'left'
@@ -2199,10 +2331,20 @@ export class EvaHudRenderer {
         glowStrength: gs,
       });
 
-      this.drawHudText(ctx, `${n.label}・${n.verdict}`, nx + nodeW / 2, nodeY + 99, {
-        font: typ.labelFont || typ.kanjiFont,
+      const subStr = `${n.label}・${n.verdict}`;
+      const subFont = typ.labelFont || typ.kanjiFont;
+      const baseSubScale = typ.labelFont ? 0.94 : 0.84;
+      const hasLeftStripe = isLightPlate || magiShape === 'card-clean';
+      const maxSubW = nodeW - (hasLeftStripe ? 20 : 16);
+      ctx.font = `800 15px ${subFont}`;
+      const rawSubW = ctx.measureText(subStr).width || 1;
+      const subScaleX = Math.max(0.58, Math.min(baseSubScale, maxSubW / rawSubW));
+      const subCenterX = nx + nodeW / 2 + (hasLeftStripe ? 2 : 0);
+
+      this.drawHudText(ctx, subStr, subCenterX, nodeY + 99, {
+        font: subFont,
         size: 15,
-        scaleX: typ.labelFont ? 0.94 : 0.84,
+        scaleX: subScaleX,
         color: verdCol,
         glow: isLightPlate ? null : col,
         glowBlur: 4,
@@ -2395,10 +2537,8 @@ export class EvaHudRenderer {
     ctx.restore();
 
     // Left: Speed/Braking Thermal Track Outline (2D Flat OR True 3D Pinhole Perspective Hologram Table!)
-    const mapX = x + 16;
-    const mapY = y + 52;
-    const mapW = 266;
-    const mapH = 212;
+    const mapTimingLay = this.getMapTimingLayout16x9(config);
+    const { x: mapX, y: mapY, w: mapW, h: mapH } = mapTimingLay.mapRect;
     const map3d = this._spatialMap3d !== false;
 
     ctx.save();
@@ -2735,8 +2875,7 @@ export class EvaHudRenderer {
     ctx.restore();
 
     // Right: 7-Segment Lap Timer (with 4s S/F Lap Freeze + NEW BEST Laser Sweep!)
-    const tx = mapX + mapW + 20;
-    const ty = mapY + 2;
+    const { tx, ty } = mapTimingLay;
     const hold = showLapHold ? frame.lapHold : null;
 
     const hl = getHudLocale(config);
@@ -2769,10 +2908,7 @@ export class EvaHudRenderer {
     // Adaptive daylight scrim behind Lap Timer + BEST + DELTA (turns F1-Purple PB mode on NEW RECORD!)
     const isLightTiming = theme.chrome.plateTheme === 'light';
     const timingDimCol = isLightTiming ? (pal.textOnLight || '#223E8A') : pal.textDim;
-    const scX = tx - 14;
-    const scY = ty - 2;
-    const scW = x + w - 8 - scX;
-    const scH = isLightTiming ? 228 : 224;
+    const { x: scX, y: scY, w: scW, h: scH } = mapTimingLay.scrimRect;
     if (backdropMode === 'none' && (theme.chrome.floatingScrim !== false || isLightTiming || isPbHold)) {
       ctx.save();
       if (isLightTiming) {
@@ -4860,10 +4996,6 @@ export class EvaHudRenderer {
         bootActive: bootT < 1.15,
       });
     }
-    if (config.lapHoldFx !== false && frame.lapHold && frame.lapHold.isNewBest && frame.lapHold.ageSec < 3.95) {
-      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, true, config);
-    }
-
     // Boot sequence banner adapted for 1080px width
     if (bootT < 1.25) {
       this.withParallaxLayer(ctx, motion, pDepth.mid, () => {
@@ -4918,7 +5050,7 @@ export class EvaHudRenderer {
         });
 
         if (emergencyEnv > 0.005 && config.showAlerts !== false) {
-          const emerY = vLayout === 'monolith-editorial' && isPillar ? 554 : (vLayout === 'motorsport-cluster' ? 516 : 536);
+          const vTopLay = this.getVerticalTopLayout(theme, config);
           this.renderVerticalEmergencyBanner(
             ctx,
             frame,
@@ -4928,7 +5060,7 @@ export class EvaHudRenderer {
             isPreviewEmergency,
             emergencyEnv,
             config.tempUnit || 'c',
-            emerY
+            vTopLay.emergencyY
           );
         }
       });
@@ -4952,6 +5084,11 @@ export class EvaHudRenderer {
           hl,
         });
       });
+    }
+
+    // PLANE 3 (Closest Foreground Optical Depth): 3D PB Spatial Laser projecting IN FRONT of HUD panels toward viewer
+    if (config.lapHoldFx !== false && frame.lapHold && frame.lapHold.isNewBest && frame.lapHold.ageSec < 3.95) {
+      this.renderNewRecordCelebrationFx(ctx, frame, theme, frame.lapHold, motion, pDepth, true, config);
     }
 
     // PB MAGI Outro Card centered cleanly at (540, 890)
@@ -5197,13 +5334,9 @@ export class EvaHudRenderer {
   }
 
   renderVerticalTopDeckComposited(ctx, frame, track, theme, config, st) {
-    const vt = this._visorT || 0;
-    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
-    const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
-    const x = sidePad;
-    const w = 1080 - sidePad * 2;
-    const y = Math.round(174 - vt * 6 + m.topY);
-    const h = 368;
+    const lay = this.getVerticalTopLayout(theme, config);
+    const { x, y, w } = lay;
+    const h = Math.max(368, lay.deckH + 8);
     const pad = 28;
     const layer = this.getPanelLayer('vTop', w + pad * 2, h + pad * 2);
     const pctx = layer.ctx;
@@ -5222,16 +5355,9 @@ export class EvaHudRenderer {
     const pal = theme.palette;
     const typ = theme.typography;
     const gs = theme.chrome.glowStrength;
-    const vt = this._visorT || 0;
-    const m = this._mount || { topY: 0, botY: 0, sideX: 0 };
     const isLightPlate = theme.chrome.plateTheme === 'light';
-    const magiShape = theme.chrome.magiShape || 'octagon';
-    const isPillar = magiShape === 'pillar';
-
-    const sidePad = Math.max(44, Math.round(64 + vt * 20 + m.sideX * 0.6));
-    const x = sidePad;
-    const w = 1080 - sidePad * 2;
-    const y = Math.round(174 - vt * 6 + m.topY);
+    const lay = this.getVerticalTopLayout(theme, config);
+    const { x, y, w } = lay;
 
     ctx.save();
     ctx.globalAlpha = st.opacity;
@@ -5350,52 +5476,18 @@ export class EvaHudRenderer {
     ctx.stroke();
     ctx.restore();
 
-    const showMagi = config.showMagi !== false;
-    const showMap = config.showMap !== false;
-    const splitGap = 16;
-
-    // Layout-specific vertical stacking!
-    if (st.vLayout === 'monolith-editorial' && isPillar) {
-      // SEELE: 3 tall obsidian monolith pillars FIRST across top, then Map + Timing below!
-      let curY = y + 74;
-      if (showMagi) {
-        this.renderVerticalVitalsStrip(ctx, frame, theme, config, x, curY, w, 96, st, true);
-        curY += 108;
-      }
-      if (showMap) {
-        const mapW = Math.round(w * 0.40);
-        const timW = w - mapW - splitGap;
-        this.renderVerticalMapBox(ctx, frame, track, theme, config, x, curY, mapW, 174, st.opacity);
-        this.renderVerticalTimingBox(ctx, frame, theme, config, x + mapW + splitGap, curY, timW, 174, st.backdropMode, st.opacity);
-      }
-    } else if (st.vLayout === 'sniper-dual' || st.vLayout === 'motorsport-cluster') {
-      // Timing LEFT + 3D Map RIGHT -> Compact Vitals Strip underneath!
-      let curY = y + 74;
-      const timH = st.vLayout === 'motorsport-cluster' ? 196 : 204;
-      if (showMap) {
-        const timW = Math.round(w * 0.58);
-        const mapW = w - timW - splitGap;
-        this.renderVerticalTimingBox(ctx, frame, theme, config, x, curY, timW, timH, st.backdropMode, st.opacity);
-        this.renderVerticalMapBox(ctx, frame, track, theme, config, x + timW + splitGap, curY, mapW, timH, st.opacity);
-        curY += timH + 12;
-      }
-      if (showMagi) {
-        this.renderVerticalVitalsStrip(ctx, frame, theme, config, x, curY, w, 48, st, false);
-      }
-    } else {
-      // entry-plug & wille-wunder: 3D Map LEFT + Hero Timing RIGHT -> Compact Vitals Strip underneath!
-      let curY = y + 74;
-      const timH = 206;
-      if (showMap) {
-        const mapW = Math.round(w * 0.41);
-        const timW = w - mapW - splitGap;
-        this.renderVerticalMapBox(ctx, frame, track, theme, config, x, curY, mapW, timH, st.opacity);
-        this.renderVerticalTimingBox(ctx, frame, theme, config, x + mapW + splitGap, curY, timW, timH, st.backdropMode, st.opacity);
-        curY += timH + 12;
-      }
-      if (showMagi) {
-        this.renderVerticalVitalsStrip(ctx, frame, theme, config, x, curY, w, 48, st, false);
-      }
+    // Render modules directly from single-source-of-truth layout geometry
+    if (lay.vitalsRect) {
+      const vr = lay.vitalsRect;
+      this.renderVerticalVitalsStrip(ctx, frame, theme, config, vr.x, vr.y, vr.w, vr.h, st, vr.tallPillar);
+    }
+    if (lay.mapRect) {
+      const mr = lay.mapRect;
+      this.renderVerticalMapBox(ctx, frame, track, theme, config, mr.x, mr.y, mr.w, mr.h, st.opacity);
+    }
+    if (lay.timingRect) {
+      const tr = lay.timingRect;
+      this.renderVerticalTimingBox(ctx, frame, theme, config, tr.x, tr.y, tr.w, tr.h, st.backdropMode, st.opacity);
     }
 
     ctx.restore();

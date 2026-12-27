@@ -25,6 +25,7 @@ import {
   EXPORTS_DIR,
   BUNDLED_THEMES_DIR,
   USER_THEMES_DIR,
+  BUNDLED_FONTS_DIR,
   STITCHED_DIR,
   HISTORY_FILE,
   REGISTRY_FILE,
@@ -487,6 +488,8 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.ttf': 'font/ttf',
+  '.woff2': 'font/woff2',
 };
 
 /**
@@ -735,8 +738,13 @@ const server = http.createServer(async (req, res) => {
           cmd = 'xdg-open';
           args = [activeExportsDir];
         }
-        execFile(cmd, args, execOpts, (err) => {
-          if (err) console.warn('[open exports dir]', err.message);
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 1800);
+          execFile(cmd, args, execOpts, (err) => {
+            clearTimeout(timer);
+            if (err) console.warn('[open exports dir]', err.message);
+            resolve();
+          });
         });
         return sendJson(res, 200, { ok: true, ...getExportsDirPayload() });
       } catch (err) {
@@ -1335,6 +1343,26 @@ const server = http.createServer(async (req, res) => {
       } catch (err) {
         return sendJson(res, 400, { error: err.message });
       }
+    }
+
+    // Serve bundled SIL OFL fonts (Barlow & Barlow Condensed) for consistent offline UI typography
+    if (url.pathname.startsWith('/fonts/')) {
+      const rel = url.pathname.slice('/fonts/'.length);
+      const safePath = path.resolve(BUNDLED_FONTS_DIR, rel);
+      if (
+        !isPathInside(BUNDLED_FONTS_DIR, safePath) ||
+        !fs.existsSync(safePath) ||
+        fs.statSync(safePath).isDirectory()
+      ) {
+        res.writeHead(404);
+        return res.end('Not found');
+      }
+      const ext = path.extname(safePath);
+      res.writeHead(200, {
+        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+        'Cache-Control': 'public, max-age=86400',
+      });
+      return pipeFileStream(res, safePath);
     }
 
     // Serve shared HUD/Telemetry ES modules to browser

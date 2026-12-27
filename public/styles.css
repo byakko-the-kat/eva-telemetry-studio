@@ -3,8 +3,51 @@
  * Distinctive chamfered hardware console coupled dynamically to active EVA unit theme.
  */
 
+@font-face {
+  font-family: "Barlow";
+  src: url("/fonts/Barlow-Medium.ttf") format("truetype");
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Barlow";
+  src: url("/fonts/Barlow-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Barlow";
+  src: url("/fonts/Barlow-Bold.ttf") format("truetype");
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/fonts/BarlowCondensed-Bold.ttf") format("truetype");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/fonts/BarlowCondensed-ExtraBold.ttf") format("truetype");
+  font-weight: 800 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: only dark;
+  --font-ui: "Barlow", -apple-system, BlinkMacSystemFont, "PingFang TC", "Microsoft JhengHei UI", "Segoe UI", sans-serif;
+  --font-display: "Barlow", "PingFang TC", "Microsoft JhengHei UI", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-condensed: "Barlow Condensed", "Bahnschrift", "DIN Alternate", sans-serif;
   --void: #05070b;
   --console: #0a0e16;
   --console-elev: #111824;
@@ -29,6 +72,32 @@
   accent-color: var(--brand);
 }
 
+/* Language-specific full-coverage font stacks: zero mid-word glyph fallback & uniform stroke weight */
+:root[lang="zh-Hant"] {
+  --font-ui: "Barlow", "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  --font-display: "Barlow", "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+}
+
+:root[lang="zh-Hans"] {
+  --font-ui: "Barlow", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-display: "Barlow", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+
+:root[lang="en"] {
+  --font-ui: "Barlow", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Barlow", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+:root[lang="ja"] {
+  --font-ui: "Barlow", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-display: "Barlow", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+}
+
+:root[lang="ko"] {
+  --font-ui: "Barlow", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-display: "Barlow", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -43,7 +112,7 @@ body {
   height: 100%;
   background: var(--void);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", sans-serif;
+  font-family: var(--font-ui);
   font-size: 13px;
   line-height: 1.45;
   overflow: hidden;
@@ -97,16 +166,18 @@ body {
 }
 
 .unit-chip {
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 30px;
   height: 26px;
   background: var(--brand-deep);
   border: 1px solid var(--brand);
   color: var(--brand-deep-ink);
-  font-family: "DIN Condensed", "Bahnschrift", "Barlow Condensed", "DIN Alternate", sans-serif;
-  font-size: 18px;
-  font-weight: 700;
+  font-family: var(--font-condensed);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1;
   letter-spacing: 0.05em;
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
 }
@@ -122,7 +193,7 @@ body {
   display: inline-flex;
   align-items: baseline;
   gap: 7px;
-  font-family: "DIN Condensed", "Bahnschrift", "Barlow Condensed", "Arial Narrow", sans-serif;
+  font-family: var(--font-condensed);
   line-height: 1;
   white-space: nowrap;
   user-select: none;
@@ -217,12 +288,16 @@ body {
 
 .session-badge {
   flex: none;
-  padding: 1px 5px;
-  font-family: "DIN Condensed", "Barlow Condensed", "DIN Alternate", monospace;
-  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 17px;
+  padding: 0 5px;
+  font-family: var(--font-condensed);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.05em;
-  line-height: 1.3;
+  letter-spacing: 0.06em;
+  line-height: 1;
   border: 1px solid var(--line-strong);
   color: var(--brand);
   background: color-mix(in srgb, var(--brand) 10%, var(--void));
@@ -534,14 +609,16 @@ body {
   width: 30px;
   height: 30px;
   padding: 0;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: var(--void);
   border: 1px solid var(--line-strong);
   color: var(--text-dim);
-  font-family: "DIN Condensed", "Barlow Condensed", "DIN Alternate", sans-serif;
-  font-size: 16px;
+  font-family: var(--font-display);
+  font-size: 14px;
   font-weight: 700;
+  line-height: 1;
   cursor: pointer;
   flex: none;
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
@@ -587,9 +664,10 @@ body {
   border: 1px solid var(--brand);
   background: color-mix(in srgb, var(--brand) 12%, var(--void));
   color: var(--brand);
-  font-family: "FOT-Matisse Pro", "Shippori Mincho", "Songti TC", serif;
+  font-family: var(--font-display);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
 }
@@ -1170,9 +1248,10 @@ body {
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--text-dim);
-  font-family: "FOT-Matisse Pro", "Shippori Mincho", "Songti TC", serif;
+  font-family: var(--font-display);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1272,9 +1351,9 @@ body {
   margin: 0;
   padding-left: 8px;
   border-left: 2px solid var(--amber);
-  font-family: "FOT-Matisse Pro", "Shippori Mincho", "Songti TC", serif;
+  font-family: var(--font-display);
   font-size: 13px;
-  font-weight: 900;
+  font-weight: 700;
   color: var(--brand);
   letter-spacing: 0.03em;
 }
@@ -1328,9 +1407,10 @@ body {
   border: 1px solid var(--line-strong);
   background: var(--void);
   color: var(--text-dim);
-  font-family: "FOT-Matisse Pro", "Shippori Mincho", "Songti TC", serif;
+  font-family: var(--font-display);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
 }
 
@@ -1454,9 +1534,10 @@ body {
 
 .dialog-head h2 {
   margin: 0;
-  font-family: "FOT-Matisse Pro", "Shippori Mincho", "Songti TC", serif;
+  font-family: var(--font-display);
   font-size: 15px;
-  font-weight: 900;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--brand);
 }
 
@@ -2394,9 +2475,9 @@ input[type="range"]:focus-visible {
   background: linear-gradient(90deg, var(--cta-bg-start), var(--cta-bg-end));
   border: 1px solid var(--brand);
   color: var(--cta-ink);
-  font-family: "FOT-Matisse Pro", "Shippori Mincho", "Songti TC", serif;
-  font-size: 13px;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
   letter-spacing: 0.04em;
   clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
 }
@@ -2771,14 +2852,18 @@ input[type="range"]:focus-visible {
 }
 
 .tour-step-badge {
-  display: inline-block;
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
   background: color-mix(in srgb, var(--brand) 18%, var(--void));
   border: 1px solid var(--brand);
   color: var(--brand);
-  font-family: "DIN Condensed", "Barlow Condensed", "DIN Alternate", monospace;
+  font-family: var(--font-condensed);
   font-size: 13px;
   font-weight: 700;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
 }
@@ -2842,11 +2927,12 @@ input[type="range"]:focus-visible {
 
 .tour-title {
   margin: 0;
-  font-family: "FOT-Matisse Pro", "Shippori Mincho", "Songti TC", "Hiragino Mincho ProN", serif;
-  font-size: 17px;
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   color: #f4fbff;
-  line-height: 1.3;
+  line-height: 1.35;
 }
 
 .tour-body {
@@ -2996,9 +3082,10 @@ input[type="range"]:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: "DIN Condensed", "Barlow Condensed", "DIN Alternate", monospace;
+  font-family: var(--font-condensed);
   font-size: 18px;
   font-weight: 700;
+  line-height: 1;
   letter-spacing: 0.04em;
 }
 
@@ -3131,43 +3218,162 @@ input[type="range"]:focus-visible {
   font-size: 12px;
 }
 
-/* ===== CUSTOM EXPORT DESTINATION FOLDER ROW ===== */
-.export-dir-row {
+/* ===== CUSTOM EXPORT DESTINATION FOLDER (UNIFIED CARD) ===== */
+.export-dir-head {
   display: flex;
-  align-items: stretch;
-  gap: 5px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.export-dir-input {
+.export-dir-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.export-dir-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 0;
+  line-height: 1.2;
+}
+
+.export-dir-link:hover:not(:disabled) {
+  color: var(--brand);
+}
+
+.export-dir-link.is-loading {
+  color: var(--brand);
+  cursor: wait;
+}
+
+.export-dir-link.is-loading::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border: 1.75px solid color-mix(in srgb, var(--brand) 30%, transparent);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: eva-spin 0.65s linear infinite;
+}
+
+.export-dir-card {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--void);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.export-dir-card:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 6%, var(--void));
+}
+
+.export-dir-card:hover:not(:disabled) .export-dir-change,
+.export-dir-card:hover:not(:disabled) .export-dir-folder-ico {
+  color: var(--brand);
+}
+
+.export-dir-card:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.export-dir-card.is-loading {
+  opacity: 1;
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 12%, var(--void));
+}
+
+.export-dir-card.is-loading .export-dir-folder-ico {
+  color: var(--brand);
+}
+
+.export-dir-card.is-loading .export-dir-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--brand);
+}
+
+.export-dir-card.is-loading .export-dir-change::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 1.75px solid color-mix(in srgb, var(--brand) 30%, transparent);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: eva-spin 0.65s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .export-dir-link.is-loading::before,
+  .export-dir-card.is-loading .export-dir-change::before {
+    animation-duration: 1.8s;
+  }
+}
+
+.export-dir-folder-ico {
+  flex: none;
+  color: var(--text-dim);
+  transition: color 0.14s ease;
+}
+
+.export-dir-path {
   flex: 1 1 auto;
   min-width: 0;
+  display: flex;
+  align-items: baseline;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: "DIN Alternate", "SF Mono", monospace;
+  font-size: 11.5px;
+}
+
+.export-dir-parent {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+}
+
+.export-dir-leaf {
+  flex: 0 0 auto;
+  max-width: 72%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.export-dir-change {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+  transition: color 0.14s ease;
+}
+
+.export-dir-manual {
   font-family: "DIN Alternate", "SF Mono", monospace;
   font-size: 11px !important;
-  color: var(--text-dim) !important;
-  text-overflow: ellipsis;
-}
-
-.export-dir-input[readonly] {
-  cursor: pointer;
-}
-
-.export-dir-input[readonly]:hover {
-  border-color: var(--brand);
-  color: var(--text) !important;
-}
-
-.export-dir-pick {
-  flex: none;
-  padding: 0 9px;
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
-.export-dir-icon {
-  flex: none;
-  width: 28px;
-  padding: 0;
-  display: inline-grid;
-  place-items: center;
-  font-size: 13px;
 }

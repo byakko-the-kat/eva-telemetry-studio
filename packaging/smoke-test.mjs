@@ -223,6 +223,14 @@ try {
 
   const themeRes = await (await fetch(`${baseUrl}/api/themes`)).json();
   assert.ok((themeRes.themes || []).length >= 10, 'Expected at least 10 built-in themes');
+  for (const th of themeRes.themes || []) {
+    const typ = th.typography || {};
+    for (const k of ['kanjiFont', 'numericFont', 'monoFont', 'gearFont', 'labelFont']) {
+      if (typeof typ[k] === 'string' && typ[k].trim()) {
+        assert.equal(/,\s*$/.test(typ[k]), false, `Malformed trailing comma in ${th.id}.typography.${k}: ${typ[k]}`);
+      }
+    }
+  }
 
   // Verify custom export destination folder API (set -> render into custom dir -> reset)
   const customExportsDir = path.join(tmpBase, 'custom_exports');

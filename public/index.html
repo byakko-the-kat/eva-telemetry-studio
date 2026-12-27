@@ -69,7 +69,7 @@
 
         <button type="button" class="status-pill update-pill" id="updateBadgeBtn" data-i18n-title="updateBtnTitle" aria-label="Check for updates">
           <span class="update-dot" id="updateDot" aria-hidden="true"></span>
-          <span id="updateBadgeText">v1.2.3</span>
+          <span id="updateBadgeText">v1.2.4</span>
         </button>
 
         <button type="button" class="btn-guide" id="openGuideBtn" data-i18n-title="guideBtnTitle" aria-label="Quick Guide">?</button>
@@ -599,18 +599,24 @@
                 <input type="text" id="outputNameInput" value="EVA_HUD_BestLap.mp4" />
               </div>
 
-              <div class="field">
-                <label for="exportsDirInput" data-i18n="lblExportsDir">輸出位置</label>
-                <div class="export-dir-row">
-                  <input type="text" id="exportsDirInput" class="export-dir-input" autocomplete="off" spellcheck="false" />
-                  <button type="button" class="btn btn-inline export-dir-pick" id="pickExportsDirBtn" data-i18n="btnChooseFolder">選擇…</button>
-                  <button type="button" class="btn btn-icon export-dir-icon" id="openExportsDirBtn" data-i18n-title="btnOpenExportsDirTitle" aria-label="Open export folder">
-                    <svg class="btn-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
-                      <path d="M3 6h6l2 2h10v11H3z" />
-                    </svg>
-                  </button>
-                  <button type="button" class="btn btn-icon export-dir-icon" id="resetExportsDirBtn" data-i18n-title="btnResetExportsDirTitle" aria-label="Reset to default export folder" hidden>↺</button>
+              <div class="field export-dir-field">
+                <div class="export-dir-head">
+                  <label for="pickExportsDirBtn" data-i18n="lblExportsDir">輸出位置</label>
+                  <div class="export-dir-links">
+                    <button type="button" class="btn-link-subtle export-dir-link" id="resetExportsDirBtn" data-i18n="btnResetExportsDir" hidden>恢復預設</button>
+                    <button type="button" class="btn-link-subtle export-dir-link" id="openExportsDirBtn" data-i18n="btnOpenExportsDir" data-i18n-title="btnOpenExportsDirTitle">開啟 ↗</button>
+                  </div>
                 </div>
+                <button type="button" class="export-dir-card" id="pickExportsDirBtn" data-i18n-title="btnChooseFolderTitle">
+                  <svg class="export-dir-folder-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true">
+                    <path d="M3 6h6l2 2h10v11H3z" />
+                  </svg>
+                  <span class="export-dir-path" id="exportsDirDisplay">
+                    <span class="export-dir-parent" id="exportsDirParent"></span><span class="export-dir-leaf" id="exportsDirLeaf">exports</span>
+                  </span>
+                  <span class="export-dir-change" data-i18n="btnChangeFolder">更改</span>
+                </button>
+                <input type="text" id="exportsDirInput" class="export-dir-manual" autocomplete="off" spellcheck="false" hidden />
               </div>
 
               <label class="check-row export-notify-row">
@@ -731,7 +737,7 @@
       <div class="dialog-body update-body">
         <div class="update-version-card">
           <div class="update-ver-row">
-            <span class="update-ver-label" id="updateCurrentLabel">v1.2.3</span>
+            <span class="update-ver-label" id="updateCurrentLabel">v1.2.4</span>
             <span class="update-ver-arrow" id="updateVerArrow" hidden aria-hidden="true">→</span>
             <span class="update-ver-target" id="updateTargetLabel" hidden></span>
           </div>

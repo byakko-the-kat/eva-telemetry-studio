@@ -27,7 +27,7 @@
     "reticle": "rgba(255, 71, 62, 0.36)"
   },
   "typography": {
-    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", \"Yu Mincho\", \"Microsoft JhengHei\", \"Microsoft YaHei\", ",
+    "kanjiFont": "\"FOT-Matisse Pro\", \"FOT-マティス Pro\", \"Songti TC\", \"Hiragino Mincho ProN\", \"Yu Mincho\", \"Microsoft JhengHei\", \"Microsoft YaHei\", serif",
     "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", \"Bahnschrift\", sans-serif",
     "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", \"Barlow Condensed\", \"Consolas\", monospace",
     "kanjiScaleX": 0.84

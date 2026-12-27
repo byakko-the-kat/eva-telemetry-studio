@@ -27,7 +27,7 @@
     "reticle": "rgba(255, 255, 255, 0.18)"
   },
   "typography": {
-    "kanjiFont": "\"DIN Condensed\", \"Barlow Condensed\", \"PingFang TC\", \"Noto Sans TC\", \"Yu Mincho\", \"Microsoft JhengHei\", \"Microsoft YaHei\", ",
+    "kanjiFont": "\"DIN Condensed\", \"Barlow Condensed\", \"PingFang TC\", \"Noto Sans TC\", \"Yu Mincho\", \"Microsoft JhengHei\", \"Microsoft YaHei\", sans-serif",
     "numericFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", \"Bahnschrift\", sans-serif",
     "monoFont": "\"DIN Alternate\", \"SF Mono\", \"Menlo\", \"Barlow Condensed\", \"Consolas\", monospace",
     "gearFont": "\"DIN Condensed\", \"Barlow Condensed\", \"DIN Alternate\", sans-serif",

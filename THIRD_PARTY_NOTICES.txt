@@ -18,9 +18,9 @@ for zero-dependency offline operation:
    - Repository: https://github.com/Brooooooklyn/Canvas
    - Full license included in node_modules/@napi-rs/canvas/LICENSE.
 
-3. Barlow Condensed Font (fonts/BarlowCondensed-*.ttf)
+3. Barlow & Barlow Condensed Fonts (fonts/Barlow-*.ttf, fonts/BarlowCondensed-*.ttf)
    - License: SIL Open Font License 1.1
-   - Source: https://github.com/google/fonts/tree/main/ofl/barlowcondensed
+   - Source: https://github.com/google/fonts/tree/main/ofl/barlow & ofl/barlowcondensed
    - Full license included in licenses/OFL-BarlowCondensed.txt.
 
 4. FFmpeg & FFprobe (bundled standalone CLI binaries in bin/)
