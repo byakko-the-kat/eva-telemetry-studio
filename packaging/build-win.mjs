@@ -26,9 +26,12 @@ const getArg = (flag, def = null) => {
 const OUT_DIR = path.resolve(getArg('--out-dir', path.join(REPO_ROOT, 'dist')));
 const SKIP_SMOKE = args.includes('--skip-smoke');
 const NODE_VERSION = process.env.EVA_BUNDLE_NODE_VERSION || '22.14.0';
-const FFMPEG_URL =
-  process.env.EVA_BUNDLE_WIN_FFMPEG_URL ||
-  'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-gpl-7.1.zip';
+const FFMPEG_URLS = process.env.EVA_BUNDLE_WIN_FFMPEG_URL
+  ? [process.env.EVA_BUNDLE_WIN_FFMPEG_URL]
+  : [
+      'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip',
+      'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
+    ];
 
 const FOLDER_NAME = `EVA-Telemetry-Studio-v${VERSION}-Windows-x64`;
 const ZIP_NAME = `${FOLDER_NAME}.zip`;
@@ -68,12 +71,9 @@ function downloadCached(url, filename) {
 
 function extractZip(zipPath, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
-  run('powershell.exe', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-Command',
-    `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -Force`,
-  ]);
+  // Use Windows built-in bsdtar (tar.exe) instead of powershell.exe Expand-Archive:
+  // avoids PS7/PS5.1 PSModulePath mismatch on GitHub Actions windows-latest and is ~5x faster.
+  run('tar.exe', ['-xf', zipPath, '-C', destDir]);
 }
 
 function copyFiltered(src, dst) {
@@ -120,8 +120,19 @@ try {
     }
   }
 
-  // 2. Download BtbN stable n7.1 GPL static FFmpeg (includes NVENC/QSV/AMF + libx264/libx265!)
-  const ffZip = downloadCached(FFMPEG_URL, 'ffmpeg-n7.1-win64-gpl.zip');
+  // 2. Download BtbN / FFmpeg-Builds stable GPL static FFmpeg (includes NVENC/QSV/AMF + libx264/libx265!)
+  let ffZip = null;
+  let lastDlErr = null;
+  for (const url of FFMPEG_URLS) {
+    try {
+      ffZip = downloadCached(url, 'ffmpeg-win64-gpl.zip');
+      break;
+    } catch (e) {
+      lastDlErr = e;
+      console.warn(`[Download fallback] Failed ${url}, trying next candidate...`);
+    }
+  }
+  if (!ffZip) throw lastDlErr || new Error('Failed to download Windows FFmpeg archive');
   const ffEx = path.join(WORK_DIR, 'ff_extract');
   extractZip(ffZip, ffEx);
   const ffBin = findFileRecursive(ffEx, 'ffmpeg.exe');
@@ -206,15 +217,10 @@ try {
     ]);
   }
 
-  // 6. Pack final ZIP
+  // 6. Pack final ZIP using Windows built-in bsdtar (-a auto-selects standard ZIP format)
   const zipOut = path.join(OUT_DIR, ZIP_NAME);
   if (fs.existsSync(zipOut)) fs.unlinkSync(zipOut);
-  run('powershell.exe', [
-    '-NoProfile',
-    '-NonInteractive',
-    '-Command',
-    `Compress-Archive -Path '${STAGE_DIR.replace(/'/g, "''")}' -DestinationPath '${zipOut.replace(/'/g, "''")}' -CompressionLevel Optimal`,
-  ]);
+  run('tar.exe', ['-a', '-c', '-f', zipOut, '-C', WORK_DIR, FOLDER_NAME]);
   const mb = (fs.statSync(zipOut).size / 1048576).toFixed(1);
   console.log(`=== SUCCESS: ${zipOut} (${mb} MB) ===`);
 } finally {
