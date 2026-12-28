@@ -109,6 +109,7 @@ Every field except `id` and `name` is optional and merges cleanly over the defau
 - `chrome.backdrop`:
   - `"none"` *(default)* — Pure floating HUD directly over cockpit video with adaptive readability scrims and crisp dark halos.
   - `"vignette"` — Subtle feathered dark radial shadow behind clusters for extra bright outdoor footage.
+  - `"glass"` — Clean translucent chamfered glass panels without hexagonal honeycomb texture.
   - `"hex"` — Translucent chamfered dark panels with hexagonal honeycomb grid texture.
 - **Structural Chrome Variants** (design distinct cockpit silhouettes without modifying JS):
   - `chrome.rpmBarStyle`: `"segments"` | `"chevron"` | `"crt-ticks"` | `"twin-blade"` (F1 converging shift lights)

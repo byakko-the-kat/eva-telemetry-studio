@@ -64,7 +64,7 @@ ensureWritableDir(USER_THEMES_DIR);
 
 const REQUESTED_PORT = process.env.PORT !== undefined && process.env.PORT !== '' ? Number(process.env.PORT) : 4000;
 let boundPort = REQUESTED_PORT;
-let APP_VERSION = '1.3.1';
+let APP_VERSION = '1.3.2';
 try {
   const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
   if (pkg?.version) APP_VERSION = pkg.version;

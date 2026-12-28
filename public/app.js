@@ -114,6 +114,7 @@ const visorCurveVal = document.getElementById('visorCurveVal');
 const chkVisorCA = document.getElementById('chkVisorCA');
 const visorCASlider = document.getElementById('visorCASlider');
 const visorCAVal = document.getElementById('visorCAVal');
+const resetVisorBtn = document.getElementById('resetVisorBtn');
 const chkCombatFx = document.getElementById('chkCombatFx');
 const chkApexFx = document.getElementById('chkApexFx');
 const chkShiftFx = document.getElementById('chkShiftFx');
@@ -559,6 +560,13 @@ const MOUNT_PRESETS = {
   windshield: { hudScale: 92, topOffsetY: -18, bottomOffsetY: 22, sideInsetX: -12 },
 };
 
+const VISOR_DEFAULTS = {
+  visorCurveEnabled: true,
+  visorCurve: 75,
+  visorCAEnabled: true,
+  visorCA: 100,
+};
+
 const config = {
   themeId: savedPrefs.themeId || 'eva00-kai',
   backdrop: savedPrefs.backdrop || 'none',
@@ -593,10 +601,10 @@ const config = {
       : 'right',
   gSwayEnabled: savedPrefs.gSwayEnabled ?? true,
   gSwayIntensity: savedPrefs.gSwayIntensity ?? 100,
-  visorCurveEnabled: savedPrefs.visorCurveEnabled ?? true,
-  visorCurve: savedPrefs.visorCurve ?? 55,
-  visorCAEnabled: savedPrefs.visorCAEnabled ?? true,
-  visorCA: savedPrefs.visorCA ?? 55,
+  visorCurveEnabled: savedPrefs.visorCurveEnabled ?? VISOR_DEFAULTS.visorCurveEnabled,
+  visorCurve: savedPrefs.visorCurve ?? VISOR_DEFAULTS.visorCurve,
+  visorCAEnabled: savedPrefs.visorCAEnabled ?? VISOR_DEFAULTS.visorCAEnabled,
+  visorCA: savedPrefs.visorCA ?? VISOR_DEFAULTS.visorCA,
   combatFx: savedPrefs.combatFx ?? true,
   apexFx: savedPrefs.apexFx ?? true,
   shiftFx: savedPrefs.shiftFx ?? true,
@@ -2571,6 +2579,17 @@ gSwaySlider.addEventListener('input', () => {
   scheduleRender();
 });
 
+function syncVisorUI() {
+  chkVisorCurve.checked = config.visorCurveEnabled;
+  visorCurveSlider.value = String(config.visorCurve);
+  visorCurveVal.textContent = `${config.visorCurve}%`;
+  chkVisorCA.checked = config.visorCAEnabled;
+  visorCASlider.value = String(config.visorCA);
+  visorCAVal.textContent = `${config.visorCA}%`;
+  syncRangeCss(visorCurveSlider);
+  syncRangeCss(visorCASlider);
+}
+
 chkVisorCurve.addEventListener('change', () => {
   config.visorCurveEnabled = chkVisorCurve.checked;
   savePrefs();
@@ -2598,6 +2617,18 @@ visorCASlider.addEventListener('input', () => {
   savePrefs();
   scheduleRender();
 });
+
+if (resetVisorBtn) {
+  resetVisorBtn.addEventListener('click', () => {
+    config.visorCurveEnabled = VISOR_DEFAULTS.visorCurveEnabled;
+    config.visorCurve = VISOR_DEFAULTS.visorCurve;
+    config.visorCAEnabled = VISOR_DEFAULTS.visorCAEnabled;
+    config.visorCA = VISOR_DEFAULTS.visorCA;
+    syncVisorUI();
+    savePrefs();
+    scheduleRender();
+  });
+}
 
 const bindToggle = (el, key, persist = true) => {
   el.addEventListener('change', () => {
@@ -3711,12 +3742,7 @@ async function init() {
   chkGSway.checked = config.gSwayEnabled;
   gSwaySlider.value = String(config.gSwayIntensity);
   gSwayVal.textContent = `${config.gSwayIntensity}%`;
-  chkVisorCurve.checked = config.visorCurveEnabled;
-  visorCurveSlider.value = String(config.visorCurve);
-  visorCurveVal.textContent = `${config.visorCurve}%`;
-  chkVisorCA.checked = config.visorCAEnabled;
-  visorCASlider.value = String(config.visorCA);
-  visorCAVal.textContent = `${config.visorCA}%`;
+  syncVisorUI();
   chkCombatFx.checked = config.combatFx;
   chkApexFx.checked = config.apexFx;
   chkShiftFx.checked = config.shiftFx;
@@ -4270,7 +4296,7 @@ function renderUpdateUI() {
   if (!updateBadgeBtn || !updateDialog) return;
   const dict = I18N[uiLang] || I18N.en;
   const info = updateInfo;
-  const curVer = info?.currentVersion || '1.3.1';
+  const curVer = info?.currentVersion || '1.3.2';
   if (updateDialog) {
     updateDialog.setAttribute('closedby', updateBusy ? 'none' : 'any');
   }

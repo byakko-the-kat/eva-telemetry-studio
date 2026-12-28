@@ -726,14 +726,16 @@ export class EvaHudRenderer {
     ctx.fillStyle = theme.palette.panelBg;
     ctx.fill();
 
-    ctx.save();
-    ctx.clip();
-    const hexPat = this.getHexPattern(ctx, theme.palette.hexStroke);
-    if (hexPat) {
-      ctx.fillStyle = hexPat;
-      ctx.fillRect(x, y, w, h);
+    if (backdropMode !== 'glass') {
+      ctx.save();
+      ctx.clip();
+      const hexPat = this.getHexPattern(ctx, theme.palette.hexStroke);
+      if (hexPat) {
+        ctx.fillStyle = hexPat;
+        ctx.fillRect(x, y, w, h);
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     ctx.strokeStyle = theme.palette.panelBorder;
     ctx.lineWidth = 1.6;
@@ -1754,9 +1756,9 @@ export class EvaHudRenderer {
     // Pre-scale around screen center when concave helmet-visor projection or custom HUD scale is active!
     const visor = computeVisorParams(
       config.visorCurveEnabled !== false,
-      config.visorCurve ?? 55,
+      config.visorCurve ?? 75,
       config.visorCAEnabled !== false,
-      config.visorCA ?? 55
+      config.visorCA ?? 100
     );
     this._visorT = visor.t;
     this._mount = {
@@ -5204,9 +5206,9 @@ export class EvaHudRenderer {
 
     const visor = computeVisorParams(
       config.visorCurveEnabled !== false,
-      config.visorCurve ?? 55,
+      config.visorCurve ?? 75,
       config.visorCAEnabled !== false,
-      config.visorCA ?? 55
+      config.visorCA ?? 100
     );
     this._visorT = visor.t;
     this._mount = {

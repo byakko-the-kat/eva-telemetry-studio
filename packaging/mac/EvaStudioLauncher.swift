@@ -745,7 +745,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
            let ver = json["version"] as? String, !ver.isEmpty {
             return ver
         }
-        return (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.1"
+        return (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.2"
     }
 
     private func hasFreshPendingHotPatch() -> Bool {

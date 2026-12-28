@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("EVA Telemetry Studio")]
 [assembly: AssemblyProduct("EVA Telemetry Studio")]
 [assembly: AssemblyCopyright("MIT License - byakko-the-kat")]
-[assembly: AssemblyVersion("1.3.1.0")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.3.2.0")]
+[assembly: AssemblyFileVersion("1.3.2.0")]
 
 namespace EvaStudioLauncher
 {
@@ -365,7 +365,7 @@ namespace EvaStudioLauncher
                 }
             }
             catch { }
-            return "1.3.1";
+            return "1.3.2";
         }
 
         private bool HasFreshPendingHotPatch()

@@ -69,7 +69,7 @@
 
         <button type="button" class="status-pill update-pill" id="updateBadgeBtn" data-i18n-title="updateBtnTitle" aria-label="Check for updates">
           <span class="update-dot" id="updateDot" aria-hidden="true"></span>
-          <span id="updateBadgeText">v1.3.1</span>
+          <span id="updateBadgeText">v1.3.2</span>
         </button>
 
         <button type="button" class="btn-guide" id="openGuideBtn" data-i18n-title="guideBtnTitle" aria-label="Quick Guide">?</button>
@@ -219,6 +219,7 @@
                 <select id="backdropSelect">
                   <option value="none" data-i18n="optBackdropNone">無底板浮空投影（推薦）</option>
                   <option value="vignette" data-i18n="optBackdropVignette">柔和漸層襯底（強逆光）</option>
+                  <option value="glass" data-i18n="optBackdropGlass">純淨玻璃戰術艙板（無蜂巢）</option>
                   <option value="hex" data-i18n="optBackdropHex">六角蜂巢戰術艙板</option>
                 </select>
               </div>
@@ -417,6 +418,7 @@
             <div class="group">
               <div class="group-head">
                 <h2 data-i18n="secVisor">曲面頭盔與光學色散</h2>
+                <button type="button" class="btn btn-ghost" id="resetVisorBtn" data-i18n="resetVisor">恢復預設</button>
               </div>
               <label class="check-row">
                 <input type="checkbox" id="chkVisorCurve" checked />
@@ -425,9 +427,9 @@
               <div class="field">
                 <div class="field-row">
                   <label for="visorCurveSlider" data-i18n="lblVisorCurve">曲面彎曲度</label>
-                  <output id="visorCurveVal">55%</output>
+                  <output id="visorCurveVal">75%</output>
                 </div>
-                <input type="range" id="visorCurveSlider" min="0" max="100" step="1" value="55" />
+                <input type="range" id="visorCurveSlider" min="0" max="100" step="1" value="75" />
               </div>
 
               <label class="check-row">
@@ -437,9 +439,9 @@
               <div class="field">
                 <div class="field-row">
                   <label for="visorCASlider" data-i18n="lblVisorCA">色散強度</label>
-                  <output id="visorCAVal">55%</output>
+                  <output id="visorCAVal">100%</output>
                 </div>
-                <input type="range" id="visorCASlider" min="0" max="100" step="1" value="55" />
+                <input type="range" id="visorCASlider" min="0" max="100" step="1" value="100" />
               </div>
             </div>
 
@@ -776,7 +778,7 @@
       <div class="dialog-body update-body">
         <div class="update-version-card">
           <div class="update-ver-row">
-            <span class="update-ver-label" id="updateCurrentLabel">v1.3.1</span>
+            <span class="update-ver-label" id="updateCurrentLabel">v1.3.2</span>
             <span class="update-ver-arrow" id="updateVerArrow" hidden aria-hidden="true">→</span>
             <span class="update-ver-target" id="updateTargetLabel" hidden></span>
           </div>
